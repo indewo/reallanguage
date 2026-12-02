@@ -67,6 +67,8 @@ header h1::after { content: ""; display: block; width: 68%; margin: 4px auto 0; 
 .settings-footer { margin-top: 9px; }
 .settings-footer .action { min-width: min(145px, 100%); }
 .translation-layout { max-width: 880px; margin-inline: auto; }
+.notebook-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.notebook-links .action { padding-inline: 12px; white-space: nowrap; }
 .translation-layout .tools { margin-bottom: 14px; }
 .translation { background: #f9f1e3d9; border: 1px solid #cfbea4; box-shadow: 0 3px 7px #60451c17; }
 .lexical-result { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); column-gap: clamp(16px, 3vw, 32px); padding-block: 16px; }
@@ -91,6 +93,7 @@ dialog.sheet { width: min(460px, 92vw); color: inherit; background: #fff9ed; }
 dialog::backdrop { background: #071a3355; }
 dialog label { display: grid; gap: 4px; margin: 8px 0; }
 @media (max-width: 570px) {
+  .translation-page header .right { grid-column: 1 / -1; grid-row: 2; }
   .settings { display: block; }
   .settings nav { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
   .settings .tab { flex: 1 0 auto; min-height: 44px; justify-content: center; }
@@ -106,6 +109,7 @@ dialog label { display: grid; gap: 4px; margin: 8px 0; }
   <span>设计预览</span>
   <select id="preview" aria-label="选择预览页面">
     <option value="book">词汇本</option><option value="empty">词汇本 · 空状态</option>
+    <option value="patterns">句式本</option>
     <option value="translate">随手翻译 · 单词</option><option value="phrase">随手翻译 · 固定搭配</option><option value="sentence">随手翻译 · 整句</option>
     <option value="settings">设置</option><option value="initial">首次设置</option>
     <option value="home">首页入口</option>
@@ -155,6 +159,8 @@ let query = "";
 let term = "alone";
 let tab = 0;
 let previous = null;
+let translationReturn = null;
+let patternExpanded = false;
 const normalize = text => text.trim().normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
 const escape = text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const action = (label, key, primary = false) => `<button class="action ${primary ? "primary" : ""}" data-action="${key}">${label}</button>`;
@@ -187,13 +193,20 @@ function book() {
     <nav class="tabs" aria-label="词条类型">${tabs(["全部","单词","固定搭配"],filter,"filter")}</nav>${action("添加词条","add",true)}</div>
     <section class="sheet rows">${bookRows()}</section>`;
 }
+function patternBook() {
+  return heading("句式本", "", backButton) + `<section class="sheet rows">
+    <article class="entry"><button class="word" data-action="expand-pattern" aria-expanded="${patternExpanded}">
+      <span><strong lang="en">It takes + 人 + 时间 + to do…</strong><small>某人花多长时间做某事</small></span><span>${patternExpanded ? "⌃" : "›"}</span>
+    </button>${patternExpanded ? '<div class="detail"><p lang="en">It takes me twenty minutes to walk to school.</p><p>我走路上学要花二十分钟。</p></div>' : ""}</article></section>`;
+}
 function translate() {
   const sentence = page === "sentence";
   const word = translationWord();
   const saved = findSaved(word);
   const save = saved ? action("在词汇本查看","saved-book") : action("加入词汇本","save-word",!sentence);
   const savedStatus = saved ? '<span class="quiet" role="status">已加入词汇本</span>' : "";
-  return heading("随手翻译", action("词汇本","saved-book"), backButton) + `<div class="translation-layout"><div class="tools">
+  const notebooks = `<nav class="notebook-links" aria-label="学习本入口">${action("词汇本","open-vocabulary")}${action("句式本","open-patterns")}</nav>`;
+  return heading("随手翻译", notebooks, backButton) + `<div class="translation-layout"><div class="tools">
     <input class="field" id="term" aria-label="输入要翻译的内容" value="${escape(term)}">
     ${action("语音输入","voice")}${action("翻译","translate-demo",true)}</div>
     ${sentence ? `<section class="sheet translation sentence-result"><h2 class="result-word" lang="en">${word.example}</h2>
@@ -228,11 +241,13 @@ function settings() {
 }
 function render() {
   picker.value = page;
-  const isBook = page === "book" || page === "empty";
+  const isVocabulary = page === "book" || page === "empty";
+  const isBook = isVocabulary || page === "patterns";
   const isSettings = page === "settings" || page === "initial";
   main.classList.toggle("book", isBook);
   main.classList.toggle("settings-page", isSettings);
-  main.innerHTML = isBook ? book() : isSettings ? settings()
+  main.classList.toggle("translation-page", ["translate","phrase","sentence"].includes(page));
+  main.innerHTML = isVocabulary ? book() : page === "patterns" ? patternBook() : isSettings ? settings()
     : page === "home" ? heading("RealLanguage") + `<nav class="tools">${action("词汇本","book")}${action("随手翻译","translate")}${action("设置","settings")}</nav>`
     : translate();
 }
@@ -246,6 +261,7 @@ function translateDemo(value) {
   else feedback("可试用设计稿样例：alone、get used to、I often study alone after class.");
 }
 picker.addEventListener("change", () => {
+  translationReturn = null;
   if (picker.value === "empty") { words = []; query = ""; filter = "全部"; }
   go(picker.value);
 });
@@ -265,6 +281,7 @@ main.addEventListener("click", ({target}) => {
   if (!event) return;
   const [key,arg] = event.dataset.action.split(":");
   if (key === "expand") { expanded = expanded === arg ? null : arg; render(); }
+  if (key === "expand-pattern") { patternExpanded = !patternExpanded; render(); }
   if (key === "filter") { filter = ["全部","单词","固定搭配"][arg]; render(); }
   if (key === "tab") { tab = Number(arg); render(); }
   if (key === "formality" || key === "speed") {
@@ -277,8 +294,26 @@ main.addEventListener("click", ({target}) => {
   if (key === "book" || key === "settings") go(key);
   if (key === "translate-demo") translateDemo(term);
   if (key === "save-word" && !findSaved(translationWord())) { words.unshift(translationWord()); render(); }
-  if (key === "saved-book") { expanded = findSaved(translationWord())?.id ?? null; query = ""; filter = "全部"; go("book",page); }
-  if (key === "back") go(previous ?? "home");
+  if (["open-vocabulary","open-patterns","saved-book"].includes(key)) {
+    translationReturn = {page,term,feedback:main.querySelector("#feedback").textContent};
+    if (key === "open-patterns") go("patterns");
+    else {
+      expanded = key === "saved-book" ? findSaved(translationWord())?.id ?? null : null;
+      query = "";
+      filter = "全部";
+      go("book");
+    }
+  }
+  if (key === "back") {
+    if (translationReturn && (page === "book" || page === "patterns")) {
+      const state = translationReturn;
+      translationReturn = null;
+      page = state.page;
+      term = state.term;
+      render();
+      feedback(state.feedback);
+    } else go(previous ?? "home");
+  }
   if (key === "voice") {
     voiceText.value = alone.example;
     voiceDialog.showModal();
