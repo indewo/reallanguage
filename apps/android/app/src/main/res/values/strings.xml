@@ -402,12 +402,12 @@
     <string name="vocabulary_book_scope">当前范围：%1$s</string>
     <string name="vocabulary_book_loading">正在读取词汇本…</string>
     <string name="vocabulary_book_load_failed">暂时无法读取词汇本，请重试。</string>
-    <string name="vocabulary_book_empty">当前单词池暂无可展示词汇。</string>
+    <string name="vocabulary_book_empty">词汇本里还没有词条。</string>
     <string name="vocabulary_book_search_label">查词</string>
     <string name="vocabulary_book_search_hint">输入英文单词或词组</string>
     <string name="vocabulary_book_search_clear">清空</string>
     <string name="vocabulary_book_search_action">查询</string>
-    <string name="vocabulary_book_no_search_result">当前单词池中没有以“%1$s”开头的词汇。</string>
+    <string name="vocabulary_book_no_search_result">没有找到与“%1$s”匹配的词条。</string>
     <string name="vocabulary_book_loading_more">正在加载下一批词汇…</string>
     <string name="vocabulary_detail_pronunciation">标准美音</string>
     <string name="vocabulary_american_pronunciation">标准美音</string>
