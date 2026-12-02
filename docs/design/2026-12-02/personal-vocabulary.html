@@ -40,17 +40,38 @@ header h1::after { content: ""; display: block; width: 68%; margin: 4px auto 0; 
 .empty { text-align: center; padding: 25px 10px; }
 .empty .actions { justify-content: center; }
 .empty img { display: block; margin: 0 auto; width: min(135px, 42vw); height: 75px; object-fit: contain; }
-.settings { display: grid; grid-template-columns: minmax(118px, 1fr) minmax(0, 3.8fr); gap: 16px; }
-.settings nav { display: flex; flex-direction: column; gap: 8px; }
-.group { padding: 7px 0 12px; display: block; }
-.group + .group { border-top: 1px solid #d7c9b7; padding-top: 11px; }
-.group > label:first-child, .group > strong:first-child { display: block; margin-bottom: 4px; font-weight: 650; }
-.group input[type=range], .group textarea { display: block; width: 100%; accent-color: #57634a; }
-.group textarea { min-height: 63px; resize: vertical; }
-.scale { display: flex; justify-content: space-between; font-size: .85rem; }
+.settings-page header { margin-bottom: 13px; }
+.settings-page header h1::after { border: 0; height: 7px; background: url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_handdrawn_terracotta_underline.png") center / 100% 100% no-repeat; transform: none; }
+.settings { display: grid; grid-template-columns: minmax(126px, 1fr) minmax(0, 3.8fr); gap: clamp(12px, 2.5vw, 27px); }
+.settings nav { display: flex; flex-direction: column; gap: 7px; }
+.settings .tab { position: relative; display: flex; align-items: center; min-width: 0; min-height: 56px; padding: 8px 15px; border: 0; background: #e9dbc4; border-radius: 0; text-align: left; }
+.settings .tab[aria-current="true"] { background: #566046 url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_olive_torn_paper.png") center / 100% 100%; color: #fffaf1; }
+.settings .tab:focus-visible { outline-offset: -3px; }
+.settings-panel { min-height: 260px; padding: 10px clamp(16px, 3.2vw, 40px); background: #eee1ccad; border: 0; border-radius: 1px; box-shadow: inset 0 1px #fff9efaa, 0 1px 2px #60451c17; }
+.group { padding: 7px 0; min-width: 0; }
+.group + .group { border-top: 1px solid #cdbda5; }
+.group-label { display: block; margin-bottom: 7px; font-weight: 670; font-size: clamp(.95rem, 1.7vw, 1.2rem); }
+.group textarea { display: block; width: 100%; min-height: 54px; resize: vertical; }
+.settings-row { display: flex; gap: 12px; min-height: 44px; justify-content: space-between; align-items: center; }
+.settings-row .group-label { margin: 0; }
+.steps { display: flex; align-items: center; justify-content: space-between; gap: 4px; background: linear-gradient(#b7a48a,#b7a48a) center / 95% 1px no-repeat; }
+.steps button { min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 1px solid #ad9d87; background: #fbf5e8; font-weight: 650; }
+.steps button[aria-pressed="true"] { color: #fffaf1; background: #aa543d; border-color: #aa543d; }
+.scale { display: flex; justify-content: space-between; margin-top: 3px; color: #4f5a53; font-size: .85rem; }
+.paper-switch { display: inline-grid; place-items: center; min-width: 54px; min-height: 44px; cursor: pointer; }
+.paper-switch input { appearance: none; margin: 0; width: 46px; height: 25px; border-radius: 20px; border: 1px solid #ab9c84; background: #d8ccba; position: relative; cursor: pointer; }
+.paper-switch input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 17px; height: 17px; border-radius: 50%; background: #fffaf1; }
+.paper-switch input:checked { background: #59674d; border-color: #59674d; }
+.paper-switch input:checked::after { left: 24px; }
+.paper-switch:has(:disabled) { opacity: .48; cursor: default; }
+.settings-footer { margin-top: 9px; }
+.settings-footer .action { min-width: min(145px, 100%); }
 .translation { border-left: 4px solid #5d725d; }
 .suggestion { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 8px; border-top: 1px solid #d7c9b7; }
-.suggestion .actions { margin: 0; }
+.translation-controls { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.translation-controls .action { min-height: 44px; }
+.translation-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(100%, 310px); }
+.translation-pair .action { height: 100%; }
 h2 { margin: 5px 0; }
 dialog { width: min(460px, 92vw); color: inherit; }
 dialog::backdrop { background: #071a3355; }
@@ -58,6 +79,8 @@ dialog label { display: grid; gap: 4px; margin: 8px 0; }
 @media (max-width: 570px) {
   .settings { display: block; }
   .settings nav { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
+  .settings .tab { flex: 1 0 auto; min-height: 44px; justify-content: center; }
+  .settings-panel { min-height: 0; }
   .action, .tab { padding-inline: 8px; }
   .word { padding-block: 9px; }
 }
@@ -144,29 +167,38 @@ function translate() {
     ${action("语音输入","voice")}${action("翻译","translate-demo",true)}</div>
     <section class="sheet translation"><h2 class="result-word" lang="en">${sentence ? word.example : word.english}</h2>
     <p>${sentence ? word.translation : word.meaning}</p>
-    ${sentence ? `<div class="suggestion"><p>alone　独自，单独</p><div class="actions">${save}</div></div>` : `<p lang="en">${word.example}</p><p>${word.translation}</p><div class="actions">${save}</div>`}
-    ${sentence ? `<div class="actions">${action("用这句开始学习","study")}</div>` : ""}</section><p id="feedback" role="status"></p>`;
+    ${sentence ? `<div class="suggestion"><div><p>alone　独自，单独</p>${findSaved(word) ? '<span class="quiet" role="status">已加入词汇本</span>' : ''}</div><div class="translation-controls">
+      <div class="translation-pair">${findSaved(word) ? action("在词汇本查看","saved-book") : action("加入词汇本","save-word")}${action("用这句开始学习","study",true)}</div>
+    </div></div>` : `<p lang="en">${word.example}</p><p>${word.translation}</p><div class="actions">${save}</div>`}
+    </section><p id="feedback" role="status"></p>`;
+}
+function settingSteps(key, label, first, last) {
+  const buttons = [1,2,3,4,5].map(level => `<button type="button" data-action="${key}:${level}" aria-label="${label} ${level}" aria-pressed="${Number(draft[key]) === level}">${level}</button>`).join("");
+  return `<div class="group"><span class="group-label" id="${key}-label">${label}</span><div class="steps" role="group" aria-labelledby="${key}-label">${buttons}</div><div class="scale"><span>${first}</span><span>${last}</span></div></div>`;
+}
+function settingSwitch(key, label, disabled = false) {
+  return `<div class="group settings-row"><label class="group-label" for="${key}">${label}</label><label class="paper-switch"><input id="${key}" type="checkbox" role="switch" ${draft[key] ? "checked" : ""} ${disabled ? "disabled" : ""}></label></div>`;
 }
 function settings() {
   const groups = page === "initial" ? ["表达偏好","朗读声音"] : ["表达偏好","朗读声音","学习提醒"];
   const controls = [
-    `<div class="group"><label for="formality">正式／随意程度</label><input id="formality" type="range" min="1" max="5" value="${draft.formality}"><div class="scale"><span>更正式</span><span>更随意</span></div></div>
-      <div class="group"><label><input id="slang" type="checkbox" ${draft.slang ? "checked" : ""}> 允许使用俚语</label></div>
-      <div class="group"><label for="style">补充表达偏好（选填）</label><textarea class="field" id="style" placeholder="例如，像同事聊天一样直接。">${escape(draft.style)}</textarea></div>`,
-    `<div class="group"><label><input id="voiceEnabled" type="checkbox" ${draft.voiceEnabled ? "checked" : ""}> 语音开关</label></div>
-      <div class="group"><label><input id="autoPlay" type="checkbox" ${draft.autoPlay ? "checked" : ""} ${draft.voiceEnabled ? "" : "disabled"}> 自动播放</label></div>
-      <div class="group"><label for="speed">语速</label><input id="speed" type="range" min="1" max="5" value="${draft.speed}"><div class="scale"><span>较慢</span><span>较快</span></div></div>`,
-    `<div class="group"><label><input id="reminder" type="checkbox" ${draft.reminder ? "checked" : ""}> 开启学习提醒</label></div>
-      <div class="group"><label for="time">提醒时间</label><input class="field" id="time" type="time" value="${draft.time}" ${draft.reminder ? "" : "disabled"}></div>`
+    settingSteps("formality","正式／随意程度","更正式","更随意") + settingSwitch("slang","允许使用俚语") +
+      `<div class="group"><label class="group-label" for="style">补充表达偏好（选填）</label><textarea class="field" id="style" placeholder="例如，像同事聊天一样直接。">${escape(draft.style)}</textarea></div>`,
+    settingSwitch("voiceEnabled","语音开关") + settingSwitch("autoPlay","自动播放",!draft.voiceEnabled) +
+      settingSteps("speed","语速","较慢","较快"),
+    settingSwitch("reminder","开启学习提醒") +
+      `<div class="group settings-row"><label class="group-label" for="time">提醒时间</label><input class="field" id="time" type="time" value="${draft.time}" ${draft.reminder ? "" : "disabled"}></div>`
   ];
-  return heading(page === "initial" ? "首次设置" : "设置", "", backButton) + `<div class="settings"><nav aria-label="设置页签">${tabs(groups,groups[tab],"tab")}</nav><section class="sheet">${controls[tab]}</section></div>
-  <div class="actions"><span id="feedback" role="status"></span>${action(page === "initial" && tab === 0 ? "下一步" : "保存设置","save-settings",true)}</div>`;
+  return heading(page === "initial" ? "首次设置" : "设置", "", backButton) + `<div class="settings"><nav aria-label="设置页签">${tabs(groups,groups[tab],"tab")}</nav><section class="settings-panel">${controls[tab]}</section></div>
+  <div class="actions settings-footer"><span id="feedback" role="status"></span>${action(page === "initial" && tab === 0 ? "下一步" : "保存设置","save-settings",true)}</div>`;
 }
 function render() {
   picker.value = page;
   const isBook = page === "book" || page === "empty";
+  const isSettings = page === "settings" || page === "initial";
   main.classList.toggle("book", isBook);
-  main.innerHTML = isBook ? book() : page === "settings" || page === "initial" ? settings()
+  main.classList.toggle("settings-page", isSettings);
+  main.innerHTML = isBook ? book() : isSettings ? settings()
     : page === "home" ? heading("RealLanguage") + `<nav class="tools">${action("词汇本","book")}${action("随手翻译","translate")}${action("设置","settings")}</nav>`
     : translate();
 }
@@ -196,6 +228,10 @@ main.addEventListener("click", ({target}) => {
   if (key === "expand") { expanded = expanded === arg ? null : arg; render(); }
   if (key === "filter") { filter = ["全部","单词","固定搭配"][arg]; render(); }
   if (key === "tab") { tab = Number(arg); render(); }
+  if (key === "formality" || key === "speed") {
+    draft[key] = Number(arg);
+    event.parentElement.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed",button === event));
+  }
   if (key === "add") { form.reset(); dialog.showModal(); }
   if (key === "remove" && confirm("移出这个词条？")) { words = words.filter(word => word.id !== arg); render(); }
   if (key === "translate") go("translate");
