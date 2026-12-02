@@ -66,14 +66,28 @@ header h1::after { content: ""; display: block; width: 68%; margin: 4px auto 0; 
 .paper-switch:has(:disabled) { opacity: .48; cursor: default; }
 .settings-footer { margin-top: 9px; }
 .settings-footer .action { min-width: min(145px, 100%); }
-.translation { border-left: 4px solid #5d725d; }
+.translation-layout { max-width: 880px; margin-inline: auto; }
+.translation-layout .tools { margin-bottom: 14px; }
+.translation { background: #f9f1e3d9; border: 1px solid #cfbea4; box-shadow: 0 3px 7px #60451c17; }
+.lexical-result { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); column-gap: clamp(16px, 3vw, 32px); padding-block: 16px; }
+.lexical-meaning { min-width: 0; }
+.lexical-meaning .result-word { margin-top: 3px; overflow-wrap: anywhere; }
+.result-label { display: block; color: #4b5d48; font-size: .88rem; font-weight: 650; }
+.lexical-example { min-width: 0; padding-left: clamp(12px, 2vw, 22px); border-left: 1px solid #d7c9b7; }
+.lexical-example p { line-height: 1.5; }
+.translation-footer { grid-column: 1 / -1; margin-top: 12px; padding-top: 10px; border-top: 1px solid #d7c9b7; }
+.sentence-result { padding-block: 15px; }
+.sentence-result .result-word { font-size: clamp(1.25rem, 2.5vw, 1.75rem); line-height: 1.4; }
+.translation-layout #feedback:empty { display: none; }
 .suggestion { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 8px; border-top: 1px solid #d7c9b7; }
 .translation-controls { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.translation-footer.translation-controls { margin-left: 0; }
 .translation-controls .action { min-height: 44px; }
 .translation-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(100%, 310px); }
 .translation-pair .action { height: 100%; }
+.voice-field { display: block; width: 100%; }
 h2 { margin: 5px 0; }
-dialog { width: min(460px, 92vw); color: inherit; }
+dialog.sheet { width: min(460px, 92vw); color: inherit; background: #fff9ed; }
 dialog::backdrop { background: #071a3355; }
 dialog label { display: grid; gap: 4px; margin: 8px 0; }
 @media (max-width: 570px) {
@@ -83,6 +97,9 @@ dialog label { display: grid; gap: 4px; margin: 8px 0; }
   .settings-panel { min-height: 0; }
   .action, .tab { padding-inline: 8px; }
   .word { padding-block: 9px; }
+  .lexical-result { grid-template-columns: 1fr; row-gap: 10px; }
+  .lexical-example { border-left: 0; padding: 8px 0 0; border-top: 1px solid #d7c9b7; }
+  .translation-footer { margin-top: 0; }
 }
 </style>
 <div class="preview">
@@ -104,6 +121,16 @@ dialog label { display: grid; gap: 4px; margin: 8px 0; }
     <div class="actions"><button type="button" class="action" id="cancel">取消</button><button class="action primary">加入词汇本</button></div>
   </form>
 </dialog>
+<dialog id="voice-dialog" class="sheet" aria-labelledby="voice-title">
+  <form method="dialog">
+    <h2 id="voice-title">确认识别结果</h2>
+    <textarea class="field voice-field" aria-label="识别结果" rows="2" required></textarea>
+    <div class="actions">
+      <button type="button" class="action" data-voice-cancel>取消</button>
+      <button class="action primary">确认并翻译</button>
+    </div>
+  </form>
+</dialog>
 <script>
 const asset = "../../../apps/android/app/src/main/res/drawable-nodpi/";
 const alone = {id:"alone", english:"alone", meaning:"独自，单独", kind:"单词", source:"随手翻译", example:"I often study alone after class.", translation:"我经常下课后一个人学习。"};
@@ -114,8 +141,10 @@ const samples = [
 ];
 const main = document.querySelector("main");
 const picker = document.querySelector("#preview");
-const dialog = document.querySelector("dialog");
+const dialog = document.querySelector('dialog[aria-label="添加词条"]');
 const form = dialog.querySelector("form");
+const voiceDialog = document.querySelector("#voice-dialog");
+const voiceText = voiceDialog.querySelector("textarea");
 const draft = {formality:3, style:"", slang:false, voiceEnabled:true, autoPlay:false, speed:3, reminder:false, time:"20:00"};
 const params = new URLSearchParams(location.search);
 let page = [...picker.options].some(option => option.value === params.get("page")) ? params.get("page") : "book";
@@ -161,16 +190,21 @@ function book() {
 function translate() {
   const sentence = page === "sentence";
   const word = translationWord();
-  const save = findSaved(word) ? '<span role="status">已加入词汇本</span>'+action("在词汇本查看","saved-book") : action("加入词汇本","save-word",true);
-  return heading("随手翻译", action("词汇本","saved-book"), backButton) + `<div class="tools">
+  const saved = findSaved(word);
+  const save = saved ? action("在词汇本查看","saved-book") : action("加入词汇本","save-word",!sentence);
+  const savedStatus = saved ? '<span class="quiet" role="status">已加入词汇本</span>' : "";
+  return heading("随手翻译", action("词汇本","saved-book"), backButton) + `<div class="translation-layout"><div class="tools">
     <input class="field" id="term" aria-label="输入要翻译的内容" value="${escape(term)}">
     ${action("语音输入","voice")}${action("翻译","translate-demo",true)}</div>
-    <section class="sheet translation"><h2 class="result-word" lang="en">${sentence ? word.example : word.english}</h2>
-    <p>${sentence ? word.translation : word.meaning}</p>
-    ${sentence ? `<div class="suggestion"><div><p>alone　独自，单独</p>${findSaved(word) ? '<span class="quiet" role="status">已加入词汇本</span>' : ''}</div><div class="translation-controls">
-      <div class="translation-pair">${findSaved(word) ? action("在词汇本查看","saved-book") : action("加入词汇本","save-word")}${action("用这句开始学习","study",true)}</div>
-    </div></div>` : `<p lang="en">${word.example}</p><p>${word.translation}</p><div class="actions">${save}</div>`}
-    </section><p id="feedback" role="status"></p>`;
+    ${sentence ? `<section class="sheet translation sentence-result"><h2 class="result-word" lang="en">${word.example}</h2>
+    <p>${word.translation}</p>
+    <div class="suggestion"><div><p>alone　独自，单独</p>${savedStatus}</div><div class="translation-controls">
+      <div class="translation-pair">${save}${action("用这句开始学习","study",true)}</div>
+    </div></div></section>` : `<section class="sheet translation lexical-result">
+    <div class="lexical-meaning"><span class="result-label">${word.kind}</span><h2 class="result-word" lang="en">${word.english}</h2><p>${word.meaning}</p></div>
+    <div class="lexical-example"><span class="result-label">例句</span><p lang="en">${word.example}</p><p class="quiet">${word.translation}</p></div>
+    <div class="translation-footer translation-controls">${savedStatus}${save}</div></section>`}
+    <p id="feedback" role="status"></p></div>`;
 }
 function settingSteps(key, label, first, last) {
   const buttons = [1,2,3,4,5].map(level => `<button type="button" data-action="${key}:${level}" aria-label="${label} ${level}" aria-pressed="${Number(draft[key]) === level}">${level}</button>`).join("");
@@ -206,6 +240,11 @@ function feedback(message) {
   const status = document.querySelector("#feedback");
   if (status) status.textContent = message;
 }
+function translateDemo(value) {
+  const demoPages = {"alone":"translate","get used to":"phrase",[normalize(alone.example)]:"sentence"};
+  if (Object.hasOwn(demoPages,normalize(value))) go(demoPages[normalize(value)]);
+  else feedback("可试用设计稿样例：alone、get used to、I often study alone after class.");
+}
 picker.addEventListener("change", () => {
   if (picker.value === "empty") { words = []; query = ""; filter = "全部"; }
   go(picker.value);
@@ -236,20 +275,27 @@ main.addEventListener("click", ({target}) => {
   if (key === "remove" && confirm("移出这个词条？")) { words = words.filter(word => word.id !== arg); render(); }
   if (key === "translate") go("translate");
   if (key === "book" || key === "settings") go(key);
-  if (key === "translate-demo") {
-    const demoPages = {"alone":"translate","get used to":"phrase",[normalize(alone.example)]:"sentence"};
-    if (Object.hasOwn(demoPages,normalize(term))) go(demoPages[normalize(term)]);
-    else feedback("可试用设计稿样例：alone、get used to、I often study alone after class.");
-  }
+  if (key === "translate-demo") translateDemo(term);
   if (key === "save-word" && !findSaved(translationWord())) { words.unshift(translationWord()); render(); }
   if (key === "saved-book") { expanded = findSaved(translationWord())?.id ?? null; query = ""; filter = "全部"; go("book",page); }
   if (key === "back") go(previous ?? "home");
-  if (key === "voice") feedback("语音输入示意。实际流程先确认转写，再翻译。");
+  if (key === "voice") {
+    voiceText.value = alone.example;
+    voiceDialog.showModal();
+  }
   if (key === "study") feedback("整句学习入口示意。后续沿用已登记的学习流程。");
   if (key === "save-settings" && page === "initial" && tab === 0) { tab = 1; render(); }
   else if (key === "save-settings") feedback("设置已保存（预览）");
 });
 document.querySelector("#cancel").onclick = () => dialog.close();
+voiceDialog.querySelector("[data-voice-cancel]").onclick = () => voiceDialog.close();
+voiceDialog.querySelector("form").addEventListener("submit", event => {
+  event.preventDefault();
+  term = voiceText.value.trim();
+  voiceDialog.close();
+  main.querySelector("#term").value = term;
+  translateDemo(term);
+});
 form.addEventListener("submit", event => {
   event.preventDefault();
   const fields = new FormData(form);
