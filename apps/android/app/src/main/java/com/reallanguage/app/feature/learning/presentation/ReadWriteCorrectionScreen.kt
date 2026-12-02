@@ -54,6 +54,7 @@ fun ReadWriteCorrectionScreen(
                 LearningAction("清空重写", { points.clear() }, Modifier.weight(1f).testTag("correction-clear"), enabled = !state.saving && points.isNotEmpty())
                 LearningAction(stringResource(if (state.audioLooping) R.string.learning_mute else R.string.learning_pronounce),
                     { onAction(ReadWriteCorrectionAction.AudioToggled) }, Modifier.weight(1f), enabled = !state.saving)
+                StudySkipAction(Modifier.weight(1f), !state.saving)
                 LearningAction(stringResource(R.string.handwriting_finished), { onAction(ReadWriteCorrectionAction.WrittenFinished) },
                     Modifier.weight(1.4f), enabled = !state.saving, primary = true)
             }

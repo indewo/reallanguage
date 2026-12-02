@@ -334,6 +334,7 @@ private fun ExplanationControls(
             enabled = state.voiceEnabled && !state.loading && !state.progressFailed,
             modifier = Modifier.weight(1f).fillMaxHeight().testTag("explanation_audio_toggle"),
         )
+        StudySkipAction(Modifier.weight(1f), !state.loading && !state.progressFailed)
         LearningAction(
             text = stringResource(R.string.explanation_understood),
             enabled = !state.loading && !state.progressFailed,

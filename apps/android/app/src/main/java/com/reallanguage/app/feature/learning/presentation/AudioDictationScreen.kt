@@ -109,6 +109,7 @@ fun AudioDictationScreen(
                 Icon(Icons.Outlined.Lightbulb, contentDescription = null)
                 Text(if (state.hintExpanded) "收起提示" else stringResource(R.string.audio_dictation_hint))
             }
+            if (!state.correct) StudySkipAction(Modifier.weight(1f), !state.submitting)
             RlPrimaryButton(
                 text = stringResource(if (state.correct) R.string.audio_dictation_continue else R.string.audio_dictation_submit),
                 enabled = !state.submitting,

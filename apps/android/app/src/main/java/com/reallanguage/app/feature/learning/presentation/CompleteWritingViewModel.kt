@@ -128,6 +128,7 @@ class CompleteWritingViewModel(
                 it.copy(input = "", emptySubmission = false, currentAttemptCorrect = null)
             }
             CompleteWritingAction.NextRequested -> advanceTraining()
+            CompleteWritingAction.SkipSingleRequested -> advanceTraining(skipped = true)
             CompleteWritingAction.ContinueRequested -> {
                 if (mutableUiState.value.finalResult != null) {
                     send(CompleteWritingEffect.OpenSceneResponse)
@@ -186,9 +187,9 @@ class CompleteWritingViewModel(
         }
     }
 
-    private fun advanceTraining() {
+    private fun advanceTraining(skipped: Boolean = false) {
         val current = mutableUiState.value
-        if (!current.attemptFinished) return
+        if (!skipped && !current.attemptFinished) return
         when (current.phase) {
             CompleteWritingPhase.AUDIBLE_SINGLE -> mutableUiState.update {
                 it.copy(

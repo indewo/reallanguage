@@ -166,22 +166,11 @@ fun SubsequentSettingsScreen(
                             val initial = InitialSettingsUiState(draft = state.draft, submitting = state.saving || state.error == SubsequentSettingsError.VERSION_CONFLICT)
                             val bridge: (InitialSettingsAction) -> Unit = { action -> action.toSubsequent()?.let(onAction) }
                             when (selectedGroup) {
-                                0 -> EditorialExpressionBasics(initial, bridge)
-                                1 -> {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Text("•", color = RlColor.ActionVivid)
-                                        Text("学习单词池", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                                        Surface(color = Color.Transparent, shape = RlShape.Small, border = BorderStroke(.6.dp, RlColor.Border)) {
-                                            Box(Modifier.width(84.dp).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                                                Text(state.draft.basicVocabulary?.label() ?: "尚未选择", Modifier.testTag("settings-shared-vocabulary-value"))
-                                            }
-                                        }
-                                        TextButton(onClick = { selectedGroup = 0 }, enabled = !state.saving, modifier = Modifier.testTag("settings-edit-shared-vocabulary")) { Text("在表达基础中调整 ›", fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Normal, fontSize = 12.sp, color = RlColor.Ink) }
-                                    }
-                                    HorizontalDivider(color = RlColor.Border.copy(alpha = .55f))
+                                0 -> {
+                                    EditorialExpressionBasics(initial, bridge)
                                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Text("•", color = RlColor.ActionVivid)
-                                        Text("表达风格／AI 角色参考（选填）", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                        Text("补充表达偏好（选填）", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                     }
                                     OutlinedTextField(value = state.draft.styleReference, onValueChange = { onAction(SubsequentSettingsAction.StyleReferenceChanged(it)) },
                                         enabled = !initial.submitting, modifier = Modifier.fillMaxWidth().height(84.dp).testTag("settings-style-reference"),
@@ -191,8 +180,8 @@ fun SubsequentSettingsScreen(
                                         colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = RlColor.Border, focusedBorderColor = SettingsOlive,
                                             unfocusedContainerColor = Color.Transparent, focusedContainerColor = Color.Transparent))
                                 }
-                                2 -> EditorialVoiceSettings(initial, bridge)
-                                3 -> ReminderPreferences(state, onAction, onReminderEnableRequested, reminderSchedulingMessage)
+                                1 -> EditorialVoiceSettings(initial, bridge)
+                                2 -> ReminderPreferences(state, onAction, onReminderEnableRequested, reminderSchedulingMessage)
                             }
 
                         }
@@ -204,13 +193,13 @@ fun SubsequentSettingsScreen(
 
 @Composable
 private fun SubsequentSettingsNavigation(selectedGroup: Int, enabled: Boolean, horizontal: Boolean, onSelected: (Int) -> Unit) {
-    val labels = listOf("表达基础", "表达风格", "朗读声音", "学习提醒")
+    val labels = listOf("表达偏好", "朗读声音", "学习提醒")
     val itemHeight = maxOf(42.dp, (22 * LocalDensity.current.fontScale + 20).dp)
     @Composable fun Item(index: Int, label: String, modifier: Modifier) {
             Box(modifier.heightIn(min = itemHeight).settingsPaper(if (selectedGroup == index) SettingsOlive else SettingsPaper).testTag("subsequent-settings-navigation-$index")
                 .selectable(selected = selectedGroup == index, enabled = enabled, role = Role.Tab, onClick = { onSelected(index) })) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(when(index) { 0 -> Icons.Outlined.Edit; 1 -> Icons.Outlined.Layers; 2 -> Icons.Outlined.Headphones; else -> Icons.Outlined.NotificationsNone }, null,
+                    Icon(when (index) { 0 -> Icons.Outlined.Edit; 1 -> Icons.Outlined.Headphones; else -> Icons.Outlined.NotificationsNone }, null,
                         Modifier.size(20.dp), tint = if (selectedGroup == index) RlColor.OnPrimary else RlColor.Ink)
                     Text(label, color = if (selectedGroup == index) RlColor.OnPrimary else RlColor.Ink,
                         fontFamily = EditorialFont.Serif, fontSize = 16.sp, lineHeight = 22.sp)

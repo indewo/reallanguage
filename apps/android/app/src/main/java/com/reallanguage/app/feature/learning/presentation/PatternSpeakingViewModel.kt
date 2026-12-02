@@ -102,6 +102,7 @@ class PatternSpeakingViewModel(
             is PatternSpeakingAction.StartReadingRequested -> startReading(action.exampleId)
             is PatternSpeakingAction.ReadingFinished -> finishReading(action.exampleId)
             PatternSpeakingAction.StartResponsesRequested -> startResponses()
+            PatternSpeakingAction.SkipReadingRequested -> startResponses(skipped = true)
             PatternSpeakingAction.StartResponseRequested -> startResponse()
             PatternSpeakingAction.FinishResponseRequested -> finishResponse()
             is PatternSpeakingAction.TranscriptChanged -> mutableUiState.update {
@@ -276,10 +277,10 @@ class PatternSpeakingViewModel(
         }
     }
 
-    private fun startResponses() {
+    private fun startResponses(skipped: Boolean = false) {
         val current = mutableUiState.value
         if (current.stage == PatternSpeakingStage.READING && current.examples.isNotEmpty() &&
-            current.completedReadingExampleIds.size == current.examples.size
+            !current.recording && (skipped || current.completedReadingExampleIds.size == current.examples.size)
         ) {
             transition(current.copy(
                     stage = PatternSpeakingStage.RESPONDING,

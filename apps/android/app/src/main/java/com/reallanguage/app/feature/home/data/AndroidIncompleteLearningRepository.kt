@@ -30,11 +30,12 @@ class AndroidIncompleteLearningRepository(
             readContext.ensureActive()
             val entries = database.readableDatabase.rawQuery(
                 """select c.chapter_id,f.source_type,f.source_title,c.chapter_order,
-                          coalesce(cp.module_id,'LR-01'),coalesce(cp.step_id,'entry')
+                          coalesce(cp.module_id,'LR-01'),coalesce(cp.step_id,'entry'),p.modules
                    from chapters c
                    left join learning_checkpoints cp on c.account_id=cp.account_id and c.chapter_id=cp.chapter_id
                    join formation_flows f on f.account_id=c.account_id and f.flow_id=c.flow_id
                    left join chapter_archives a on a.account_id=c.account_id and a.chapter_id=c.chapter_id
+                   left join chapter_study_plans p on p.account_id=c.account_id and p.chapter_id=c.chapter_id
                    where c.account_id=? and a.chapter_id is null and c.status!='COMPLETED'
                      and (cp.chapter_id is not null or not exists (
                        select 1 from chapters earlier
@@ -61,6 +62,7 @@ class AndroidIncompleteLearningRepository(
                         savedStepLabelZh = cursor.getString(4).labelZh(),
                         kind = ResumeLearningKind.ORDINARY,
                         checkpointStepId = cursor.getString(5),
+                        plannedModules = cursor.getString(6)?.split(',').orEmpty(),
                     ))
                 }
             } }

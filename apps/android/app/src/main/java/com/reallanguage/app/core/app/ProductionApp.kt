@@ -25,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.DisposableEffect
@@ -570,6 +571,17 @@ class ProductionAppGraph(
         entryId: String, text: String, origin: CaptureOrigin, shape: SourceContentShape, back: HomeDiaryRoute,
     ) = generateCapturePassages(transport, sessionRuntime, entryId, text, origin, shape, back)
 
+    internal fun translationVoice() = HttpDiaryDictationRepository(
+        transport, sessionRuntime, AndroidMediaRecorderDiaryDictationCapture(applicationContext),
+    )
+
+    internal suspend fun lookupTranslationTerm(text: String) = vocabularyCatalog.find(text).firstOrNull()
+
+    internal fun personalVocabulary() = AndroidVocabularyBookRepository(
+        applicationContext, sessionRuntime, vocabularyCatalog = vocabularyCatalog,
+    )
+    internal fun studyPlans() = ChapterStudyPlans(applicationContext, sessionRuntime)
+
     internal fun capturedRecording(id: String) = captureRecordingUri(applicationContext, sessionRuntime, id)
     internal suspend fun captureTranscript(uri: Uri) =
         transcribeCaptureAudio(applicationContext, uri, transport, sessionRuntime)
@@ -869,16 +881,7 @@ class ProductionAppGraph(
     }
     fun vocabularyBookFactory() = viewModelFactory {
         VocabularyBookViewModel(
-            AndroidVocabularyBookRepository(
-                context = applicationContext,
-                runtime = sessionRuntime,
-                vocabularyCatalog = vocabularyCatalog,
-                scopeSource = LocalFirstVocabularyScopeSource(
-                    sessionRuntime,
-                    vocabularyPoolPreference,
-                    HttpCurrentVocabularyScopeSource(transport, sessionRuntime),
-                ),
-            ),
+            personalVocabulary(),
         )
     }
     fun patternBookFactory() = viewModelFactory {
@@ -1093,6 +1096,8 @@ class ProductionAppGraph(
     fun learningTargetLoadingFactory(route: HomeDiaryRoute.LearningTargets, commandId: String) = viewModelFactory {
         LearningTargetLoadingViewModel(learningTargetRepository(route, commandId))
     }
+    internal suspend fun translationTargets(route: HomeDiaryRoute.LearningTargets) =
+        learningTargetRepository(route, learningTargetExtractionCommandId(route)).extract()
     fun learningTargetSelectionFactory(route: HomeDiaryRoute.LearningTargetSelection) = viewModelFactory {
         LearningTargetViewModel(
             route.chapters, route.selections, route.targets, route.queryableExpressions,
@@ -1683,6 +1688,59 @@ internal fun HomeProductionFlow(
     var diaryEditorEpoch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var diaryAttemptId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var pendingBilingual by remember { mutableStateOf<PendingBilingualRequest?>(null) }
+    var translationReturn by remember(graph) { mutableStateOf<HomeDiaryRoute.QuickTranslation?>(null) }
+    val translation = remember(graph) { QuickTranslationState() }
+    val studyPlans = remember(graph) { graph.studyPlans() }
+    val studyScope = rememberCoroutineScope()
+    var studyModules by remember { mutableStateOf(chapterModules.toSet()) }
+    var milestone by remember { mutableStateOf<StudyMilestone?>(null) }
+    var advancing by remember { mutableStateOf(false) }
+    val previousStudyPages = remember { mutableListOf<HomeDiaryRoute>() }
+    fun returnFromStudy(current: HomeDiaryRoute): HomeDiaryRoute {
+        val chapterId = learningCheckpoint(current)?.chapterId
+        val previous = previousStudyPages.lastOrNull()?.takeIf { learningCheckpoint(it)?.chapterId == chapterId }
+        if (previous != null) {
+            previousStudyPages.removeAt(previousStudyPages.lastIndex)
+            return previous
+        }
+        return requireNotNull(learningPreviousRoute(current, learningRootReturnRoute))
+    }
+    fun advanceStudy(chapter: FixedLearningChapter, focus: String, module: String, skipped: Boolean = false) {
+        if (advancing) return
+        advancing = true
+        val from = route
+        studyScope.launch {
+            try {
+                if (skipped) {
+                    studyPlans.markSkipped(chapter.chapterId)
+                }
+                val destination = plannedLearningNext(chapter, focus, module, studyModules, from)
+                if (route == from) {
+                    previousStudyPages.add(from)
+                    val nextModule = (destination as? HomeDiaryRoute.ResumeLearning)?.moduleId
+                    val previouslySkipped = studyPlans.hasSkipped(chapter.chapterId)
+                    if (!skipped && (nextModule == null || !previouslySkipped) && nextModule != module && (nextModule != "LR-04" || module != "LR-03" ||
+                            chapter.sentences.lastOrNull { it.isFocus }?.sentenceId == focus) &&
+                        (nextModule != "LR-03" || module != "LR-04")) {
+                        val hasPatterns = graph.loadWritingTargets(chapter.chapterId)?.any {
+                            it.type == com.reallanguage.app.feature.learning.domain.WritingTargetType.PATTERN
+                        } ?: true
+                        val fullPlan = studyModules.size == chapterModules.size - if (hasPatterns) 0 else 1
+                        if (route == from) milestone = StudyMilestone(module, destination,
+                            fullPlan && !previouslySkipped)
+                    } else if (destination is HomeDiaryRoute.ChapterResult) {
+                        milestone = StudyMilestone(module, destination, false)
+                    } else route = destination
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(context, "未能保存进度，请重试", android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                advancing = false
+            }
+        }
+    }
     // One unfixed scene operation only. Returning through questions retains its paid
     // attempt and edited review VM; a different answer/explicit regenerate replaces it.
     // Nothing here survives Home disposal, account replacement or confirmed abandonment.
@@ -1793,11 +1851,16 @@ internal fun HomeProductionFlow(
         }
     }
     BackHandler(enabled = route !is HomeDiaryRoute.Home) {
+        if (milestone != null) {
+            milestone = null
+            return@BackHandler
+        }
         route = when (val current = route) {
             HomeDiaryRoute.Home -> current
             HomeDiaryRoute.TodayReview -> HomeDiaryRoute.Home
-            HomeDiaryRoute.VocabularyBook -> HomeDiaryRoute.Home
-            HomeDiaryRoute.PatternBook -> HomeDiaryRoute.Home
+            HomeDiaryRoute.VocabularyBook, HomeDiaryRoute.PatternBook ->
+                translationReturn.also { translationReturn = null } ?: HomeDiaryRoute.Home
+            is HomeDiaryRoute.QuickTranslation -> HomeDiaryRoute.Home
             is HomeDiaryRoute.IncompleteLearning -> HomeDiaryRoute.Home
             is HomeDiaryRoute.ResumeLearning -> HomeDiaryRoute.IncompleteLearning()
             is HomeDiaryRoute.Messages -> HomeDiaryRoute.Home
@@ -1859,7 +1922,7 @@ internal fun HomeProductionFlow(
             is HomeDiaryRoute.PatternSpeaking,
             is HomeDiaryRoute.CompleteWriting,
             is HomeDiaryRoute.SceneResponse,
-            -> requireNotNull(learningPreviousRoute(current, learningRootReturnRoute))
+            -> returnFromStudy(current)
             is HomeDiaryRoute.ChapterResult,
             is HomeDiaryRoute.ChapterSelection,
             is HomeDiaryRoute.CompletedStepReview,
@@ -1868,6 +1931,26 @@ internal fun HomeProductionFlow(
         }
     }
 
+    val studyPage = learningCheckpoint(route)
+    val nextStudyLabel = studyPage?.takeIf { it.moduleId in chapterModules }?.let { cursor ->
+        studyChapter(route)?.let { chapter ->
+            learningResumeFocus(chapter, cursor.moduleId, cursor.stepId)?.let { focus ->
+                when (val next = plannedLearningNext(chapter, focus, cursor.moduleId, studyModules, route)) {
+                    is HomeDiaryRoute.ResumeLearning -> {
+                        val label = chapterModuleLabels.getValue(next.moduleId)
+                        if (next.stepId != focus && next.moduleId in setOf("LR-02", "LR-03", "LR-04")) "下一句 · $label" else "进入$label"
+                    }
+                    is HomeDiaryRoute.ChapterResult -> "查看本章结果"
+                    else -> null
+                }
+            }
+        }
+    }
+    val skipStudy: (() -> Unit)? = studyPage?.takeIf { it.moduleId in chapterModules && route !is HomeDiaryRoute.ChapterExplanation }?.let { cursor ->
+        val chapter = studyChapter(route)
+        val focus = chapter?.let { learningResumeFocus(it, cursor.moduleId, cursor.stepId) }
+        if (chapter != null && focus != null) ({ advanceStudy(chapter, focus, cursor.moduleId, true) }) else null
+    }
     Box(Modifier.fillMaxSize().then(if (connectionIncident != null) {
         Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { }
     } else Modifier)) {
@@ -1875,6 +1958,31 @@ internal fun HomeProductionFlow(
         LocalConnectionPlaybackPolicy provides ConnectionPlaybackPolicy(playbackEligible, playbackInterrupted),
         LocalSentenceSpeakerFactory provides remember(graph) { { _, allowed -> graph.remoteSentenceSpeaker(allowed) } },
         LocalLearningExitAction provides checkpoint?.let { { showLearningExit = true } },
+        com.reallanguage.app.feature.learning.presentation.LocalStudySkipAction provides skipStudy,
+        com.reallanguage.app.feature.learning.presentation.LocalStudyNextLabel provides nextStudyLabel,
+        com.reallanguage.app.feature.learning.presentation.LocalStudyPartialSkip provides studyChapter(route)?.let { chapter ->
+            { toNext: () -> Unit ->
+                if (!advancing) {
+                    advancing = true
+                    val from = route
+                    studyScope.launch {
+                        try {
+                            studyPlans.markSkipped(chapter.chapterId)
+                            if (route == from) toNext()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            android.widget.Toast.makeText(context, "未能保存进度，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                        } finally {
+                            advancing = false
+                        }
+                    }
+                }
+            }
+        },
+        com.reallanguage.app.feature.learning.presentation.LocalStudyProgress provides studyPage?.moduleId?.takeIf { it in studyModules }?.let {
+            (chapterModules.filter(studyModules::contains).indexOf(it) + 1) to studyModules.size
+        },
     ) {
     com.reallanguage.app.feature.learning.presentation.LearningCheckpointGate(
         checkpoint,
@@ -1889,11 +1997,37 @@ internal fun HomeProductionFlow(
         save = { input, index, canApply -> graph.prepareFormation(input, index, canApply) != null },
         onNavigate = { route = it }, initialSentenceIndex = formationSnapshot?.targetSentenceIndex ?: 0) { displayedRoute, progress ->
     Box(modifier = Modifier.fillMaxSize()) {
-    when (val current = displayedRoute) {
+    val currentMilestone = milestone
+    if (currentMilestone != null) {
+        val next = currentMilestone.destination as? HomeDiaryRoute.ResumeLearning
+        StudyMilestoneScreen(currentMilestone, onContinue = {
+            milestone = null
+            route = currentMilestone.destination
+        }, onBack = { milestone = null }, onLater = next?.stepId?.let { step ->
+            {
+                studyScope.launch {
+                    val saved = pageLearningCheckpoints.save(
+                        com.reallanguage.app.feature.learning.domain.OrdinaryLearningCheckpoint(next.chapterId, next.moduleId, step),
+                    )
+                    if (saved == com.reallanguage.app.feature.learning.domain.CheckpointSaveResult.Saved && milestone == currentMilestone) {
+                        milestone = null
+                        route = HomeDiaryRoute.Home
+                    } else if (milestone == currentMilestone) {
+                        android.widget.Toast.makeText(context, "未能保存进度，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                Unit
+            }
+        })
+    } else when (val current = displayedRoute) {
         HomeDiaryRoute.Home -> HomeScreen(
             homeState,
             onAction = { action ->
                 when (action) {
+                    HomeAction.TranslationRequested -> {
+                        translation.reset()
+                        route = HomeDiaryRoute.QuickTranslation()
+                    }
                     HomeAction.DiaryRequested -> {
                         diaryAttemptId = UUID.randomUUID().toString()
                         route = homeDiaryRoute(current, HomeDiaryEvent.OpenDiary)
@@ -2094,11 +2228,20 @@ internal fun HomeProductionFlow(
         )
         HomeDiaryRoute.VocabularyBook -> VocabularyBookRoute(
             graph = graph,
-            onHome = { route = HomeDiaryRoute.Home },
+            onHome = { route = translationReturn.also { translationReturn = null } ?: HomeDiaryRoute.Home },
         )
         HomeDiaryRoute.PatternBook -> PatternBookRoute(
             graph = graph,
-            onHome = { route = HomeDiaryRoute.Home },
+            onHome = { route = translationReturn.also { translationReturn = null } ?: HomeDiaryRoute.Home },
+        )
+        is HomeDiaryRoute.QuickTranslation -> QuickTranslationScreen(
+            graph, current, translation,
+            onBack = { route = HomeDiaryRoute.Home },
+            onBook = { pattern ->
+                translationReturn = current
+                route = if (pattern) HomeDiaryRoute.PatternBook else HomeDiaryRoute.VocabularyBook
+            },
+            onStudy = { progress.navigate(it) },
         )
         is HomeDiaryRoute.IncompleteLearning -> IncompleteLearningRoute(
             graph = graph,
@@ -2112,7 +2255,10 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.ResumeLearning -> {
             LearningRouteLoader(
                 request = current,
-                load = { graph.resolveResumeRoute(current.chapterId, current.moduleId, current.stepId) },
+                load = {
+                    studyModules = studyPlans.load(current.chapterId) ?: chapterModules.toSet()
+                    graph.resolveResumeRoute(current.chapterId, current.moduleId, current.stepId)
+                },
                 onReady = { resolved ->
                     if (route == current) {
                         route = if (resolved is HomeDiaryRoute.ChapterLearning) {
@@ -2356,46 +2502,44 @@ internal fun HomeProductionFlow(
         )
         is HomeDiaryRoute.ChapterLearning -> ChapterEntryRoute(
             graph, current,
-            onStart = { chapter, _ -> route = HomeDiaryRoute.ResumeLearning(chapter.chapterId, "LR-01", "start") },
+            onStart = { chapter, _ ->
+                previousStudyPages.clear()
+                route = HomeDiaryRoute.ResumeLearning(chapter.chapterId, "LR-01", "start")
+            },
             onReturn = { route = current.returnRoute },
         )
         is HomeDiaryRoute.ChapterExplanation -> ExplanationPreparationRoute(
             graph, current,
             onReady = { base, expressions -> route = HomeDiaryRoute.ExplanationReading(current.chapter, current.focusSentenceId, base, expressions) },
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
         )
         is HomeDiaryRoute.ExplanationReading -> ExplanationReadingRoute(
             graph, current,
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
             onNext = {
-                nextLearningStep(current.chapter, current.focusSentenceId, "LR-02")?.let { route = it }
+                advanceStudy(current.chapter, current.focusSentenceId, "LR-02")
             },
         )
         is HomeDiaryRoute.ReadSpeak -> ReadSpeakRoute(
             graph,
             current,
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
             onHandwriting = {
-                route = HomeDiaryRoute.Handwriting(
-                    current.chapter,
-                    current.focusSentenceId,
-                    current.baseExplanationZh,
-                    current.expressions,
-                )
+                advanceStudy(current.chapter, current.focusSentenceId, "LR-03")
             },
         )
         is HomeDiaryRoute.Handwriting -> HandwritingRoute(
             graph,
             current,
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
             onDictation = {
-                nextLearningStep(current.chapter, current.focusSentenceId, "LR-04")?.let { route = it }
+                advanceStudy(current.chapter, current.focusSentenceId, "LR-04")
             },
         )
         is HomeDiaryRoute.AudioDictation -> AudioDictationRoute(
             graph,
             current,
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
             onCorrection = { input ->
                 route = HomeDiaryRoute.ReadWriteCorrection(
                     current.chapter,
@@ -2406,50 +2550,47 @@ internal fun HomeProductionFlow(
                 )
             },
             onSpeaking = {
-                nextLearningStep(current.chapter, current.focusSentenceId, "LR-05")?.let { route = it }
+                advanceStudy(current.chapter, current.focusSentenceId, "LR-05")
             },
         )
         is HomeDiaryRoute.ReadWriteCorrection -> ReadWriteCorrectionRoute(
             graph,
             current,
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
             onSpeaking = {
-                nextLearningStep(current.chapter, current.focusSentenceId, "LR-05")?.let { route = it }
+                advanceStudy(current.chapter, current.focusSentenceId, "LR-05")
             },
         )
         is HomeDiaryRoute.FullSentenceSpeaking -> FullSentenceSpeakingRoute(
             graph,
             current,
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
             onPatternSpeaking = {
-                nextLearningStep(current.chapter, current.focusSentenceId, "LR-06")?.let { route = it }
+                advanceStudy(current.chapter, current.focusSentenceId, "LR-06")
             },
         )
         is HomeDiaryRoute.PatternSpeaking -> PatternSpeakingRoute(
             graph,
             current,
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
             onCompleteWriting = {
-                nextLearningStep(current.chapter, current.focusSentenceId, "LR-07")?.let { route = it }
+                advanceStudy(current.chapter, current.focusSentenceId, "LR-07")
             },
         )
         is HomeDiaryRoute.CompleteWriting -> CompleteWritingRoute(
             graph,
             current,
-            onReturn = { previous -> route = previous ?: requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
+            onReturn = { route = returnFromStudy(current) },
             onSceneResponse = {
-                route = HomeDiaryRoute.SceneResponse(
-                    current.chapter, current.focusSentenceId,
-                    current.baseExplanationZh, current.expressions,
-                )
+                advanceStudy(current.chapter, current.focusSentenceId, "LR-08")
             },
         )
         is HomeDiaryRoute.SceneResponse -> SceneResponseRoute(
             graph,
             current,
             onExit = { showLearningExit = true },
-            onReturn = { route = requireNotNull(learningPreviousRoute(current, learningRootReturnRoute)) },
-            onChapterResult = { route = HomeDiaryRoute.ChapterResult(current.chapter, returnRoute = current) },
+            onReturn = { route = returnFromStudy(current) },
+            onChapterResult = { advanceStudy(current.chapter, current.focusSentenceId, "LR-09") },
         )
         is HomeDiaryRoute.ChapterResult -> ChapterResultRoute(
             graph,
@@ -5009,7 +5150,28 @@ private fun ChapterEntryRoute(
     onStart: (com.reallanguage.app.feature.learning.domain.FixedLearningChapter, String) -> Unit,
     onReturn: () -> Unit,
 ) {
-    ChapterEntryContent(route.chapterId, graph.chapterEntryFactory(route.chapterId), onStart, onReturn)
+    val scope = rememberCoroutineScope()
+    val plans = remember(graph) { graph.studyPlans() }
+    var available by remember(route.chapterId) { mutableStateOf(emptySet<String>()) }
+    var selected by remember(route.chapterId) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(route.chapterId) {
+        val hasPatterns = graph.loadWritingTargets(route.chapterId)?.any {
+            it.type == com.reallanguage.app.feature.learning.domain.WritingTargetType.PATTERN
+        } ?: true
+        val applicable = chapterModules.filter { it != "LR-07" || hasPatterns }.toSet()
+        val saved = plans.load(route.chapterId)
+        available = if (saved == null) applicable else emptySet()
+        selected = saved ?: applicable
+    }
+    ChapterEntryContent(route.chapterId, graph.chapterEntryFactory(route.chapterId), { chapter, focus ->
+        scope.launch {
+            val modules = selected ?: return@launch
+            plans.save(chapter.chapterId, modules)
+            onStart(chapter, focus)
+        }
+    }, onReturn, selected, available, planReady = selected != null) { module ->
+        selected = selected?.let { if (module in it) it - module else it + module }
+    }
 }
 
 @Composable
@@ -5018,6 +5180,10 @@ internal fun ChapterEntryContent(
     factory: androidx.lifecycle.ViewModelProvider.Factory,
     onStart: (com.reallanguage.app.feature.learning.domain.FixedLearningChapter, String) -> Unit,
     onReturn: () -> Unit,
+    selectedModules: Set<String>? = null,
+    availableModules: Set<String> = emptySet(),
+    planReady: Boolean = true,
+    onModuleToggle: (String) -> Unit = {},
 ) {
     val owner = rememberEntryViewModelStoreOwner("chapter-entry:$chapterId")
     val entry: ChapterEntryViewModel = viewModel(viewModelStoreOwner = owner, key = "chapter-entry:$chapterId", factory = factory)
@@ -5026,7 +5192,7 @@ internal fun ChapterEntryContent(
         is ChapterEntryEffect.OpenExplanation -> onStart(effect.chapter, effect.focusSentenceId)
         ChapterEntryEffect.ReturnToPrevious -> onReturn()
     } } }
-    ChapterEntryScreen(state, entry::onAction)
+    ChapterEntryScreen(state, entry::onAction, selectedModules, availableModules, onModuleToggle, planReady)
 }
 
 @Composable

@@ -79,7 +79,7 @@ class InitialSettingsViewModel(
         mutableUiState.update { current ->
             if (!validator.isComplete(current.step, current.draft)) return@update current
             val next = when (current.step) {
-                InitialSettingsStep.EXPRESSION_BASICS -> InitialSettingsStep.USAGE_PREFERENCES
+                InitialSettingsStep.EXPRESSION_BASICS -> InitialSettingsStep.VOICE_SETTINGS
                 InitialSettingsStep.USAGE_PREFERENCES -> InitialSettingsStep.VOICE_SETTINGS
                 InitialSettingsStep.VOICE_SETTINGS -> return@update current
             }
@@ -96,7 +96,7 @@ class InitialSettingsViewModel(
             val previous = when (current.step) {
                 InitialSettingsStep.EXPRESSION_BASICS -> return@update current
                 InitialSettingsStep.USAGE_PREFERENCES -> InitialSettingsStep.EXPRESSION_BASICS
-                InitialSettingsStep.VOICE_SETTINGS -> InitialSettingsStep.USAGE_PREFERENCES
+                InitialSettingsStep.VOICE_SETTINGS -> InitialSettingsStep.EXPRESSION_BASICS
             }
             current.copy(
                 step = previous,

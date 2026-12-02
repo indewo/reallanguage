@@ -208,9 +208,16 @@ private fun androidx.compose.foundation.layout.RowScope.PatternNotebookControls(
         stringResource(if (state.audioMuted) R.string.learning_pronounce else R.string.learning_mute),
         { onAction(PatternSpeakingAction.AudioToggled) }, Modifier.weight(1f), enabled = !state.recording && !state.submitting,
         leadingIcon = Icons.Outlined.PlayCircleOutline)
-    if (state.stage == PatternSpeakingStage.RESPONDING)
-        com.reallanguage.app.core.designsystem.NotebookAction("跳过场景", { onAction(PatternSpeakingAction.SkipSceneRequested) },
-            Modifier.weight(1f), enabled = !state.submitting && !state.progressFailed, leadingIcon = Icons.Outlined.Close)
+    val skip = when {
+        state.stage == PatternSpeakingStage.READING && state.completedReadingExampleIds.size < state.examples.size ->
+            PatternSpeakingAction.SkipReadingRequested
+        state.stage == PatternSpeakingStage.RESPONDING && !state.currentResponseCompleted ->
+            PatternSpeakingAction.SkipSceneRequested
+        else -> null
+    }
+    if (skip != null) StudySkipAction(Modifier.weight(1f), !state.recording && !state.submitting && !state.progressFailed) {
+        onAction(skip)
+    }
     val label = if (state.progressFailed) "重试保存" else when (state.stage) {
         PatternSpeakingStage.LOADING -> if (state.failureMessageVisible) "重试" else stringResource(R.string.pattern_speaking_loading)
         PatternSpeakingStage.READING -> "开始具体回应"

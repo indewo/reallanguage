@@ -119,6 +119,7 @@ private fun vocabularyBotanicalPainter(): BitmapPainter {
 
 @Composable
 fun VocabularyBookScreen(state: VocabularyBookUiState, onAction: (VocabularyBookAction) -> Unit) {
+    if (state.adding) PersonalVocabularyAddDialog(state, onAction)
     var visibleInitial by remember { mutableStateOf(state.selectedInitial) }
     LaunchedEffect(state.selectedInitial) { visibleInitial = state.selectedInitial }
     RlPaperBackground(showCornerCollage = false) {
@@ -133,6 +134,7 @@ fun VocabularyBookScreen(state: VocabularyBookUiState, onAction: (VocabularyBook
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             VocabularyBookHeader(state, onAction)
+            if (state.mutationFailed && !state.adding) Text("词条保存失败，请重试", color = RlColor.Error)
             VocabularyPlaybackMessage(state, onAction)
             when {
                 state.loading -> LoadingRow()
@@ -145,22 +147,7 @@ fun VocabularyBookScreen(state: VocabularyBookUiState, onAction: (VocabularyBook
                     Modifier.fillMaxWidth().weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AlphabetRail(visibleInitial, { initial ->
-                        visibleInitial = initial
-                        onAction(VocabularyBookAction.InitialSelected(initial))
-                    }, Modifier.fillMaxHeight())
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        // The initial ribbon owns a real row, outside the scrolling
-                        // list. It must never float over the first visible word.
-                        Box(Modifier.fillMaxWidth()) {
-                            Box(Modifier.padding(start = 16.dp).widthIn(min = 82.dp).heightIn(min = 25.dp)
-                                .testTag("vocabulary-initial-ribbon"), contentAlignment = Alignment.Center) {
-                                Image(painterResource(R.drawable.rl_torn_blue), null, Modifier.matchParentSize(),
-                                    contentScale = ContentScale.FillBounds)
-                                Text("$visibleInitial 开头", color = Color.White, fontSize = 13.sp, lineHeight = 17.sp,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                            }
-                        }
                         VocabularySenseList(
                             state, onAction, { visibleInitial = it },
                             Modifier.weight(1f).fillMaxWidth(),
@@ -181,10 +168,16 @@ private fun VocabularyBookHeader(state: VocabularyBookUiState, onAction: (Vocabu
             com.reallanguage.app.core.designsystem.EditorialPageHeader(stringResource(R.string.vocabulary_book_title),
                 { onAction(VocabularyBookAction.ReturnHomeRequested) }, backContentDescription = "返回首页", backTestTag = "vocabulary-book-back")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.vocabulary_book_scope, state.currentScope),
-                    Modifier.width(if (compact) 150.dp else 168.dp).padding(horizontal = 7.dp), color = RlColor.Ink,
-                    fontFamily = EditorialFont.Serif, fontSize = 12.sp, lineHeight = 18.sp)
                 VocabularySearchBar(state, onAction, Modifier.weight(1f), compact)
+                TextButton({ onAction(VocabularyBookAction.AddRequested) }) { Text("添加词条") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val kinds = com.reallanguage.app.feature.knowledge.domain.VocabularyKind.entries
+                (listOf(null) + kinds).forEach { kind ->
+                    androidx.compose.material3.FilterChip(state.kind == kind,
+                        { onAction(VocabularyBookAction.FilterChanged(kind)) },
+                        { Text(kind?.let { if (it == kinds.first()) "单词" else "固定搭配" } ?: "全部") })
+                }
             }
         }
     }
@@ -789,6 +782,7 @@ private fun InlineVocabularyDetail(
           verticalArrangement = Arrangement.spacedBy(10.dp)) {
         VocabularySenseDetails(sense, loading, onAction)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton({ onAction(VocabularyBookAction.RemoveRequested(sense.senseId)) }) { Text("移出词汇本") }
             TextButton(
                 { onAction(VocabularyBookAction.CollapseRequested) },
                 Modifier.testTag("vocabulary-detail-collapse"),

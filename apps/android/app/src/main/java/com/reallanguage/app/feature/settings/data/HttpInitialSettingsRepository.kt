@@ -52,9 +52,6 @@ class HttpInitialSettingsRepository(
             currentCoroutineContext().ensureActive()
             if (!ownerIsCurrent()) return InitialSettingsCompletionResult.Failed(retryable = false)
             if (completed) {
-                settings.basicVocabulary?.let { pool ->
-                    vocabularyPoolPreference?.write(checkNotNull(accountId), pool.name)
-                }
                 InitialSettingsCompletionResult.Completed
             } else {
                 InitialSettingsCompletionResult.Failed(
@@ -77,7 +74,7 @@ class JsonInitialSettingsWireCodec : InitialSettingsWireCodec {
     override fun request(settings: InitialSettingsDraft): String = JSONObject()
         .put("formalityLevel", settings.formalityLevel)
         .put("slangEnabled", settings.slangEnabled)
-        .put("basicVocabulary", settings.basicVocabulary?.name)
+        .put("basicVocabulary", settings.basicVocabulary?.name ?: com.reallanguage.app.feature.settings.domain.BasicVocabulary.CET_4.name)
         // The current product has one peer vocabulary-pool selection. Keep the legacy wire
         // array empty until the server field is removed in a versioned contract migration.
         .put("purposeVocabularies", JSONArray())

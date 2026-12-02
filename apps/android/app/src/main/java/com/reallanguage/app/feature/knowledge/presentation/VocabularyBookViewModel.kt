@@ -32,6 +32,16 @@ class VocabularyBookViewModel(
 
     fun onAction(action: VocabularyBookAction) {
         when (action) {
+            is VocabularyBookAction.FilterChanged -> {
+                mutableUiState.update { it.copy(kind = action.kind) }
+                load(query = mutableUiState.value.appliedQuery)
+            }
+            VocabularyBookAction.AddRequested -> mutableUiState.update { it.copy(adding = true, mutationFailed = false) }
+            VocabularyBookAction.CancelAddRequested -> if (!mutableUiState.value.saving) {
+                mutableUiState.update { it.copy(adding = false, mutationFailed = false) }
+            }
+            is VocabularyBookAction.SaveRequested -> mutate { repository.save(action.english, action.meaning, action.kind) }
+            is VocabularyBookAction.RemoveRequested -> mutate { repository.remove(action.itemId) }
             is VocabularyBookAction.QueryChanged -> mutableUiState.update { it.copy(query = action.value) }
             VocabularyBookAction.SearchRequested -> load(reset = true, query = mutableUiState.value.query)
             VocabularyBookAction.ClearSearchRequested -> {
@@ -59,7 +69,7 @@ class VocabularyBookViewModel(
                 mutableUiState.value.entries.any { entry -> entry.senses.any { it.senseId == action.senseId } }
             ) {
                 if (mutableUiState.value.expandedSenseId != action.senseId) stopPronunciation()
-                mutableUiState.update { it.copy(expandedSenseId = action.senseId) }
+                mutableUiState.update { it.copy(expandedSenseId = action.senseId.takeUnless { id -> id == it.expandedSenseId }) }
             }
             VocabularyBookAction.CollapseRequested -> {
                 stopPronunciation()
@@ -82,6 +92,16 @@ class VocabularyBookViewModel(
                     requestPronunciation(PronunciationSelection(it.senseId, null))
                 }
             }
+        }
+    }
+
+    private fun mutate(operation: suspend () -> Boolean) {
+        if (mutableUiState.value.saving || mutableUiState.value.loading) return
+        mutableUiState.update { it.copy(saving = true, mutationFailed = false) }
+        viewModelScope.launch {
+            val saved = operation()
+            mutableUiState.update { it.copy(saving = false, adding = it.adding && !saved, mutationFailed = !saved) }
+            if (saved) load(query = mutableUiState.value.appliedQuery)
         }
     }
 
@@ -151,7 +171,7 @@ class VocabularyBookViewModel(
                         .filterValues { records ->
                             records.mapNotNull { it.phonetic?.trim()?.takeIf(String::isNotEmpty) }.distinct().size > 1
                         }.keys
-                    val entries = result.records.toEntries(result.currentScopes)
+                    val entries = result.records.toEntries()
                     mutableUiState.update {
                         it.copy(
                             currentScope = result.currentScopes.sorted().joinToString(" / ") { scope -> scope.displayScope() },
@@ -186,7 +206,7 @@ class VocabularyBookViewModel(
             catch (_: Exception) { VocabularyLoadResult.Failed }
             when (result) {
                 is VocabularyLoadResult.Ready -> {
-                    val appended = result.records.toEntries(result.currentScopes)
+                    val appended = result.records.toEntries()
                     ambiguousNativeWords = (state.entries + appended)
                         .flatMap(VocabularyEntry::senses)
                         .filter { !it.pronunciationText.isNullOrBlank() }
@@ -205,8 +225,8 @@ class VocabularyBookViewModel(
 
     private fun send(effect: VocabularyBookEffect) { viewModelScope.launch { effectChannel.send(effect) } }
 
-    private fun List<VocabularySenseRecord>.toEntries(currentScopes: Set<String>): List<VocabularyEntry> =
-        filter { it.learningScopes.any(currentScopes::contains) }
+    private fun List<VocabularySenseRecord>.toEntries(): List<VocabularyEntry> =
+        filter { mutableUiState.value.kind == null || it.kind == mutableUiState.value.kind }
             .groupBy { it.englishForm.lowercase() }
             .values
             .map { records -> VocabularyEntry(records.first().englishForm, records.sortedBy { it.enteredOrder }) }

@@ -34,11 +34,10 @@ class AndroidEnglishKnowledgeSnapshotSource(
                 db.readSnapshot(account, baseCommandId, requestDigest)?.let {
                     check(active()); return@withContext KnownKnowledgeSnapshotResult.Ready(it)
                 }
-                val scopes = scopeSource.load()?.takeIf { it.isNotEmpty() } ?: return@withContext KnownKnowledgeSnapshotResult.Failed
                 currentCoroutineContext().ensureActive(); check(active())
                 db.beginTransaction()
                 try {
-                    val selected = db.readSnapshot(account, baseCommandId, requestDigest) ?: selection.select(db.readKnownEntries(account), scopes).also { candidates ->
+                    val selected = db.readSnapshot(account, baseCommandId, requestDigest) ?: selection.select(db.readKnownEntries(account), emptySet()).also { candidates ->
                         val entries = JSONArray(candidates.map { JSONObject().put("ref", it.ref).put("contentHash", knowledgeContentHash(it)) })
                         db.insertOrThrow("english_generation_knowledge_snapshots", null, ContentValues().apply {
                             put("account_id", account); put("base_command_id", baseCommandId); put("request_digest", requestDigest); put("entries_json", entries.toString())

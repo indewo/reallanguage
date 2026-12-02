@@ -122,6 +122,12 @@ fun FullSentenceSpeakingScreen(
                 Icon(Icons.Outlined.PlayCircleOutline, contentDescription = null)
                 Text(stringResource(R.string.full_sentence_speaking_play_answer))
             }
+            if (!state.evaluationReceived && state.finalDecision == null && !state.trainingCanContinue) {
+                val skipRound = if (state.isIndependentRetelling) null else {
+                    { onAction(FullSentenceSpeakingAction.SkipTrainingRequested) }
+                }
+                StudySkipAction(Modifier.weight(1f), !state.submitting && !state.recording, skipRound)
+            }
             RlPrimaryButton(
                 text = stringResource(
                     when {

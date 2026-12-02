@@ -122,7 +122,7 @@ fun InitialSettingsScreen(
         if (wide) InitialSettingsWideScreen(state, onAction)
         else RlPaperBackground(showCornerCollage = false) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("${state.step.ordinal + 1} / 3 · ${state.step.title()}", color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 25.sp, lineHeight = 34.sp)
+                Text("${state.step.number()} / 2 · ${state.step.title()}", color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 25.sp, lineHeight = 34.sp)
                 InitialSettingsCompactIntro(state.step)
                 BillingPaper(Modifier.fillMaxWidth(), PaddingValues(18.dp)) {
                     when (state.step) {
@@ -336,7 +336,7 @@ private fun ExpressionSettingsEditorialIntro(modifier: Modifier = Modifier) {
                     contentScale = ContentScale.FillBounds,
                 )
                 Text(
-                    "首次设置 · 1 / 3",
+                    "首次设置 · 1 / 2",
                     color = RlColor.OnActionVivid,
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                 )
@@ -414,12 +414,9 @@ private fun ExpressionBasicsPaperSheet(
                 onSelected = { onAction(InitialSettingsAction.SlangChanged(it)) },
                 modifier = Modifier.fillMaxWidth().height(70.dp),
             )
-            EditorialSectionHeading("学习单词池")
-            VocabularyDifficultyCards(
-                selected = state.draft.basicVocabulary,
-                onSelected = { onAction(InitialSettingsAction.BasicVocabularyChanged(it)) },
-                modifier = Modifier.fillMaxWidth().height(96.dp),
-            )
+            EditorialSectionHeading("补充表达偏好（选填）")
+            RlTextField(state.draft.styleReference, stringResource(R.string.settings_style_reference),
+                { onAction(InitialSettingsAction.StyleReferenceChanged(it)) })
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -1117,7 +1114,7 @@ private fun VoiceEditorialIntro(modifier: Modifier = Modifier) {
                     contentScale = ContentScale.FillBounds,
                 )
                 Text(
-                    "首次设置 · 3 / 3",
+                    "首次设置 · 2 / 2",
                     color = RlColor.OnActionVivid,
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                 )
@@ -1495,7 +1492,7 @@ private fun SettingsEditorialIntro(
             horizontalAlignment = Alignment.Start,
         ) {
             Text(
-                "初次设置 · ${step.number()} / 3",
+                "初次设置 · ${step.number()} / 2",
                 color = RlColor.OnActionVivid,
                 modifier = Modifier.background(RlColor.ActionVivid).padding(
                     horizontal = RlSpace.Space12,
@@ -1526,7 +1523,7 @@ private fun SettingsEditorialIntro(
 private fun InitialSettingsStep.number(): Int = when (this) {
     InitialSettingsStep.EXPRESSION_BASICS -> 1
     InitialSettingsStep.USAGE_PREFERENCES -> 2
-    InitialSettingsStep.VOICE_SETTINGS -> 3
+    InitialSettingsStep.VOICE_SETTINGS -> 2
 }
 
 private fun InitialSettingsStep.sectionTitle(): String = when (this) {
@@ -1594,29 +1591,7 @@ internal fun ExpressionBasics(
             )
         }
     }
-    Text(
-        stringResource(R.string.settings_basic_vocabulary),
-        color = RlColor.Ink,
-        style = MaterialTheme.typography.titleMedium,
-    )
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 26.dp) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(RlSpace.Space8),
-            verticalArrangement = Arrangement.spacedBy(RlSpace.Space8),
-        ) {
-            selectableVocabularyPools.forEach { vocabulary ->
-                FilterChip(
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("settings-vocabulary-${vocabulary.name.lowercase()}"),
-                    selected = state.draft.basicVocabulary == vocabulary,
-                    onClick = {
-                        onAction(InitialSettingsAction.BasicVocabularyChanged(vocabulary))
-                    },
-                    label = { Text(vocabulary.label(), style = MaterialTheme.typography.labelSmall) },
-                )
-            }
-        }
-    }
+    UsagePreferences(state, onAction)
 }
 
 @Composable
@@ -1624,18 +1599,6 @@ internal fun UsagePreferences(
     state: InitialSettingsUiState,
     onAction: (InitialSettingsAction) -> Unit,
 ) {
-    Text(
-        "学习单词池",
-        color = RlColor.Ink,
-        style = MaterialTheme.typography.titleMedium,
-    )
-    SettingsPaperCard {
-        Text(
-            state.draft.basicVocabulary?.label() ?: "请在表达基础中选择",
-            color = RlColor.Ink,
-            style = MaterialTheme.typography.titleLarge,
-        )
-    }
     RlTextField(
         value = state.draft.styleReference,
         label = stringResource(R.string.settings_style_reference),

@@ -38,7 +38,9 @@ internal fun PatternNotebookFrame(state: PatternSpeakingUiState, scroll: ScrollS
                     Modifier.testTag("pattern-speaking-scene-progress"), color = RlColor.Secondary, fontSize = 13.sp)
                   if (state.recording) Text("正在收音", color = RlColor.ActionVivid, fontSize = 12.sp)
                 }
-                Row(Modifier.weight(.75f), horizontalArrangement = Arrangement.spacedBy(8.dp), content = footer)
+                Row(Modifier.weight(.75f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    footer()
+                }
             }
         }) {
         LearningPaper(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {

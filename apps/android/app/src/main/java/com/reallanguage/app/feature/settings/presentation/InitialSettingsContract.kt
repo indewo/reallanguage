@@ -57,8 +57,7 @@ object ConfirmedInitialSettingsValidator : InitialSettingsValidator {
     ): Boolean = when (step) {
         InitialSettingsStep.EXPRESSION_BASICS ->
             draft.formalityLevel in 1..5 &&
-                draft.slangEnabled != null &&
-                draft.basicVocabulary != null
+                draft.slangEnabled != null
         InitialSettingsStep.USAGE_PREFERENCES -> true
         InitialSettingsStep.VOICE_SETTINGS ->
             draft.voiceEnabled != null &&

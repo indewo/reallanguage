@@ -112,7 +112,6 @@ class HttpSubsequentSettingsRepository(
         val response = transport.execute(HttpRequest("GET", VERSIONED_PATH, "", mapOf("Authorization" to "Bearer $token")))
         if (response.statusCode != HTTP_OK || !sameSession(owner, epoch)) return null
         val settings = codec.current(response.body) ?: return null
-        settings.basicVocabulary?.let { vocabularyPoolPreference?.write(owner, it.name) }
         val version = codec.rowVersion(response.body)?.takeIf { it > 0 } ?: return null
         return Loaded(owner, epoch, settings, version)
     }

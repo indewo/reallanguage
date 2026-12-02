@@ -43,31 +43,38 @@ class HandwritingCopyViewModel(
                 HandwritingCopyEffect.ReturnToReadSpeak,
             )
             HandwritingCopyAction.WrittenFinished -> finishCopy()
+            HandwritingCopyAction.SkipCopyRequested -> finishCopy(skipped = true)
             HandwritingCopyAction.CopyAgainRequested -> copyAgain()
             HandwritingCopyAction.ContinueRequested -> continueToDictation()
         }
     }
 
-    private fun finishCopy() {
+    private fun finishCopy(skipped: Boolean = false) {
         val current = mutableUiState.value
         if (!current.copyInProgress || current.saving) return
-        val count = current.confirmedCopyCount + 1
+        val count = current.confirmedCopyCount + if (skipped) 0 else 1
+        val skippedCount = current.skippedCopyCount + if (skipped) 1 else 0
         commit(current.copy(
                 confirmedCopyCount = count,
-                copyInProgress = count < 2,
+                skippedCopyCount = skippedCount,
+                copyInProgress = count + skippedCount < 2,
                 canvasRevision = current.canvasRevision + 1,
             ))
     }
 
     private fun copyAgain() {
         val current = mutableUiState.value
-        if (!current.minimumCompleted || current.copyInProgress || current.saving) return
+        if (current.copyInProgress || current.saving) return
         commit(current.copy(copyInProgress = true, canvasRevision = current.canvasRevision + 1))
     }
 
     private fun continueToDictation() {
         val current = mutableUiState.value
-        if (!current.minimumCompleted || current.copyInProgress || current.saving) return
+        if (current.copyInProgress || current.saving) return
+        if (!current.minimumCompleted) {
+            send(HandwritingCopyEffect.OpenAudioDictation)
+            return
+        }
         mutableUiState.update { it.copy(saving = true, saveFailed = false) }
         viewModelScope.launch {
             val result = try { repository.complete(sentenceId, current.confirmedCopyCount) }
@@ -99,9 +106,10 @@ class HandwritingCopyViewModel(
                 if (saved != null) {
                     require(saved["version"] == "1")
                     val count = saved.getValue("confirmedCopyCount").toInt()
+                    val skipped = saved["skippedCopyCount"]?.toInt() ?: 0
                     val active = saved.getValue("copyInProgress").toBooleanStrict()
-                    require(count >= 0 && (count >= 2 || active))
-                    restored = restored.copy(confirmedCopyCount = count, copyInProgress = active)
+                    require(count >= 0 && skipped >= 0 && (count + skipped >= 2 || active))
+                    restored = restored.copy(confirmedCopyCount = count, skippedCopyCount = skipped, copyInProgress = active)
                 }
                 progressReady = true
                 mutableUiState.value = restored.copy(saving = false, saveFailed = false)
@@ -115,7 +123,8 @@ class HandwritingCopyViewModel(
         if (store == null) { mutableUiState.value = next; return }
         mutableUiState.update { it.copy(saving = true, saveFailed = false) }
         viewModelScope.launch {
-            val saved = try { store.write(mapOf("version" to "1", "confirmedCopyCount" to next.confirmedCopyCount.toString(), "copyInProgress" to next.copyInProgress.toString())) }
+            val saved = try { store.write(mapOf("version" to "1", "confirmedCopyCount" to next.confirmedCopyCount.toString(),
+                "skippedCopyCount" to next.skippedCopyCount.toString(), "copyInProgress" to next.copyInProgress.toString())) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { false }
             if (saved) mutableUiState.value = next.copy(saving = false, saveFailed = false)

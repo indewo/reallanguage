@@ -124,6 +124,7 @@ private fun ReadSpeakControls(state: ReadSpeakUiState, onAction: (ReadSpeakActio
             enabled = !state.submitting && !state.listening,
             modifier = Modifier.weight(.7f).fillMaxHeight(),
         )
+        if (!state.completed && !state.listening) StudySkipAction(Modifier.weight(1f), !state.submitting)
         if (state.listening) {
             LearningAction(
                 text = stringResource(R.string.read_speak_manual_finished),
@@ -148,10 +149,8 @@ private fun ReadSpeakControls(state: ReadSpeakUiState, onAction: (ReadSpeakActio
             )
         } else if (state.completed) {
             LearningAction(
-                text = stringResource(
-                    if (state.progressFailed) R.string.full_sentence_speaking_retry_save
-                    else R.string.read_speak_continue,
-                ),
+                text = if (state.progressFailed) stringResource(R.string.full_sentence_speaking_retry_save)
+                    else LocalStudyNextLabel.current ?: stringResource(R.string.read_speak_continue),
                 enabled = !state.submitting,
                 onClick = { onAction(ReadSpeakAction.ContinueRequested) },
                 modifier = Modifier.weight(1.8f).fillMaxHeight(),

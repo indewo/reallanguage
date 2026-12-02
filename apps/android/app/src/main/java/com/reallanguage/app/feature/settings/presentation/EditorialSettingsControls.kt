@@ -48,18 +48,7 @@ internal fun EditorialExpressionBasics(state: InitialSettingsUiState, onAction: 
         SettingsChoice("关闭", state.draft.slangEnabled == false, !state.submitting) { onAction(InitialSettingsAction.SlangChanged(false)) }
         SettingsChoice("开启", state.draft.slangEnabled == true, !state.submitting) { onAction(InitialSettingsAction.SlangChanged(true)) }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("•", color = RlColor.ActionVivid, modifier = Modifier.padding(top = 10.dp))
-        Text("基础词汇范围", Modifier.weight(.55f).padding(top = 10.dp), fontFamily = EditorialFont.Serif, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Column(Modifier.weight(1.4f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            selectableVocabularyPools.chunked(5).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { pool -> SettingsChoice(pool.label(), state.draft.basicVocabulary == pool, !state.submitting,
-                        Modifier.testTag("settings-vocabulary-${pool.name.lowercase()}")) { onAction(InitialSettingsAction.BasicVocabularyChanged(pool)) } }
-                }
-            }
-        }
-    }
+
 }
 
 @Composable

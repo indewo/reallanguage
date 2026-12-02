@@ -51,6 +51,7 @@ sealed interface CompleteWritingAction {
     data object SubmitRequested : CompleteWritingAction
     data object RetryCurrentRequested : CompleteWritingAction
     data object NextRequested : CompleteWritingAction
+    data object SkipSingleRequested : CompleteWritingAction
     data object ContinueRequested : CompleteWritingAction
 }
 

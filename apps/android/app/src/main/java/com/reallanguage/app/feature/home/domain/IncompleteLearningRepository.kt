@@ -12,6 +12,7 @@ data class IncompleteLearningEntry(
     val savedStepLabelZh: String,
     val kind: ResumeLearningKind,
     val checkpointStepId: String? = null,
+    val plannedModules: List<String> = emptyList(),
 )
 
 sealed interface IncompleteLearningLoadResult {

@@ -27,6 +27,7 @@ sealed interface HomeDiaryRoute {
     data object TodayReview : HomeDiaryRoute
     data object VocabularyBook : HomeDiaryRoute
     data object PatternBook : HomeDiaryRoute
+    data class QuickTranslation(val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute
     data class IncompleteLearning(
         val entryId: String = java.util.UUID.randomUUID().toString(),
     ) : HomeDiaryRoute

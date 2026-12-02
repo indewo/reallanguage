@@ -6,6 +6,7 @@ data class HomeUiState(
 )
 
 sealed interface HomeAction {
+    data object TranslationRequested : HomeAction
     data object MessagesRequested : HomeAction
     data object SettingsRequested : HomeAction
     data object AccountRequested : HomeAction

@@ -143,12 +143,15 @@ private fun IncompleteLearningStatus(
 @Composable
 private fun IncompleteLearningRow(entry: IncompleteLearningEntry, onAction: (IncompleteLearningAction) -> Unit) {
     val forming = entry.kind == ResumeLearningKind.FORMATION
-    val currentStep = entry.savedStepId.takeIf { !forming && it.matches(Regex("LR-0[1-9]")) }
+    val legacyStep = entry.savedStepId.takeIf { !forming && it.matches(Regex("LR-0[1-9]")) }
         ?.substringAfterLast('-')?.toIntOrNull()
+    val totalSteps = entry.plannedModules.size.takeIf { it > 0 } ?: 9
+    val currentStep = if (entry.plannedModules.isEmpty()) legacyStep
+        else (entry.plannedModules.indexOf(entry.savedStepId) + 1).takeIf { it > 0 }
     val chapter = if (!forming && entry.chapterNumber != null) " · 第 ${entry.chapterNumber} 章" else ""
     val position = when {
         forming -> "${entry.savedStepLabelZh} · 尚未确认"
-        currentStep != null -> "${entry.savedStepLabelZh} · 第 $currentStep / 9 步"
+        currentStep != null -> "${entry.savedStepLabelZh} · 第 $currentStep / $totalSteps 步"
         else -> "${entry.savedStepLabelZh} · 进度待确认"
     }
     BoxWithConstraints(Modifier.fillMaxWidth().editorialPaper().padding(14.dp).testTag("incomplete-learning-card")) {
@@ -160,7 +163,7 @@ private fun IncompleteLearningRow(entry: IncompleteLearningEntry, onAction: (Inc
                     fontFamily = EditorialFont.Serif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp)
                 Text(position, Modifier.fillMaxWidth(), color = RlColor.TextSecondary,
                     fontFamily = EditorialFont.Serif, fontSize = 12.sp, lineHeight = 18.sp)
-                if (currentStep != null) LinearProgressIndicator(progress = { currentStep / 9f },
+                if (currentStep != null) LinearProgressIndicator(progress = { currentStep.toFloat() / totalSteps },
                     modifier = Modifier.fillMaxWidth().height(3.dp).testTag("incomplete-learning-progress"), color = RlColor.Secondary,
                     trackColor = RlColor.Border.copy(alpha = .55f))
             }

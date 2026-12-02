@@ -269,7 +269,7 @@ internal class FormationDatabase(context: Context) : SQLiteOpenHelper(
     context,
     "real-language-learning.db",
     null,
-    26,
+    27,
 ) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("create table formation_flows(account_id text not null, flow_id text not null, status text not null check(status='FIXED'), source_type text not null check(source_type in ('DIARY','QUICK_RECORDING','AI_SCENE')), source_title text not null, primary key(account_id,flow_id))")
@@ -290,8 +290,10 @@ internal class FormationDatabase(context: Context) : SQLiteOpenHelper(
         createEnglishKnowledgeSnapshots(db)
         createFixedSourcePayloads(db)
         createSceneRecommendationCache(db)
+        createPersonalVocabulary(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 27) createPersonalVocabulary(db)
         if (oldVersion < 26) createSceneRecommendationCache(db)
         if (oldVersion < 24) createFixedSourcePayloads(db)
         if (oldVersion < 23) {
@@ -350,6 +352,11 @@ internal class FormationDatabase(context: Context) : SQLiteOpenHelper(
                 if (!exists) db.execSQL("alter table $table add column related_vocabulary_snapshot text")
             }
         }
+    }
+
+    private fun createPersonalVocabulary(db: SQLiteDatabase) {
+        db.execSQL("create table if not exists personal_vocabulary(account_id text not null, item_id text not null, kind text not null, removed integer not null default 0, primary key(account_id,item_id))")
+        db.execSQL("create table if not exists chapter_study_plans(account_id text not null, chapter_id text not null, modules text not null, skipped integer not null default 0, primary key(account_id,chapter_id))")
     }
 
     private fun createFixedSourcePayloads(db: SQLiteDatabase) {

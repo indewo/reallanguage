@@ -48,11 +48,12 @@ fun ChapterResultScreen(state: ChapterResultUiState, onAction: (ChapterResultAct
                             it.category == ChapterResultCategory.WRONG ||
                             it.category == ChapterResultCategory.INCOMPLETE
                     }
-                    val compactCompletedLayout = !summary.hasNextChapter &&
+                    val compactCompletedLayout = !summary.shortened && !summary.hasNextChapter &&
                         needsPractice == null && summary.reinforcementItems.isEmpty()
                     Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = RlColor.NoteAccent)
-                        Text("本章已完成并归档", color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Text(if (summary.shortened) "本次练习已归档" else "本章已完成并归档",
+                            color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                         Icon(Icons.Outlined.CheckCircle, null, tint = RlColor.Secondary)
                     }
                     // This archive has a 20% spine margin; its reference canvas leaves

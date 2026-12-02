@@ -12,11 +12,11 @@ data class KnownKnowledgeEntry(
 )
 
 class KnownKnowledgeSelection(private val maxItems: Int = 16, private val maxCharacters: Int = 4000) {
-    fun select(entries: List<KnownKnowledgeEntry>, currentScopes: Set<String>): List<KnownKnowledgeCandidate> {
+    fun select(entries: List<KnownKnowledgeEntry>, @Suppress("UNUSED_PARAMETER") currentScopes: Set<String>): List<KnownKnowledgeCandidate> {
         require(maxItems in 1..16 && maxCharacters in 1..4000)
         require(entries.map { it.candidate.ref }.distinct().size == entries.size)
         require(entries.all { it.statusPriority in 0..3 && it.occurrenceCount >= 0 && it.enteredOrder > 0 && it.candidate.isValid() })
-        val eligible = entries.filter { it.candidate.type == KnownKnowledgeType.PATTERN || it.learningScopes.any(currentScopes::contains) }
+        val eligible = entries
             .sortedWith(compareBy<KnownKnowledgeEntry> { it.statusPriority }.thenBy { it.occurrenceCount }
                 // Existing rowids establish order only within each knowledge table. Cross-kind
                 // history has no shared timestamp; type/ref is a stable tie break, not a date.

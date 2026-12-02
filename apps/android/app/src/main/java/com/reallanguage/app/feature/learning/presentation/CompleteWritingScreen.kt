@@ -159,8 +159,14 @@ private fun CompleteWritingActions(
                 modifier = Modifier.weight(.55f),
             )
         }
+        if (state.finalResult == null && !state.attemptFinished) {
+            val skipSingle = if (finalBatch) null else {
+                { onAction(CompleteWritingAction.SkipSingleRequested) }
+            }
+            StudySkipAction(Modifier.weight(.8f), !state.saving, skipSingle)
+        }
         LearningAction(
-            text = stringResource(
+            text = (if (state.finalResult != null) LocalStudyNextLabel.current else null) ?: stringResource(
                 when {
                     !finalBatch && state.attemptFinished -> R.string.complete_writing_next
                     state.finalResult != null -> R.string.complete_writing_continue

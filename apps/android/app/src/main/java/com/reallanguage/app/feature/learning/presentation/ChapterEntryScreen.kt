@@ -1,6 +1,8 @@
 package com.reallanguage.app.feature.learning.presentation
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.composed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -29,7 +31,14 @@ import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlColor
 
 @Composable
-fun ChapterEntryScreen(state: ChapterEntryUiState, onAction: (ChapterEntryAction) -> Unit) {
+fun ChapterEntryScreen(
+    state: ChapterEntryUiState,
+    onAction: (ChapterEntryAction) -> Unit,
+    selectedModules: Set<String>? = null,
+    availableModules: Set<String> = emptySet(),
+    onModuleToggle: (String) -> Unit = {},
+    planReady: Boolean = true,
+) {
     LearningPage {
         val pageWidth = maxWidth
         val pageHeight = maxHeight
@@ -106,9 +115,13 @@ fun ChapterEntryScreen(state: ChapterEntryUiState, onAction: (ChapterEntryAction
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 row.forEachIndexed { columnIndex, stage ->
+                                    val module = "LR-0${stages.indexOf(stage) + 2}"
                                     StageCard(stage, stages.indexOf(stage) + 1,
                                         Modifier.weight(1f).height(if (wide) 48.dp else 38.dp)
-                                            .testTag("chapter_entry_stage_${rowIndex}_${columnIndex}"), wide)
+                                            .testTag("chapter_entry_stage_${rowIndex}_${columnIndex}"), wide,
+                                        selectedModules?.contains(module),
+                                        module != "LR-02" && module in availableModules,
+                                        { onModuleToggle(module) })
                                     if (columnIndex < row.lastIndex) Icon(Icons.AutoMirrored.Outlined.ArrowForward,
                                         null, Modifier.size(10.dp), tint = RlColor.BorderStrong)
                                 }
@@ -132,13 +145,14 @@ fun ChapterEntryScreen(state: ChapterEntryUiState, onAction: (ChapterEntryAction
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        selectedModules?.let { Text("本次共 ${it.size} 步", Modifier.padding(end = 12.dp)) }
                         LearningAction(
                             "开始学习",
                             { onAction(ChapterEntryAction.StartRequested) },
                             Modifier.width(if (wide) 270.dp else 240.dp)
                                 .height(48.dp)
                                 .testTag("chapter_entry_start"),
-                            enabled = chapter.sentences.any { it.isFocus },
+                            enabled = planReady && chapter.sentences.any { it.isFocus },
                             primary = true,
                         )
                     }
@@ -151,16 +165,25 @@ fun ChapterEntryScreen(state: ChapterEntryUiState, onAction: (ChapterEntryAction
 private data class JourneyStage(val label: String, val color: Color, val icon: ImageVector)
 
 @Composable
-private fun StageCard(stage: JourneyStage, number: Int, modifier: Modifier, wide: Boolean) {
+private fun StageCard(
+    stage: JourneyStage, number: Int, modifier: Modifier, wide: Boolean,
+    selected: Boolean?, enabled: Boolean, onToggle: () -> Unit,
+) {
     val foreground = if (stage.color == RlColor.PaperWarm) RlColor.Primary else stage.color
-    Box(modifier, contentAlignment = Alignment.Center) {
+    Box(if (selected == null) modifier else modifier.then(
+        if (enabled) Modifier.studyStageToggle(selected, onToggle) else Modifier
+    ), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(stage.icon, null, Modifier.size(if (wide) 18.dp else 14.dp), tint = foreground)
-                Text(number.toString().padStart(2, '0'), color = RlColor.TextSecondary, fontSize = 10.sp)
+                Text(if (selected == null) number.toString().padStart(2, '0') else if (selected) "✓" else "○",
+                    color = RlColor.TextSecondary, fontSize = 10.sp)
             }
             Text(stage.label, color = RlColor.Ink, fontFamily = EditorialFont.Serif,
                 fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 1)
         }
     }
 }
+
+private fun Modifier.studyStageToggle(selected: Boolean, onToggle: () -> Unit): Modifier =
+    composed { this.selectable(selected = selected, onClick = onToggle) }

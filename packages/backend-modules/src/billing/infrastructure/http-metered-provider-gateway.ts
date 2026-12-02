@@ -37,7 +37,7 @@ export class HttpMeteredProviderGateway implements MeteredProviderGateway {
       operationId: command.operationId,
       commandId: command.commandId,
       callType: command.callType,
-      input: command.input,
+      input: withoutVocabularyScope(command.input),
     });
     if (!isQuote(value)) throw new Error("Invalid provider quote");
     return value;
@@ -53,7 +53,7 @@ export class HttpMeteredProviderGateway implements MeteredProviderGateway {
       operationId: command.operationId,
       commandId: command.commandId,
       callType: command.callType,
-      input: command.input,
+      input: withoutVocabularyScope(command.input),
     });
     if (!isExecution(value))
       throw new Error("Invalid provider execution receipt");
@@ -98,3 +98,9 @@ const isExecution = (
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
+
+function withoutVocabularyScope(input: unknown): unknown {
+  if (!record(input) || !record(input.settings)) return input;
+  const { basicVocabulary, purposeVocabularies, ...preferences } = input.settings;
+  return { ...input, settings: preferences };
+}

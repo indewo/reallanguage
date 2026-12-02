@@ -92,7 +92,7 @@ fun HandwritingCopyScreen(
                 shape = RlShape.Small,
             ) {
                 Text(
-                    if (state.copyInProgress) "第${state.confirmedCopyCount + 1}次\n至少2次"
+                    if (state.copyInProgress) "第${state.confirmedCopyCount + state.skippedCopyCount + 1}次\n至少2次"
                     else "已完成${state.confirmedCopyCount}次\n至少2次",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)
                         .testTag("handwriting-attempt-status"),
@@ -190,6 +190,25 @@ fun HandwritingCopyScreen(
 @Composable
 private fun HandwritingControls(state: HandwritingCopyUiState, onAction: (HandwritingCopyAction) -> Unit,
     canClear: Boolean, onClear: () -> Unit) {
+  val confirmSkip = remember { androidx.compose.runtime.mutableStateOf(false) }
+  val markSkipped = LocalStudyPartialSkip.current
+  val skipCopy = { onAction(HandwritingCopyAction.SkipCopyRequested) }
+  if (confirmSkip.value) {
+      androidx.compose.material3.AlertDialog(
+          onDismissRequest = { confirmSkip.value = false },
+          title = { Text("跳过这一遍抄写？") },
+          text = { Text("这一遍的笔迹会清空。") },
+          confirmButton = {
+              androidx.compose.material3.TextButton(onClick = {
+                  confirmSkip.value = false
+                  markSkipped?.invoke(skipCopy)
+              }) { Text("跳过这一遍") }
+          },
+          dismissButton = {
+              androidx.compose.material3.TextButton(onClick = { confirmSkip.value = false }) { Text("继续抄写") }
+          },
+      )
+  }
   BoxWithConstraints(Modifier.fillMaxWidth()) {
     val compact = maxWidth < 650.dp * LocalDensity.current.fontScale
     val controls: @Composable (Modifier) -> Unit = { controlsModifier ->
@@ -210,15 +229,19 @@ private fun HandwritingControls(state: HandwritingCopyUiState, onAction: (Handwr
                         Text(stringResource(R.string.handwriting_copy_again))
                     }
                 }
+                if (state.copyInProgress && markSkipped != null) {
+                    LearningAction("跳过本步", {
+                        if (canClear) confirmSkip.value = true else markSkipped(skipCopy)
+                    }, Modifier.weight(.8f), enabled = !state.saving)
+                }
                 RlPrimaryButton(
-                    text = stringResource(
+                    text = (if (!state.copyInProgress) LocalStudyNextLabel.current else null) ?: stringResource(
                         if (state.copyInProgress) R.string.handwriting_finished
                         else if (state.chapter.sentences.filter { it.isFocus }.lastOrNull()?.sentenceId != state.currentFocusSentenceId)
                             R.string.handwriting_next_sentence
                         else R.string.handwriting_continue,
                     ),
-                    enabled = if (state.copyInProgress) !state.saving
-                    else state.minimumCompleted && !state.saving,
+                    enabled = !state.saving,
                     onClick = {
                         onAction(
                             if (state.copyInProgress) HandwritingCopyAction.WrittenFinished

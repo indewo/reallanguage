@@ -88,6 +88,12 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                     com.reallanguage.app.core.designsystem.NotebookAction("重新回应", { onAction(SceneResponseAction.RetryRequested) }, Modifier.weight(1f),
                         enabled = !state.loading && !state.recording && !state.submitting && !state.transcribing && !state.technicalRetryBlocked,
                         leadingIcon = Icons.Outlined.Refresh)
+                    if (!state.trainingRoundCompleted && state.finalDecision == null) {
+                        StudySkipAction(Modifier.weight(1f), task != null && !state.loading && !state.recording &&
+                            !state.transcribing && !state.submitting && !state.progressFailed) {
+                            onAction(SceneResponseAction.SkipRoundRequested)
+                        }
+                    }
                     com.reallanguage.app.core.designsystem.NotebookAction(mainLabel, { onAction(mainAction) }, Modifier.weight(1.35f).testTag("scene-response-main-action"),
                         primary = true, leadingIcon = Icons.AutoMirrored.Outlined.ArrowForward, enabled = when {
                             state.submitting || state.transcribing || state.loading -> false

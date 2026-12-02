@@ -48,6 +48,7 @@ sealed interface PatternSpeakingAction {
     data class StartReadingRequested(val exampleId: String) : PatternSpeakingAction
     data class ReadingFinished(val exampleId: String) : PatternSpeakingAction
     data object StartResponsesRequested : PatternSpeakingAction
+    data object SkipReadingRequested : PatternSpeakingAction
     data object StartResponseRequested : PatternSpeakingAction
     data object FinishResponseRequested : PatternSpeakingAction
     data class TranscriptChanged(val value: String) : PatternSpeakingAction

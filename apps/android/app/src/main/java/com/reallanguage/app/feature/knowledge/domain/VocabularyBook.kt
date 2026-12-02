@@ -1,6 +1,7 @@
 package com.reallanguage.app.feature.knowledge.domain
 
 enum class KnowledgeStatus { NOT_STARTED, LEARNING, TENTATIVE, MASTERED }
+enum class VocabularyKind { WORD, FIXED_EXPRESSION }
 
 data class VocabularyExample(
     val textEn: String,
@@ -25,6 +26,7 @@ data class VocabularySenseRecord(
     /** Stable cross-pool identity from the embedded catalog; local learning rows keep their own item id. */
     val catalogSenseId: String? = null,
     val partOfSpeech: String = "",
+    val kind: VocabularyKind? = null,
 )
 
 data class VocabularyEntry(
@@ -44,6 +46,8 @@ sealed interface VocabularyLoadResult {
 
 interface VocabularyBookRepository {
     suspend fun loadAllRecords(): VocabularyLoadResult
+    suspend fun save(english: String, meaning: String, kind: VocabularyKind): Boolean = false
+    suspend fun remove(itemId: String): Boolean = false
 
     suspend fun loadPage(query: String, limit: Int, offset: Int): VocabularyLoadResult =
         loadAllRecords()

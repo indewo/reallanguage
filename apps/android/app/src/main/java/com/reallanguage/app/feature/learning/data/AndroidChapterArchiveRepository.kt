@@ -1,5 +1,8 @@
 package com.reallanguage.app.feature.learning.data
 
+import com.reallanguage.app.feature.knowledge.data.markPersonalVocabulary
+import com.reallanguage.app.feature.knowledge.domain.VocabularyKind
+
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -114,8 +117,24 @@ class AndroidChapterArchiveRepository(
                 "SUPPORTED" -> storedWriting.isEmpty()
                 else -> false
             }
-            if (!validWriting ||
-                speaking.keys != focusSentenceIds.toSet() || scene.keys != focusSentenceIds.toSet()) {
+            val studyPlan = rawQuery(
+                "select modules,skipped from chapter_study_plans where account_id=? and chapter_id=?",
+                arrayOf(accountId, chapterId),
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0).split(',').toSet() to (cursor.getInt(1) == 1) else null
+            }
+            val incompleteResultsAllowed = studyPlan?.let { (modules, skipped) ->
+                skipped || setOf("LR-06", "LR-08", "LR-09").any { it !in modules }
+            } ?: false
+            val shortened = studyPlan?.let { (modules, skipped) ->
+                skipped || (2..9).any { number ->
+                    (number != 7 || targets.any { it.type == "PATTERN" }) && "LR-0$number" !in modules
+                }
+            } ?: false
+            if ((!incompleteResultsAllowed && (!validWriting || speaking.keys != focusSentenceIds.toSet() ||
+                    scene.keys != focusSentenceIds.toSet())) ||
+                !expectedWriting.containsAll(writing.keys) ||
+                !focusSentenceIds.containsAll(speaking.keys) || !focusSentenceIds.containsAll(scene.keys)) {
                 return ChapterArchiveResult.Failed
             }
             val outcome = ArchiveOutcome()
@@ -166,6 +185,7 @@ class AndroidChapterArchiveRepository(
             val summary = buildSummary(chapterId, focusSentenceIds.size, targets, outcome, hasNextChapter(accountId, chapterId, chapter)).copy(
                 chapterNumber = chapter.order + 1,
                 reinforcementItems = readReinforcementItems(accountId, chapterId),
+                shortened = shortened,
             ).let { summary ->
                 val corrections = scalar("select count(*) from learning_steps p join fixed_sentences s on s.account_id=p.account_id and s.chapter_id=p.chapter_id and s.unit_id=p.sentence_id where p.account_id=? and p.chapter_id=? and p.step='READ_WRITE_CORRECTION' and p.status='COMPLETED' and s.role='FOCUS'", accountId, chapterId)
                 if (corrections == 0) summary else summary.copy(items = summary.items +
@@ -183,7 +203,16 @@ class AndroidChapterArchiveRepository(
             val sourceComplete = scalar("select count(*) from chapters where account_id=? and flow_id=? and status!='COMPLETED'", accountId, chapter.flowId) == 0
             val reviewDay = scalar("select count(*) from review_sessions where account_id=? and local_date=?", accountId, completedDate) > 0
             val abandonedPart = scalar("select count(*) from chapter_abandon_commands where account_id=? and source_id=?", accountId, chapter.flowId) > 0
-            if (sourceComplete && !abandonedPart && !reviewDay) {
+            val skippedPart = rawQuery(
+                """select a.summary from chapter_archives a join chapters c
+                    on a.account_id=c.account_id and a.chapter_id=c.chapter_id
+                    where c.account_id=? and c.flow_id=?""".trimIndent(),
+                arrayOf(accountId, chapter.flowId),
+            ).use { cursor ->
+                generateSequence { if (cursor.moveToNext()) cursor.getString(0) else null }
+                    .any { JSONObject(it).optBoolean("shortened") }
+            }
+            if (sourceComplete && !shortened && !skippedPart && !abandonedPart && !reviewDay) {
                 insertWithOnConflict("normal_learning_days", null, ContentValues().apply {
                     put("account_id", accountId)
                     put("local_date", completedDate)
@@ -235,6 +264,7 @@ class AndroidChapterArchiveRepository(
             put("status", resultStatus(passed))
             put("verified_success_count", 0)
         }, SQLiteDatabase.CONFLICT_IGNORE)
+        markPersonalVocabulary(accountId, itemId, VocabularyKind.valueOf(target.type))
         if (passed != null) {
             execSQL(
                 "update vocabulary_items set status=?, verified_success_count=verified_success_count+? where account_id=? and item_id=?",
@@ -522,6 +552,7 @@ class AndroidChapterArchiveRepository(
     private fun encodeSummary(summary: ChapterArchiveSummary) = JSONObject()
         .put("chapterId", summary.chapterId)
         .put("hasNextChapter", summary.hasNextChapter)
+        .put("shortened", summary.shortened)
         .put("chapterNumber", summary.chapterNumber)
         .put("reinforcementItems", JSONArray(summary.reinforcementItems.map { item -> JSONObject()
             .put("sentenceId", item.sentenceId).put("capabilityType", item.capabilityType)
@@ -552,6 +583,7 @@ class AndroidChapterArchiveRepository(
                 ChapterReinforcementItem(item.getString("sentenceId"), item.getString("capabilityType"),
                     item.getString("targetId"), item.getString("display"), explanation)
             } } } ?: emptyList(),
+            shortened = json.optBoolean("shortened"),
         )
     }
 

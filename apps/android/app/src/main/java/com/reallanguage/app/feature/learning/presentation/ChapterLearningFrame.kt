@@ -223,8 +223,12 @@ fun ChapterLearningFrame(
                         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("learning-footer-status-content"), verticalArrangement = Arrangement.spacedBy(4.dp)) { leftPanelContent?.invoke(this) }
                     }
                 }
-                Row(if (showModuleSidebar && !compact) Modifier.weight(rightPaneWeight) else Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
+                Row(if (showModuleSidebar && !compact) Modifier.weight(rightPaneWeight) else Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StudyProgress()
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically, content = actions)
+                }
             }
         }
         }

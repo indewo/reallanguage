@@ -1,6 +1,14 @@
 package com.reallanguage.app.feature.knowledge.data
 
 import android.content.Context
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import java.util.UUID
+import java.util.Locale
+import com.reallanguage.app.feature.knowledge.domain.VocabularyKind
+import com.reallanguage.app.feature.formation.domain.LearningTarget
+import com.reallanguage.app.feature.formation.domain.LearningTargetType
+import com.reallanguage.app.feature.formation.domain.isVocabularyBookEligible
 import com.reallanguage.app.core.network.HttpRequest
 import com.reallanguage.app.core.network.HttpTransport
 import com.reallanguage.app.core.session.SessionRuntime
@@ -71,7 +79,7 @@ class HttpCurrentVocabularyScopeSource(
 class AndroidVocabularyBookRepository(
     context: Context,
     private val runtime: SessionRuntime,
-    private val scopeSource: CurrentVocabularyScopeSource,
+    @Suppress("UNUSED_PARAMETER") scopeSource: CurrentVocabularyScopeSource? = null,
     private val vocabularyCatalog: VocabularyCatalog? = null,
 ) : VocabularyBookRepository {
     constructor(
@@ -83,17 +91,15 @@ class AndroidVocabularyBookRepository(
     private val applicationContext = context.applicationContext
     private val ownerAccountId = runtime.accountId
     private val ownerAccountEpoch = runtime.accountEpoch
-    @Volatile private var cachedSavedRecords: VocabularyLoadResult.Ready? = null
+
     private fun ownerIsActive() = ownerAccountId != null && runtime.accountId == ownerAccountId &&
         runtime.accountEpoch == ownerAccountEpoch && runtime.accessToken != null
 
     override suspend fun loadAllRecords(): VocabularyLoadResult = withContext(Dispatchers.IO) {
-        cachedSavedRecords?.takeIf { ownerIsActive() }?.let { return@withContext it }
+
         val accountId = ownerAccountId ?: return@withContext VocabularyLoadResult.Failed
         if (!ownerIsActive()) return@withContext VocabularyLoadResult.Failed
         try {
-            val currentScopes = scopeSource.load()?.takeIf(Set<String>::isNotEmpty)
-                ?: return@withContext VocabularyLoadResult.Failed
             if (!ownerIsActive()) return@withContext VocabularyLoadResult.Failed
             FormationDatabase(applicationContext).use { helper ->
             val db = helper.readableDatabase
@@ -103,10 +109,11 @@ class AndroidVocabularyBookRepository(
                   coalesce((select group_concat(w.wordlist, '') from vocabulary_wordlists w where w.account_id=v.account_id and w.item_id=v.item_id),''),
                   (select count(*) from vocabulary_occurrences o where o.account_id=v.account_id and o.item_id=v.item_id and o.is_focus=1),
                   (select count(*) from vocabulary_occurrences o where o.account_id=v.account_id and o.item_id=v.item_id and o.is_focus=0),
-                  v.phonetic,v.pronunciation_audio_id,v.representative_scene
+                  v.phonetic,v.pronunciation_audio_id,v.representative_scene,p.kind
                 from vocabulary_items v
-                where v.account_id=?
-                order by v.rowid
+                left join personal_vocabulary p on p.account_id=v.account_id and p.item_id=v.item_id
+                where v.account_id=? and coalesce(p.removed,0)=0
+                order by coalesce(p.rowid,0) desc,v.rowid desc
                 """.trimIndent(),
                 arrayOf(accountId),
             ).use { cursor ->
@@ -137,11 +144,12 @@ class AndroidVocabularyBookRepository(
                                 learningScopes = cursor.getString(6).split('').filter(String::isNotBlank).toSet(),
                                 enteredOrder = cursor.getLong(5),
                                 phonetic = cursor.optionalMetadata(9),
-                                pronunciationText = cursor.optionalMetadata(10),
+                                pronunciationText = cursor.optionalMetadata(10) ?: display,
                                 representativeScene = cursor.optionalMetadata(11),
                                 examples = examples,
                                 focusOccurrenceCount = cursor.getInt(7),
                                 contextOccurrenceCount = cursor.getInt(8),
+                                kind = cursor.optionalMetadata(12)?.takeUnless { it == "UNKNOWN" }?.let(VocabularyKind::valueOf),
                             ),
                         )
                     }
@@ -157,82 +165,93 @@ class AndroidVocabularyBookRepository(
             }
             if (ownerIsActive()) {
                 VocabularyLoadResult.Ready(
-                    currentScopes = currentScopes,
+                    currentScopes = emptySet(),
                     records = catalogBound,
                     longestHeadword = catalogBound.maxByOrNull { it.englishForm.length }?.englishForm.orEmpty(),
-                ).also { cachedSavedRecords = it }
+                )
             } else VocabularyLoadResult.Failed
         } } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { VocabularyLoadResult.Failed }
     }
 
-    override suspend fun loadPage(query: String, limit: Int, offset: Int): VocabularyLoadResult =
-        loadCatalogPage(query, null, limit, offset)
-
-    override suspend fun loadFromInitial(initial: Char, limit: Int, offset: Int): VocabularyLoadResult =
-        loadCatalogPage("", initial.uppercaseChar(), limit, offset)
-
-    private suspend fun loadCatalogPage(
-        query: String,
-        initial: Char?,
-        limit: Int,
-        offset: Int,
-    ): VocabularyLoadResult =
-        withContext(Dispatchers.IO) {
-            val catalog = vocabularyCatalog ?: return@withContext loadAllRecords()
-            val saved = loadAllRecords() as? VocabularyLoadResult.Ready
-                ?: return@withContext VocabularyLoadResult.Failed
-            if (!ownerIsActive()) return@withContext VocabularyLoadResult.Failed
-            val selectedPool = saved.currentScopes.singleOrNull()?.let { raw ->
-                runCatching { VocabularyPool.valueOf(raw) }.getOrNull()
-            } ?: return@withContext VocabularyLoadResult.Failed
-            try {
-                val page = if (initial == null) catalog.browsePage(selectedPool, query, limit, offset)
-                    else catalog.browsePageFromInitial(selectedPool, initial, limit, offset)
-                val savedByCatalogSense = saved.records.mapNotNull { record ->
-                    record.catalogSenseId?.let { it to record }
-                }.toMap()
-                val records = page.mapIndexed { index, catalogSense ->
-                    val learned = savedByCatalogSense[catalogSense.senseId]
-                    if (learned == null) {
-                        VocabularySenseRecord(
-                            senseId = catalogSense.senseId,
-                            englishForm = catalogSense.display,
-                            meaningZh = catalogSense.meaningZh,
-                            status = KnowledgeStatus.NOT_STARTED,
-                            effectiveLearnedCount = 0,
-                            learningScopes = catalogSense.pools.mapTo(linkedSetOf()) { it.name },
-                            enteredOrder = offset.toLong() * 1_000L + index,
-                            phonetic = catalogSense.phonetic,
-                            pronunciationText = catalogSense.display,
-                            catalogSenseId = catalogSense.senseId,
-                            partOfSpeech = catalogSense.partOfSpeech,
-                        )
-                    } else {
-                        learned.copy(
-                            senseId = catalogSense.senseId,
-                            englishForm = catalogSense.display,
-                            meaningZh = catalogSense.meaningZh,
-                            learningScopes = catalogSense.pools.mapTo(linkedSetOf()) { it.name },
-                            phonetic = learned.phonetic ?: catalogSense.phonetic,
-                            pronunciationText = learned.pronunciationText ?: catalogSense.display,
-                            catalogSenseId = catalogSense.senseId,
-                            partOfSpeech = catalogSense.partOfSpeech,
-                        )
-                    }
-                }
-                if (!ownerIsActive()) VocabularyLoadResult.Failed else VocabularyLoadResult.Ready(
-                    currentScopes = saved.currentScopes,
-                    records = records,
-                    hasMore = page.map { it.normalizedWord }.distinct().size >= limit,
-                    longestHeadword = catalog.longestDisplay(selectedPool),
-                )
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { VocabularyLoadResult.Failed }
+    override suspend fun loadPage(query: String, limit: Int, offset: Int): VocabularyLoadResult {
+        val saved = loadAllRecords() as? VocabularyLoadResult.Ready ?: return VocabularyLoadResult.Failed
+        val records = saved.records.filter {
+            it.englishForm.contains(query, ignoreCase = true) || it.meaningZh.contains(query, ignoreCase = true)
         }
+        return saved.copy(records = records)
+    }
+
+    override suspend fun save(english: String, meaning: String, kind: VocabularyKind): Boolean = withContext(Dispatchers.IO) {
+        val display = english.trim()
+        val sense = meaning.trim()
+        val target = LearningTarget("manual", "manual", display, sense, LearningTargetType.valueOf(kind.name))
+        if (display.length !in 1..150 || sense.length !in 1..200 ||
+            !display.isPlausibleVocabularyDisplay() || !target.isVocabularyBookEligible(display)
+        ) return@withContext false
+        val normalized = personalVocabularyKey(display)
+        val key = personalVocabularyKey(sense)
+        mutate { db, account ->
+            val item = UUID.nameUUIDFromBytes(listOf("vocabulary", account, normalized, key).joinToString("\u001f").toByteArray()).toString()
+            db.insertWithOnConflict("vocabulary_items", null, ContentValues().apply {
+                put("account_id", account)
+                put("item_id", item)
+                put("normalized_form", normalized)
+                put("semantic_sense_key", key)
+                put("display", display)
+                put("meaning_zh", sense)
+                put("status", "PENDING")
+                put("verified_success_count", 0)
+            }, SQLiteDatabase.CONFLICT_IGNORE)
+            val actualId = db.rawQuery(
+                "select item_id from vocabulary_items where account_id=? and normalized_form=? and semantic_sense_key=?",
+                arrayOf(account, normalized, key),
+            ).use { cursor -> check(cursor.moveToFirst()); cursor.getString(0) }
+            db.markPersonalVocabulary(account, actualId, kind)
+            db.execSQL("update personal_vocabulary set removed=0 where account_id=? and item_id=?", arrayOf(account, actualId))
+        }
+    }
+
+    override suspend fun remove(itemId: String): Boolean = withContext(Dispatchers.IO) {
+        mutate { db, account ->
+            db.execSQL(
+                "insert or ignore into personal_vocabulary(account_id,item_id,kind,removed) select account_id,item_id,'UNKNOWN',1 from vocabulary_items where account_id=? and item_id=?",
+                arrayOf(account, itemId),
+            )
+            db.execSQL("update personal_vocabulary set removed=1 where account_id=? and item_id=?", arrayOf(account, itemId))
+        }
+    }
+
+    private fun mutate(change: (SQLiteDatabase, String) -> Unit): Boolean {
+        val account = ownerAccountId ?: return false
+        if (!ownerIsActive()) return false
+        return try {
+            FormationDatabase(applicationContext).use { helper ->
+                val db = helper.writableDatabase
+                db.beginTransaction()
+                try {
+                    change(db, account)
+                    check(ownerIsActive())
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 }
 
 private fun android.database.Cursor.optionalMetadata(index: Int): String? =
     if (isNull(index)) null else getString(index)?.trim()?.takeIf {
         it.isNotEmpty() && !it.equals("null", ignoreCase = true)
     }
+
+internal fun personalVocabularyKey(value: String) = value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
+internal fun SQLiteDatabase.markPersonalVocabulary(account: String, item: String, kind: VocabularyKind) {
+    execSQL("insert or ignore into personal_vocabulary(account_id,item_id,kind) values(?,?,?)", arrayOf(account, item, kind.name))
+    execSQL("update personal_vocabulary set kind=? where account_id=? and item_id=? and kind='UNKNOWN'", arrayOf(kind.name, account, item))
+}

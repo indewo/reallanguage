@@ -40,6 +40,7 @@ sealed interface SceneResponseAction {
     data object ConfirmTranscriptRequested : SceneResponseAction
     data class TranscriptChanged(val value: String) : SceneResponseAction
     data object ContinueRoundRequested : SceneResponseAction
+    data object SkipRoundRequested : SceneResponseAction
     data object RetryRequested : SceneResponseAction
     data object StopPractisingRequested : SceneResponseAction
 }

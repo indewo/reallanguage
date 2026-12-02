@@ -2,6 +2,7 @@ package com.reallanguage.app.feature.knowledge.presentation
 
 import com.reallanguage.app.feature.knowledge.domain.VocabularyEntry
 import com.reallanguage.app.feature.knowledge.domain.VocabularySenseRecord
+import com.reallanguage.app.feature.knowledge.domain.VocabularyKind
 
 data class VocabularyBookUiState(
     val currentScope: String = "",
@@ -17,6 +18,10 @@ data class VocabularyBookUiState(
     val loadingMore: Boolean = false,
     val selectedInitial: Char = 'A',
     val longestHeadword: String = "",
+    val kind: VocabularyKind? = null,
+    val adding: Boolean = false,
+    val saving: Boolean = false,
+    val mutationFailed: Boolean = false,
 )
 {
     val expandedSense: VocabularySenseRecord?
@@ -25,6 +30,11 @@ data class VocabularyBookUiState(
 }
 
 sealed interface VocabularyBookAction {
+    data class FilterChanged(val kind: VocabularyKind?) : VocabularyBookAction
+    data object AddRequested : VocabularyBookAction
+    data object CancelAddRequested : VocabularyBookAction
+    data class SaveRequested(val english: String, val meaning: String, val kind: VocabularyKind) : VocabularyBookAction
+    data class RemoveRequested(val itemId: String) : VocabularyBookAction
     data class QueryChanged(val value: String) : VocabularyBookAction
     data object SearchRequested : VocabularyBookAction
     data object ClearSearchRequested : VocabularyBookAction

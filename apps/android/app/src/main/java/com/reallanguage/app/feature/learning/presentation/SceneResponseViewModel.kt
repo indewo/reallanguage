@@ -100,6 +100,12 @@ class SceneResponseViewModel(
             }
             SceneResponseAction.ConfirmTranscriptRequested -> submitConfirmedTranscript()
             SceneResponseAction.ContinueRoundRequested -> continueRound()
+            SceneResponseAction.SkipRoundRequested -> {
+                val current = mutableUiState.value
+                if (current.currentTask != null && !current.recording && current.finalDecision == null && !current.trainingRoundCompleted) {
+                    if (current.isFinalRound) advanceTask() else continueRound(skipped = true)
+                }
+            }
             SceneResponseAction.RetryRequested -> {
                 val current = mutableUiState.value
                 if (current.progressFailed && !current.saveFailed) {
@@ -341,9 +347,9 @@ class SceneResponseViewModel(
         }
     }
 
-    private fun continueRound() {
+    private fun continueRound(skipped: Boolean = false) {
         val current = mutableUiState.value
-        if (!current.trainingRoundCompleted || current.isFinalRound) return
+        if ((!skipped && !current.trainingRoundCompleted) || current.isFinalRound) return
         transition(current.copy(
                 roundIndex = current.roundIndex + 1,
                 recording = false,

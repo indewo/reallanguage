@@ -22,6 +22,7 @@ data class ChapterArchiveSummary(
     val hasNextChapter: Boolean,
     val chapterNumber: Int? = null,
     val reinforcementItems: List<ChapterReinforcementItem> = emptyList(),
+    val shortened: Boolean = false,
 )
 
 data class ChapterReinforcementItem(

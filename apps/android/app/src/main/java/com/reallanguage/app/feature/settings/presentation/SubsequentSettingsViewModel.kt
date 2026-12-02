@@ -190,8 +190,6 @@ class SubsequentSettingsViewModel(
     private fun InitialSettingsDraft.generationFields() = listOf(
         formalityLevel,
         slangEnabled,
-        basicVocabulary,
-        purposeVocabularies,
         styleReference,
     )
 }

@@ -104,6 +104,7 @@ class FullSentenceSpeakingViewModel(
             }
             FullSentenceSpeakingAction.ConfirmTranscriptRequested -> evaluateConfirmedTranscript()
             FullSentenceSpeakingAction.ContinueTrainingRequested -> continueTraining()
+            FullSentenceSpeakingAction.SkipTrainingRequested -> continueTraining(skipped = true)
             FullSentenceSpeakingAction.RetryRequested -> {
                 if (mutableUiState.value.technicalRetryBlocked) return
                 if (mutableUiState.value.technicalRetryPending) {
@@ -349,9 +350,9 @@ class FullSentenceSpeakingViewModel(
         }
     }
 
-    private fun continueTraining() {
+    private fun continueTraining(skipped: Boolean = false) {
         val current = mutableUiState.value
-        if (!current.trainingCanContinue || current.isIndependentRetelling) return
+        if ((!skipped && !current.trainingCanContinue) || current.isIndependentRetelling || current.recording) return
         val next = current.copy(
                 attemptIndex = current.attemptIndex + 1,
                 recording = false,
@@ -361,6 +362,8 @@ class FullSentenceSpeakingViewModel(
                 feedbackTranscript = null,
                 trainingCanContinue = false,
                 captureFailed = false,
+                technicalRetryPending = false,
+                technicalRetryBlocked = false,
             )
         if (repository.requiresAttemptRecovery) {
             mutableUiState.update { it.copy(submitting = true) }

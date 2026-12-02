@@ -144,6 +144,7 @@ private fun HomeHeader(onAction: (HomeAction) -> Unit, modifier: Modifier) {
                 style = TextStyle(fontFamily = RlFont.Brand, fontWeight = FontWeight.Bold, color = HomeInk),
                 autoSize = TextAutoSize.StepBased(18.sp, size.sp), maxLines = 1)
             listOf(
+                Triple("随手翻译", Icons.Outlined.Translate, HomeAction.TranslationRequested),
                 Triple("消息", Icons.Outlined.ChatBubbleOutline, HomeAction.MessagesRequested),
                 Triple("设置", Icons.Outlined.Settings, HomeAction.SettingsRequested),
                 Triple("账号", Icons.Outlined.AccountCircle, HomeAction.AccountRequested),
