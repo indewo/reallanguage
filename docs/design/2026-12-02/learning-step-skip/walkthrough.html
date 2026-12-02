@@ -55,6 +55,15 @@ footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; a
 .action { min-height: 48px; padding: 6px 15px; border: 1px solid #bdb3a4; border-radius: 8px; background: #fcfaf6; font-weight: 600; }
 .action.primary { background: #b55743; border-color: #b55743; color: #fffaf1; }
 .action:disabled { opacity: .48; cursor: default; }
+.milestone { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: clamp(12px, 4vw, 52px); min-height: 100%; padding: 12px clamp(6px, 5vw, 68px); }
+.milestone-copy { min-width: 0; }
+.milestone-status { color: #425c4a; font-weight: 650; font-size: clamp(.85rem, 1.6vw, 1.08rem); }
+.milestone h2 { font-size: clamp(1.55rem, 4.4vw, 3.55rem); line-height: 1.22; margin: 10px 0 14px; text-wrap: balance; }
+.milestone p { line-height: 1.65; font-size: clamp(.95rem, 1.85vw, 1.25rem); max-width: 24em; margin: 0; }
+.milestone-art { position: relative; isolation: isolate; display: grid; place-items: center; min-width: 0; }
+.milestone-art::before { content: ""; position: absolute; z-index: -1; inset: 10% 4%; background: url("../../../../apps/android/app/src/main/res/drawable-nodpi/rl_v73_learning_expression_blue_paper.png") center / 100% 100%; transform: rotate(-4deg); opacity: .9; }
+.milestone-art.olive::before { background-image: url("../../../../apps/android/app/src/main/res/drawable-nodpi/rl_olive_torn_paper.png"); }
+.milestone-art img { display: block; width: 88%; height: clamp(110px, 35vh, 302px); object-fit: contain; filter: drop-shadow(1px 3px 3px #25190636); }
 dialog { max-width: min(440px, 92vw); color: inherit; border-radius: 8px; }
 dialog::backdrop { background: #071a3355; }
 dialog form { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
@@ -71,6 +80,8 @@ dialog form { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wr
 @media (max-height: 400px) {
   header { padding: 0 0 5px; }
   .preview { padding-block: 4px; }
+  .milestone { padding-block: 5px; }
+  .milestone h2 { margin-block: 6px 8px; }
 }
 @media (max-width: 510px) {
   .detail { grid-template-columns: 1fr; }
@@ -80,6 +91,9 @@ dialog form { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wr
   .actions { row-gap: 6px; }
   .aux { flex-wrap: wrap; }
   .advance { flex: 0 1 auto; }
+  .milestone { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; }
+  .milestone-art { width: min(58%, 205px); justify-self: center; }
+  .milestone-art img { height: 105px; }
 }
 </style>
 <div class="preview"><span>设计预览 · 页面与状态</span><select aria-label="选择预览页面"></select></div>
@@ -102,6 +116,21 @@ const pic = (name, alt) => `<img class="art" src="${art}${name}.png" alt="${alt}
 const write = label => `<textarea class="write" aria-label="${label}" placeholder="${label}"></textarea>`;
 const badge = label => `<span class="status">${label}</span>`;
 const p = (step, title, html, main, aux = [], skip = true) => ({step,title,html,main,aux,skip});
+const encouragement = [
+  ["先弄懂这一句。", "知道这句话在说什么，读起来就更有底了。", "rl_v73_learning_open_book"],
+  ["已经开口了。", "刚才读过一遍。下次读到熟悉的地方，试着把几个词连起来。", "rl_scene_response_microphone"],
+  ["这一句，越写越熟。", "一笔一笔写过，再看到这句话，会多一分熟悉。", "rl_diary_open_notebook"],
+  ["先歇口气。", "刚才试着把听到的英文写下来。还有没听清的地方，下次可以再听一遍。", "rl_v73_learning_cassette"],
+  ["这次是你自己说的。", "能用自己的话试着说一遍，就值得记下。", "rl_scene_response_microphone"],
+  ["换个场景，也能用。", "刚才换了场景试着说。下次遇到类似的情况，可以想想这一句。", "rl_scene_response_office"],
+  ["把话完整写下来了。", "试着从头写到尾，已经是在用自己的英文了。", "rl_diary_fountain_pen"],
+  ["这次，你试着接上话了。", "真实对话也是一句一句接下去的。还有没说顺的，可以留到下次练。", "rl_v73_scene_type_dialogue"]
+];
+const endingArt = "rl_v73_review_boundary_books";
+const milestoneKey = step => `encourage-${step}`;
+function milestoneView(status, title, copy, asset, olive = false) {
+  return `<article class="milestone"><div class="milestone-copy"><div class="milestone-status">${status}</div><h2 tabindex="-1">${title}</h2><p>${copy}</p></div><div class="milestone-art ${olive ? "olive" : ""}"><img src="${art}${asset}.png" alt=""></div></article>`;
+}
 const pages = {
   entry: p(null, "共同学习", "", "开始学习", [], false),
   explanation: p(0, "基础讲解", context() + detail(tag("without + 名词", true), panel("<h2>without sugar</h2><p>说明饮品不加糖。也可以替换成 without milk，表示不加牛奶。</p>")), "我理解了", ["发音"]),
@@ -131,12 +160,18 @@ const pages = {
   readOnly: p(null, "已完成步骤", context() + panel(badge("已完成 · 只读")), "返回", ["播放"], false),
   review: p(null, "统一回顾", panel("<h2>今日回顾</h2><p>当前重点句还有「会说」待验证。</p>"), "开始回顾", [], false),
   reviewExercise: p(null, "回顾章节", context("英文已隐藏") + panel("<p>用英语表达当前中文。</p>"), "开始回应", ["播放示范"], false),
-  reviewResult: p(null, "回顾结果", panel(badge("今日回顾已完成")), "返回首页", [], false)
+  reviewResult: p(null, "回顾结果", panel(badge("今日回顾已完成")), "返回首页", [], false),
+  chapterClose: p(null, "本章收尾 · 末步跳过", milestoneView("本次学习 · 结束", "今天先到这里。", "可以看看刚才的学习记录。想再练的时候，从一句开始就好。", endingArt, true), "查看本章结果", [], false),
+  paused: p(null, "稍后继续", panel("<h2>本次学习已暂停</h2>"), "继续学习", [], false)
 };
+encouragement.forEach(([title, copy, asset], step) => {
+  pages[milestoneKey(step)] = p(step, `${names[step]} · 环节收尾`, milestoneView(`${names[step]} · 已练完`, title, copy, asset, step % 2 === 0), "@next", [], false);
+});
 const first = ["explanation", "reading", "handwriting", "dictation", "speaking", "patterns", "writing", "scene"];
 const substep = {handwriting: "handwritingSecond", patterns: "patternResponse", writing: "silentWriting", silentWriting: "writingTest", scene: "sceneFinal"};
 const normal = {reading: "readDone", dictation: "dictationDone", speaking: "speakingFeedback", speakingFeedback: "retelling", retelling: "transcript", patternResponse: "patternFeedback", sceneFinal: "sceneFeedback"};
-const next = key => substep[key] ?? first.find((_, i) => i > pages[key].step && selected.has(i)) ?? "result";
+const nextStep = step => first.find((_, i) => i > step && selected.has(i)) ?? "result";
+const next = key => substep[key] ?? nextStep(pages[key].step);
 const selected = new Set(names.keys());
 const params = new URLSearchParams(location.search);
 const hasPattern = params.get("pattern") !== "none";
@@ -147,6 +182,7 @@ const picker = document.querySelector("select");
 const content = document.querySelector(".content");
 const dialog = document.querySelector("dialog");
 let page = "entry";
+let resumeTarget = null;
 
 function button(label, callback, primary = false) {
   const element = document.createElement("button");
@@ -160,6 +196,7 @@ function navigate(key) {
   history.push(page);
   page = key;
   render();
+  content.querySelector(".milestone h2")?.focus({preventScroll: true});
 }
 function back() {
   const index = pages[page].step;
@@ -182,9 +219,13 @@ function render() {
   const main = document.querySelector("main");
   main.dataset.page = page;
   const title = current.title.split(" · ")[0];
-  main.querySelector("h1").textContent = page.startsWith("review") ? title : `第 1 章 · ${title}`;
+  const isMilestone = page.startsWith("encourage-");
+  const lastMilestone = isMilestone && nextStep(current.step) === "result";
+  const isClose = page === "chapterClose" || lastMilestone;
+  const hasSkipped = [...outcomes.values()].includes("skipped");
+  main.querySelector("h1").textContent = page.startsWith("review") ? title : `第 1 章 · ${isClose ? "本章收尾" : title}`;
   const exit = main.querySelector("#exit");
-  exit.hidden = ["result", "boundary", "readOnly", "review", "reviewResult"].includes(page);
+  exit.hidden = isMilestone || isClose || ["result", "boundary", "readOnly", "review", "reviewResult", "paused"].includes(page);
   const location = main.querySelector(".location");
   location.replaceChildren();
   if (current.step !== null) {
@@ -192,12 +233,14 @@ function render() {
     backButton.className = "nav";
     const progress = document.createElement("div");
     progress.className = "progress";
-    progress.innerHTML = `<span>${names[current.step]} · ${Math.max(0, visible.indexOf(current.step)) + 1} / ${visible.length}</span><div class="segments" aria-hidden="true">${visible.map(i => `<span class="${i === current.step ? "current" : outcomes.get(i) ?? ""}"></span>`).join("")}</div>`;
+    progress.innerHTML = `<span>${names[current.step]} · ${Math.max(0, visible.indexOf(current.step)) + 1} / ${visible.length}</span><div class="segments" aria-hidden="true">${visible.map(i => `<span class="${i === current.step ? (isMilestone ? "completed" : "current") : outcomes.get(i) ?? ""}"></span>`).join("")}</div>`;
     location.append(backButton, progress);
   }
   if (page === "entry") location.textContent = `本次共 ${visible.length} 步`;
   content.innerHTML = page === "entry" ? `<section class="tiles"><h2>学习流程</h2><div class="options">${names.map((label, i) => `<label><input type="checkbox" value="${i}" ${selected.has(i) ? "checked" : ""} ${i === 0 || (i === 5 && !hasPattern) ? "disabled" : ""}>${label}${i === 5 && !hasPattern ? "（不适用）" : ""}</label>`).join("")}</div></section>${context()}`
-    : page === "result" ? panel(`<p>本次有 ${[...outcomes.values()].filter(state => state === "skipped").length} 个环节包含跳过的练习。</p>`) : current.html;
+    : page === "result" ? panel(`<p>本次有 ${[...outcomes.values()].filter(state => state === "skipped").length} 个环节包含跳过的练习。</p>`)
+    : lastMilestone ? milestoneView(`${names[current.step]} · 已练完`, hasSkipped ? "今天先到这里。" : "这一章，收好了。", encouragement[current.step][1], endingArt, true)
+    : current.html;
   content.scrollTop = 0;
   content.classList.remove("changed");
   requestAnimationFrame(() => content.classList.add("changed"));
@@ -212,25 +255,40 @@ function render() {
     if (label === "清空重写") content.querySelectorAll("textarea").forEach(input => { input.value = ""; });
     if (label === "稍后学习") navigate("entry");
   })));
+  if (isMilestone && !isClose) aux.append(button("稍后继续", () => {
+    resumeTarget = nextStep(current.step);
+    navigate("paused");
+  }));
   const advance = document.createElement("div");
   advance.className = "advance";
   if (current.skip) advance.append(button("跳过本步", () => {
     const target = next(page);
-    const skip = () => { outcomes.set(current.step, "skipped"); navigate(target); };
-    if (content.querySelector("textarea")?.value.trim()) {
+    const skip = () => {
+      if (!outcomes.has(current.step)) outcomes.set(current.step, "skipped");
+      navigate(target === "result" ? "chapterClose" : target);
+    };
+    if ([...content.querySelectorAll("textarea")].some(input => input.value.trim())) {
       confirmAction("跳过本步？", "本次输入不会提交。", "跳过本步", skip);
     } else skip();
   }));
   const target = current.step === null ? null : normal[page] ?? next(page);
-  const label = current.main === "@next" ? (target === "result" ? "查看本章结果" : `进入${names[pages[target].step]}`) : current.main;
+  const finishesStage = !isMilestone && !isClose && target && pages[target].step !== current.step && !outcomes.has(current.step);
+  const label = finishesStage && (current.main === "@next" || current.main === "查看本章结果") ? "继续"
+    : current.main === "@next" ? (target === "result" ? "查看本章结果" : `进入${names[pages[target].step]}`)
+    : current.main;
   const primary = button(label, () => {
-    if (page === "entry") { outcomes.clear(); navigate("explanation"); }
+    if (page === "entry") { outcomes.clear(); resumeTarget = null; navigate("explanation"); }
+    else if (isClose) navigate("result");
+    else if (isMilestone) navigate(target);
+    else if (page === "paused") navigate(resumeTarget ?? "entry");
     else if (page === "review") navigate("reviewExercise");
     else if (page === "reviewExercise") navigate("reviewResult");
     else if (current.step === null) page === "readOnly" ? back() : navigate("entry");
     else {
-      if (pages[target].step !== current.step && !outcomes.has(current.step)) outcomes.set(current.step, "completed");
-      navigate(target);
+      if (finishesStage) {
+        outcomes.set(current.step, "completed");
+        navigate(milestoneKey(current.step));
+      } else navigate(target === "result" ? "chapterClose" : target);
     }
   }, true);
   primary.disabled = page === "submitting";
