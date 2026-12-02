@@ -154,8 +154,11 @@ const pages = {
   sceneFinal: p(7, "场景回应 · 独立回应", detail(tag("第 3 轮 / 共 3 轮"), panel("<h2>在咖啡馆点单</h2><p>用英语向店员说明你想要什么。</p>")), "开始回应", ["播放上一句"]),
   sceneFeedback: p(7, "场景回应 · 回应反馈", detail(tag("第 3 轮 / 共 3 轮"), panel(badge("独立回应已提交") + "<p>查看回应结果后继续。</p>")), "查看本章结果", ["播放"], false),
   submitting: p(7, "场景回应 · 提交中", detail(tag("第 3 轮 / 共 3 轮"), panel(badge("正在判断"))), "正在判断", [], false),
-  result: p(null, "本章结果", "", "返回首页", [], false),
-  boundary: p(null, "章节选择", panel("<h2>下一章</h2><p>选择下一章继续学习。</p>"), "进入下一章", ["稍后学习"], false),
+  result: p(null, "本章结果 · 还有下一章", "", "进入下一章", ["稍后学习"], false),
+  finalResult: p(null, "本章结果 · 最后一章", "", "返回首页", [], false),
+  boundary: p(null, "章节选择", panel("<h2>第 2 章</h2><p>在咖啡馆确认订单</p>"), "进入第 2 章", ["稍后学习"], false),
+  home: p(null, "首页 · 下一章待学习", panel("<h2>继续未完成学习</h2><p>第 2 章 · 在咖啡馆确认订单</p>"), "继续第 2 章", [], false),
+  finishedHome: p(null, "首页 · 学习结束", "", "", [], false),
   readOnly: p(null, "已完成步骤", context() + panel(badge("已完成 · 只读")), "返回", ["播放"], false),
   review: p(null, "统一回顾", panel("<h2>今日回顾</h2><p>当前重点句还有「会说」待验证。</p>"), "开始回顾", [], false),
   reviewExercise: p(null, "回顾章节", context("英文已隐藏") + panel("<p>用英语表达当前中文。</p>"), "开始回应", ["播放示范"], false),
@@ -174,6 +177,7 @@ const next = key => substep[key] ?? nextStep(pages[key].step);
 const selected = new Set(names.keys());
 const params = new URLSearchParams(location.search);
 const hasPattern = params.get("pattern") !== "none";
+const availableSteps = [...names.keys()].filter(i => i !== 5 || hasPattern);
 if (!hasPattern) selected.delete(5);
 const history = [];
 const outcomes = new Map();
@@ -182,6 +186,20 @@ const content = document.querySelector(".content");
 const dialog = document.querySelector("dialog");
 let page = "entry";
 let resumeTarget = null;
+let chapterNumber = params.get("page") === "finalResult" ? 2 : 1;
+const hasNextChapter = () => chapterNumber === 1 && params.get("next") !== "none";
+const resultPage = () => hasNextChapter() ? "result" : "finalResult";
+
+function enterNextChapter() {
+  chapterNumber = 2;
+  selected.clear();
+  availableSteps.forEach(step => selected.add(step));
+  outcomes.clear();
+  history.length = 0;
+  resumeTarget = null;
+  page = "entry";
+  render();
+}
 
 function button(label, callback, primary = false) {
   const element = document.createElement("button");
@@ -221,10 +239,12 @@ function render() {
   const isMilestone = page.startsWith("encourage-");
   const lastMilestone = isMilestone && nextStep(current.step) === "result";
   const isClose = page === "chapterClose" || lastMilestone;
-  const shortened = visible.length < names.length - (hasPattern ? 0 : 1) || [...outcomes.values()].includes("skipped");
-  main.querySelector("h1").textContent = page.startsWith("review") ? title : `第 1 章 · ${isClose ? "本章收尾" : title}`;
+  const shortened = visible.length < availableSteps.length || [...outcomes.values()].includes("skipped");
+  const isResult = page === "result" || page === "finalResult";
+  const isOutsideChapter = ["boundary", "home", "finishedHome"].includes(page);
+  main.querySelector("h1").textContent = page.startsWith("review") || isOutsideChapter ? title : `第 ${chapterNumber} 章 · ${isClose ? "本章收尾" : title}`;
   const exit = main.querySelector("#exit");
-  exit.hidden = isMilestone || isClose || ["result", "boundary", "readOnly", "review", "reviewResult", "paused"].includes(page);
+  exit.hidden = isMilestone || isClose || isResult || isOutsideChapter || ["readOnly", "review", "reviewResult", "paused"].includes(page);
   const location = main.querySelector(".location");
   location.replaceChildren();
   if (current.step !== null) {
@@ -236,8 +256,11 @@ function render() {
     location.append(backButton, progress);
   }
   if (page === "entry") location.textContent = `本次共 ${visible.length} 步`;
-  content.innerHTML = page === "entry" ? `<section class="tiles"><h2>学习流程</h2><div class="options">${names.map((label, i) => `<label><input type="checkbox" value="${i}" ${selected.has(i) ? "checked" : ""} ${i === 0 || (i === 5 && !hasPattern) ? "disabled" : ""}>${label}${i === 5 && !hasPattern ? "（不适用）" : ""}</label>`).join("")}</div></section>${context()}`
-    : page === "result" ? panel(`<p>本次有 ${[...outcomes.values()].filter(state => state === "skipped").length} 个环节包含跳过的练习。</p>`)
+  const skippedCount = [...outcomes.values()].filter(state => state === "skipped").length;
+  const chapterSentence = chapterNumber === 1 ? context() : context("Is that to go or for here?", "是带走还是在这里吃？");
+  content.innerHTML = page === "entry" ? `<section class="tiles"><h2>学习流程</h2><div class="options">${names.map((label, i) => `<label><input type="checkbox" value="${i}" ${selected.has(i) ? "checked" : ""} ${i === 0 || (i === 5 && !hasPattern) ? "disabled" : ""}>${label}${i === 5 && !hasPattern ? "（不适用）" : ""}</label>`).join("")}</div></section>${chapterSentence}`
+    : isResult ? panel(`<h2>已练习环节</h2><p>${[...outcomes.values()].filter(state => state === "completed").length} / ${visible.length}${skippedCount ? ` · ${skippedCount} 个环节有跳过练习` : ""}</p>`)
+    : page === "explanation" && chapterNumber === 2 ? chapterSentence + detail(tag("to go / for here", true), panel("<h2>带走还是在店里用餐</h2><p>点单时，店员常用这句确认用餐方式。</p>"))
     : lastMilestone ? milestoneView(shortened ? "今天先练到这儿。" : "一章练下来了，辛苦了！", endingArt, true)
     : current.html;
   content.scrollTop = 0;
@@ -252,7 +275,7 @@ function render() {
   aux.className = "aux";
   current.aux.forEach(label => aux.append(button(label, () => {
     if (label === "清空重写") content.querySelectorAll("textarea").forEach(input => { input.value = ""; });
-    if (label === "稍后学习") navigate("entry");
+    if (label === "稍后学习") navigate("home");
   })));
   if (isMilestone && !isClose) aux.append(button("稍后继续", () => {
     resumeTarget = nextStep(current.step);
@@ -277,7 +300,10 @@ function render() {
     : current.main;
   const primary = button(label, () => {
     if (page === "entry") { outcomes.clear(); resumeTarget = null; navigate("explanation"); }
-    else if (isClose) navigate("result");
+    else if (isClose) navigate(resultPage());
+    else if (page === "result") navigate("boundary");
+    else if (page === "finalResult") navigate("finishedHome");
+    else if (page === "boundary" || page === "home") enterNextChapter();
     else if (isMilestone) navigate(target);
     else if (page === "paused") navigate(resumeTarget ?? "entry");
     else if (page === "review") navigate("reviewExercise");
@@ -291,7 +317,7 @@ function render() {
     }
   }, true);
   primary.disabled = page === "submitting";
-  advance.append(primary);
+  if (label) advance.append(primary);
   actions.replaceChildren(aux, advance);
 }
 Object.entries(pages).forEach(([key, value]) => picker.add(new Option(value.title, key)));
