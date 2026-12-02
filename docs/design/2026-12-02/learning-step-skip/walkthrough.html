@@ -57,8 +57,7 @@ footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; a
 .action:disabled { opacity: .48; cursor: default; }
 .milestone { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; gap: clamp(12px, 4vw, 52px); min-height: 100%; padding: 12px clamp(6px, 5vw, 68px); }
 .milestone-copy { min-width: 0; }
-.milestone h2 { font-size: clamp(1.55rem, 4.4vw, 3.55rem); line-height: 1.22; margin: 10px 0 14px; text-wrap: balance; }
-.milestone p { line-height: 1.65; font-size: clamp(.95rem, 1.85vw, 1.25rem); max-width: 24em; margin: 0; }
+.milestone h2 { font-size: clamp(1.55rem, 4.4vw, 3.55rem); line-height: 1.22; margin: 0; text-wrap: balance; }
 .milestone-art { position: relative; isolation: isolate; display: grid; place-items: center; min-width: 0; }
 .milestone-art::before { content: ""; position: absolute; z-index: -1; inset: 10% 4%; background: url("../../../../apps/android/app/src/main/res/drawable-nodpi/rl_v73_learning_expression_blue_paper.png") center / 100% 100%; transform: rotate(-4deg); opacity: .9; }
 .milestone-art.olive::before { background-image: url("../../../../apps/android/app/src/main/res/drawable-nodpi/rl_olive_torn_paper.png"); }
@@ -80,7 +79,6 @@ dialog form { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wr
   header { padding: 0 0 5px; }
   .preview { padding-block: 4px; }
   .milestone { padding-block: 5px; }
-  .milestone h2 { margin-block: 6px 8px; }
 }
 @media (max-width: 510px) {
   .detail { grid-template-columns: 1fr; }
@@ -116,19 +114,19 @@ const write = label => `<textarea class="write" aria-label="${label}" placeholde
 const badge = label => `<span class="status">${label}</span>`;
 const p = (step, title, html, main, aux = [], skip = true) => ({step,title,html,main,aux,skip});
 const encouragement = [
-  ["这句看懂了，挺好。", "以后再遇到这个说法，就有印象了。", "rl_v73_learning_open_book"],
-  ["开口读完了，挺好。", "有点拗口也没关系，慢慢读就行。", "rl_scene_response_microphone"],
-  ["两遍都写完了。", "歇歇手，再往下练。", "rl_diary_open_notebook"],
-  ["听写一整句可不容易。", "有些词没听清也正常，想练的时候可以再听一遍。", "rl_v73_learning_cassette"],
-  ["你用自己的话说了一遍！", "中间卡一下也没关系，能开口就很好。", "rl_scene_response_microphone"],
-  ["换了个场景，你也试着说了。", "下次碰到类似的情况，可以试试刚才那种说法。", "rl_scene_response_office"],
-  ["这句英文是你自己写的。", "从第一个词写到句号，挺不容易的。", "rl_diary_fountain_pen"],
-  ["刚才那几句，是你自己接上的。", "有哪句没说顺，下回再试一次就好。", "rl_v73_scene_type_dialogue"]
+  ["这句先记个大概就行。", "rl_v73_learning_open_book"],
+  ["刚才那句，你读下来了。", "rl_scene_response_microphone"],
+  ["两遍都写了，歇歇手吧。", "rl_diary_open_notebook"],
+  ["一整句听下来，漏几个词也正常。", "rl_v73_learning_cassette"],
+  ["没看英文，你也开口说了。", "rl_scene_response_microphone"],
+  ["这个说法，你已经换着场景用过了。", "rl_scene_response_office"],
+  ["刚才那句英文，是你自己写出来的。", "rl_diary_fountain_pen"],
+  ["刚才那段对话，你接上了。", "rl_v73_scene_type_dialogue"]
 ];
 const endingArt = "rl_v73_review_boundary_books";
 const milestoneKey = step => `encourage-${step}`;
-function milestoneView(title, copy, asset, olive = false) {
-  return `<article class="milestone"><div class="milestone-copy"><h2 tabindex="-1">${title}</h2><p>${copy}</p></div><div class="milestone-art ${olive ? "olive" : ""}"><img src="${art}${asset}.png" alt=""></div></article>`;
+function milestoneView(title, asset, olive = false) {
+  return `<article class="milestone"><div class="milestone-copy"><h2 tabindex="-1">${title}</h2></div><div class="milestone-art ${olive ? "olive" : ""}"><img src="${art}${asset}.png" alt=""></div></article>`;
 }
 const pages = {
   entry: p(null, "共同学习", "", "开始学习", [], false),
@@ -160,11 +158,11 @@ const pages = {
   review: p(null, "统一回顾", panel("<h2>今日回顾</h2><p>当前重点句还有「会说」待验证。</p>"), "开始回顾", [], false),
   reviewExercise: p(null, "回顾章节", context("英文已隐藏") + panel("<p>用英语表达当前中文。</p>"), "开始回应", ["播放示范"], false),
   reviewResult: p(null, "回顾结果", panel(badge("今日回顾已完成")), "返回首页", [], false),
-  chapterClose: p(null, "本章收尾 · 末步跳过", milestoneView("先歇会儿吧。", "想再练的时候，从一句开始就好。", endingArt, true), "查看本章结果", [], false),
+  chapterClose: p(null, "本章收尾 · 末步跳过", milestoneView("今天先练到这儿。", endingArt, true), "查看本章结果", [], false),
   paused: p(null, "稍后继续", panel("<h2>本次学习已暂停</h2>"), "继续学习", [], false)
 };
-encouragement.forEach(([title, copy, asset], step) => {
-  pages[milestoneKey(step)] = p(step, `${names[step]} · 环节收尾`, milestoneView(title, copy, asset, step % 2 === 0), "@next", [], false);
+encouragement.forEach(([title, asset], step) => {
+  pages[milestoneKey(step)] = p(step, `${names[step]} · 环节收尾`, milestoneView(title, asset, step % 2 === 0), "@next", [], false);
 });
 const first = ["explanation", "reading", "handwriting", "dictation", "speaking", "patterns", "writing", "scene"];
 const substep = {handwriting: "handwritingSecond", patterns: "patternResponse", writing: "silentWriting", silentWriting: "writingTest", scene: "sceneFinal"};
@@ -221,7 +219,7 @@ function render() {
   const isMilestone = page.startsWith("encourage-");
   const lastMilestone = isMilestone && nextStep(current.step) === "result";
   const isClose = page === "chapterClose" || lastMilestone;
-  const hasSkipped = [...outcomes.values()].includes("skipped");
+  const shortened = visible.length < names.length - (hasPattern ? 0 : 1) || [...outcomes.values()].includes("skipped");
   main.querySelector("h1").textContent = page.startsWith("review") ? title : `第 1 章 · ${isClose ? "本章收尾" : title}`;
   const exit = main.querySelector("#exit");
   exit.hidden = isMilestone || isClose || ["result", "boundary", "readOnly", "review", "reviewResult", "paused"].includes(page);
@@ -238,7 +236,7 @@ function render() {
   if (page === "entry") location.textContent = `本次共 ${visible.length} 步`;
   content.innerHTML = page === "entry" ? `<section class="tiles"><h2>学习流程</h2><div class="options">${names.map((label, i) => `<label><input type="checkbox" value="${i}" ${selected.has(i) ? "checked" : ""} ${i === 0 || (i === 5 && !hasPattern) ? "disabled" : ""}>${label}${i === 5 && !hasPattern ? "（不适用）" : ""}</label>`).join("")}</div></section>${context()}`
     : page === "result" ? panel(`<p>本次有 ${[...outcomes.values()].filter(state => state === "skipped").length} 个环节包含跳过的练习。</p>`)
-    : lastMilestone ? milestoneView(hasSkipped ? "今天练到这儿，挺好。" : "这章练完了，辛苦啦！", encouragement[current.step][0], endingArt, true)
+    : lastMilestone ? milestoneView(shortened ? "今天先练到这儿。" : "一章练下来了，歇会儿吧。", endingArt, true)
     : current.html;
   content.scrollTop = 0;
   content.classList.remove("changed");
