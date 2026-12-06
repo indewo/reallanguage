@@ -131,7 +131,8 @@ class AndroidPatternSpeakingRecoveryJournal(
         }
         val responseIndex = saved.getValue("responseIndex").toInt()
         return exactExamples && responseIndex in practice.examples.indices &&
-            (saved["stage"] != "RESPONDING" || practice.examples.indices.all { saved["example.$it.read"] == "true" })
+            (version != "1" || saved["stage"] != "RESPONDING" ||
+                practice.examples.indices.all { saved["example.$it.read"] == "true" })
     }
 
     private fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))

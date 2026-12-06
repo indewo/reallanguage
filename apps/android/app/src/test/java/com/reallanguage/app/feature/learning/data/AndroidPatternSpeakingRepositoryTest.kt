@@ -24,6 +24,28 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AndroidPatternSpeakingRepositoryTest {
+    @Test fun `expired generation uses a new command and ordinary errors preserve that command`() = runTest {
+        val codec = RecordingPatternCodec()
+        val responses = ArrayDeque(listOf(
+            HttpResponse(503, "unavailable"),
+            HttpResponse(410, "AI_OPERATION_EXPIRED"),
+            HttpResponse(503, "unavailable"),
+            HttpResponse(200, "generated"),
+        ))
+        val runtime = SessionRuntime().apply { update("token", "account") }
+        val repository = AndroidPatternSpeakingRepository(
+            HttpTransport { responses.removeFirst() }, runtime, chapter, EmptyPatternCapture, codec,
+        )
+        repeat(3) { assertEquals(PatternPracticeGenerationResult.Failed, repository.generate(pattern)) }
+        assertEquals(PatternPracticeGenerationResult.Ready(set), repository.generate(pattern))
+        val commands = codec.generationCommands
+        assertEquals(commands[0], commands[1])
+        assertEquals(commands[2], commands[3])
+        assertTrue(commands[0] != commands[2])
+        assertEquals(PatternPracticeGenerationResult.Ready(set), repository.generate(pattern))
+        assertEquals(4, commands.size)
+    }
+
     @Test fun `same account reauthentication rejects old pattern generation before HTTP`() = runTest {
         val runtime = SessionRuntime().apply { update("isolated-first", "isolated-account") }
         val transport = PatternTransport(HttpResponse(200, "generated"))
@@ -269,6 +291,7 @@ class AndroidPatternSpeakingRepositoryTest {
     }
 
     private class RecordingPatternCodec : PatternSpeakingWireCodec {
+        override fun generationErrorCode(body: String): String? = body.takeIf { it == "AI_OPERATION_EXPIRED" }
         var mode: String? = null
         var structure: String? = null
         val generationCommands = mutableListOf<String?>()

@@ -132,6 +132,7 @@ class AndroidPatternSpeakingRepository(
     override suspend fun releaseSupersededFeedback(): Boolean = durable?.releaseSuperseded() ?: true
     private val generationMutex = Mutex()
     private val deliveredPractices = mutableMapOf<String, PatternPracticeGenerationResult>()
+    private val expiredGenerationCommands = mutableMapOf<String, String>()
     private data class GenerationIdentity(val commandId: String, val epoch: Long, val attempt: Long)
     private val activeGenerations = mutableMapOf<String, GenerationIdentity>()
     private var cancellationEpoch = 0L
@@ -206,13 +207,31 @@ class AndroidPatternSpeakingRepository(
                     else deliveredPractices[commandId]?.also { acceptPractice(pattern, commandId, it) }
                 }
                 if (cached != null) return@withLock cached
-                val response = execute(
+                // Rotate only after a confirmed expiration. Network and processing failures
+                // keep the same supplier request so a retry can retrieve its original result.
+                val requestCommand = expiredGenerationCommands[commandId] ?: commandId
+                val response = request(
                     "/api/v1/learning/pattern-practice-sets",
-                    codec.generationRequest(chapter.chapterId, source.textEn, source.textZh, pattern, commandId),
+                    codec.generationRequest(chapter.chapterId, source.textEn, source.textZh, pattern, requestCommand),
                 ) ?: return@withLock PatternPracticeGenerationResult.Failed
                 if (!generationIsCurrent(pattern, identity)) return@withLock PatternPracticeGenerationResult.Failed
-                val result = codec.generationResult(response)
+                if (response.statusCode != 200) {
+                    val code = codec.generationErrorCode(response.body)
+                    logGenerationFailure("http=${response.statusCode} code=$code")
+                    if (response.statusCode == 410 && code == "AI_OPERATION_EXPIRED") {
+                        val next = UUID.nameUUIDFromBytes(requestCommand.toByteArray(Charsets.UTF_8))
+                        expiredGenerationCommands[commandId] = "lr07-practice-retry-$next"
+                    }
+                    return@withLock PatternPracticeGenerationResult.Failed
+                }
+                val result = try {
+                    codec.generationResult(response.body)
+                } catch (invalid: Exception) {
+                    logGenerationFailure("invalid_response")
+                    throw invalid
+                }
                 if (result is PatternPracticeGenerationResult.Ready && !validPractice(pattern, result.practiceSet)) {
+                    logGenerationFailure("invalid_practice_set")
                     return@withLock PatternPracticeGenerationResult.Failed
                 }
                 synchronized(this) {
@@ -348,11 +367,15 @@ class AndroidPatternSpeakingRepository(
 
     private val patternCache = mutableMapOf<String, LockedSpeakingPattern>()
 
-    private suspend fun execute(path: String, body: String): String? {
+    private suspend fun request(path: String, body: String): com.reallanguage.app.core.network.HttpResponse? {
         if (!ownerIsActive()) return null
         val token = runtime.accessToken ?: return null
-        val response = transport.execute(HttpRequest("POST", path, body, mapOf("Authorization" to "Bearer $token")))
-        return response.body.takeIf { response.statusCode == 200 && ownerIsActive() }
+        return transport.execute(HttpRequest("POST", path, body, mapOf("Authorization" to "Bearer $token")))
+            .takeIf { ownerIsActive() }
+    }
+
+    private fun logGenerationFailure(reason: String) {
+        if (com.reallanguage.app.BuildConfig.DEBUG) runCatching { android.util.Log.w("RLPatternPractice", reason) }
     }
 
 }
@@ -360,11 +383,16 @@ class AndroidPatternSpeakingRepository(
 interface PatternSpeakingWireCodec {
     fun generationRequest(chapterId: String, sourceTextEn: String, sourceTextZh: String, pattern: LockedSpeakingPattern, commandId: String? = null): String
     fun generationResult(body: String): PatternPracticeGenerationResult
+    fun generationErrorCode(body: String): String? = null
     fun feedbackRequest(chapterId: String, pattern: LockedSpeakingPattern, example: PatternPracticeExample, mode: String, audio: CapturedReadSpeakAudio): String
     fun feedbackResult(body: String): PatternPracticeFeedbackResult
 }
 
 class JsonPatternSpeakingWireCodec : PatternSpeakingWireCodec {
+    override fun generationErrorCode(body: String): String? =
+        runCatching { JSONObject(body).optJSONObject("error")?.optString("code") }.getOrNull()
+            ?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) }
+
     override fun generationRequest(chapterId: String, sourceTextEn: String, sourceTextZh: String, pattern: LockedSpeakingPattern, commandId: String?) = JSONObject()
         .put("chapterId", chapterId).put("sourceSentenceId", pattern.sourceSentenceId)
         .put("sourceTextEn", sourceTextEn).put("sourceTextZh", sourceTextZh)
