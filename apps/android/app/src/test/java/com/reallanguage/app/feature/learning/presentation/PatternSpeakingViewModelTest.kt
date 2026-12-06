@@ -127,6 +127,28 @@ class PatternSpeakingViewModelTest {
         assertEquals(setOf("e1"), restored.uiState.value.completedReadingExampleIds)
     }
 
+    @Test fun skippingUnreadExamplesRestoresTheSameResponseWithoutCountingOrRegeneratingReading() = runTest(dispatcher) {
+        val store = MemoryProgress()
+        val vm = PatternSpeakingViewModel(chapter, "s1", listOf(pattern), FakeRepository(), store)
+        advanceUntilIdle()
+        vm.onAction(PatternSpeakingAction.StartReadingRequested("e1"))
+        vm.onAction(PatternSpeakingAction.ReadingFinished("e1"))
+        advanceUntilIdle()
+        vm.onAction(PatternSpeakingAction.SkipReadingRequested)
+        advanceUntilIdle()
+        assertEquals(PatternSpeakingStage.RESPONDING, vm.uiState.value.stage)
+        assertEquals(setOf("e1"), vm.uiState.value.completedReadingExampleIds)
+
+        val repository = FakeRepository()
+        val restored = PatternSpeakingViewModel(chapter, "s1", listOf(pattern), repository, store)
+        advanceUntilIdle()
+        assertFalse(restored.uiState.value.progressFailed)
+        assertEquals(PatternSpeakingStage.RESPONDING, restored.uiState.value.stage)
+        assertEquals(setOf("e1"), restored.uiState.value.completedReadingExampleIds)
+        assertEquals(examples.first(), restored.uiState.value.currentResponseExample)
+        assertEquals(0, repository.generationCalls)
+    }
+
     @Test fun failedProgressReadDoesNotGenerateOrOverwriteSavedPractice() = runTest(dispatcher) {
         val store = MemoryProgress().apply { readable = false }
         val repository = FakeRepository()

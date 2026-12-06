@@ -78,7 +78,9 @@ internal fun restorePatternProgress(current: PatternSpeakingUiState, saved: Map<
     require(examples.all { listOf(it.exampleId, it.sceneZh, it.aiPromptEn, it.targetResponseEn, it.targetResponseZh).all(String::isNotBlank) })
     val read = examples.filterIndexed { index, _ -> saved.getValue("example.$index.read").toBooleanStrict() }.map { it.exampleId }.toSet()
     require(stage !in setOf(PatternSpeakingStage.READING, PatternSpeakingStage.RESPONDING) || count > 0)
-    require(stage != PatternSpeakingStage.RESPONDING || read.size == count)
+    // Version 2 can contain a response checkpoint reached by skipping unread examples.
+    // Preserve the actual reading count when reopening those existing checkpoints.
+    require(version != "1" || stage != PatternSpeakingStage.RESPONDING || read.size == count)
     val responseIndex = saved.getValue("responseIndex").toInt().also { require(it in 0..maxOf(0, count - 1)) }
     return current.copy(patternIndex = patternIndex, stage = stage, examples = examples,
         completedReadingExampleIds = read, responseIndex = responseIndex,
