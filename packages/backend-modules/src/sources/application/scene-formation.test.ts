@@ -69,6 +69,31 @@ describe("scene draft factual gate", () => {
       },
     ],
   };
+  it("repairs a one-sided dialogue before sending it to the factual reviewer", async () => {
+    const valid = units.slice(0, 2);
+    const oneSided = valid.map((unit) => ({ ...unit, speaker: "USER" }));
+    const execute = vi.fn()
+      .mockResolvedValueOnce({ draftId: "first", contentType: "DIALOGUE", units: oneSided })
+      .mockResolvedValueOnce({ draftId: "second", contentType: "DIALOGUE", units: valid })
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+    await expect(new GenerateSceneDraft({ execute }).execute({ ...command, draftVersion: 2 }))
+      .resolves.toMatchObject({ units: valid });
+    expect(execute.mock.calls[1]?.[1]).toMatchObject({
+      commandId: "root:speaker-repair-v1",
+      billingOperationId: "root",
+      callType: "AUTOMATIC_RETRY",
+      speakerCorrection: expect.stringContaining("one OTHER turn"),
+    });
+    expect(execute.mock.calls[2]?.[0]).toBe("SCENE_DRAFT_FIDELITY_V1");
+  });
+
+  it("stops after one speaker repair if the counterpart is still absent", async () => {
+    const oneSided = units.map((unit) => ({ ...unit, speaker: "USER" }));
+    const execute = vi.fn().mockResolvedValue({ draftId: "draft", contentType: "DIALOGUE", units: oneSided });
+    await expect(new GenerateSceneDraft({ execute }).execute(command))
+      .rejects.toThrow("Scene draft must include both speakers");
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
   it("passes the selected goal to drafting and review of a two-turn scene", async () => {
     const short = units.slice(0, 2).map((unit) => ({ ...unit, factReferences: ["answer:q1"] }));
     const execute = vi.fn()

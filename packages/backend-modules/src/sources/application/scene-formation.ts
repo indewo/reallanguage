@@ -296,15 +296,24 @@ export class GenerateSceneDraft {
     const minimumOutputUnits = command.draftVersion === 2
       ? (command.session.contentType === "ARTICLE" ? 1 : 2)
       : 3;
+    const incompleteDialogue = new Error("Scene draft must include both speakers");
     const generateCandidate = async (
       attempt: number,
       fidelityIssues: readonly SceneFidelityIssue[] = [],
       previousUnits = command.previousUnits,
+      repairSpeakerCoverage = false,
     ) => {
       const value = record(
         await this.provider.execute(command.task, {
           ...command,
-          ...(attempt === 0
+          ...(repairSpeakerCoverage
+            ? {
+                commandId: `${command.commandId}:speaker-repair-v1`,
+                billingOperationId: command.commandId,
+                callType: "AUTOMATIC_RETRY",
+                speakerCorrection: "Return a full dialogue with at least one USER turn and at least one OTHER turn. If no reply was confirmed, use an open question or a neutral acknowledgement from the counterpart. Add no facts, promises, or outcomes.",
+              }
+            : attempt === 0
             ? {}
             : {
                 commandId: `${command.commandId}:fidelity-repair-v1`,
@@ -379,11 +388,13 @@ export class GenerateSceneDraft {
       if (
         value.contentType === "ARTICLE"
           ? units.some((unit) => unit.speaker !== null)
-          : units.some((unit) => unit.speaker === null) ||
-            !units.some((unit) => unit.speaker === "USER") ||
-            !units.some((unit) => unit.speaker === "OTHER")
+          : units.some((unit) => unit.speaker === null)
       )
         throw new Error("Invalid scene generation output");
+      if (value.contentType === "DIALOGUE" &&
+        (!units.some((unit) => unit.speaker === "USER") ||
+          !units.some((unit) => unit.speaker === "OTHER")))
+        throw incompleteDialogue;
       if (new Set(units.map((unit) => unit.unitId)).size !== units.length)
         throw new Error("Duplicate scene unit identity");
       if (attempt > 0 && command.draftVersion === 2 && previousUnits) {
@@ -401,7 +412,10 @@ export class GenerateSceneDraft {
         units,
       };
     };
-    let candidate = await generateCandidate(0);
+    let candidate = await generateCandidate(0).catch((error: unknown) => {
+      if (error !== incompleteDialogue) throw error;
+      return generateCandidate(0, [], command.previousUnits, true);
+    });
     for (let attempt = 0; attempt < 2; attempt++) {
       const review = parseSceneFidelityReview(
         await this.provider.execute("SCENE_DRAFT_FIDELITY_V1", {
