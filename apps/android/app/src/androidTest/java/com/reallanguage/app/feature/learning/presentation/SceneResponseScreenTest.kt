@@ -54,6 +54,26 @@ class SceneResponseScreenTest {
         }
     }
 
+    @Test fun preparationFailureOffersRetryAndSkipsTheModuleWithoutARecordedRound() {
+        val chapter = FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "Target.", "目标。", true)))
+        val state = SceneResponseUiState(chapter, emptyList(), taskPreparationFailed = true)
+        val actions = mutableListOf<SceneResponseAction>()
+        var moduleSkips = 0
+        composeRule.setContent {
+            RlTheme {
+                CompositionLocalProvider(LocalStudySkipAction provides { moduleSkips++ }) {
+                    SceneResponseScreen(state, onAction = actions::add)
+                }
+            }
+        }
+        composeRule.onNodeWithText("重试生成").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("跳过本步").assertIsDisplayed().performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(SceneResponseAction.RetryRequested), actions)
+            assertEquals(1, moduleSkips)
+        }
+    }
+
     @Test fun longSceneDialogueFeedbackAndTranscriptRemainReachableInTheSharedPageScroll() {
         val state = SceneResponseUiState(
             FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "Target.", "目标。", true))),

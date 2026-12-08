@@ -291,6 +291,8 @@
     <string name="scene_response_your_turn">轮到你回应</string>
     <string name="scene_response_inconclusive">本次无法形成可靠判断，请重试。</string>
     <string name="scene_response_loading">正在准备本章场景回应任务……</string>
+    <string name="scene_response_preparation_failed">场景暂未生成。</string>
+    <string name="scene_response_retry_preparation">重试生成</string>
     <string name="scene_response_transcribing">正在生成可编辑转写……</string>
     <string name="scene_response_checking">正在检查你的回应……</string>
     <string name="scene_response_confirm_transcript">确认转写并提交</string>

@@ -26,6 +26,7 @@ data class SceneResponseUiState(
     val progressFailed: Boolean = false,
     val completed: Boolean = false,
     val needsNewRecording: Boolean = false,
+    val taskPreparationFailed: Boolean = false,
 ) {
     val currentTask get() = tasks.getOrNull(taskIndex)
     val currentFocusSentenceId get() = currentTask?.sentenceId.orEmpty()

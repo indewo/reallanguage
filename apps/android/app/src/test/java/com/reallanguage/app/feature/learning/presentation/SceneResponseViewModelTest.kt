@@ -97,10 +97,28 @@ class SceneResponseViewModelTest {
             assertFalse(model.uiState.value.loading)
             assertFalse(model.uiState.value.submitting)
             assertFalse(model.uiState.value.transcribing)
-            assertTrue(model.uiState.value.captureFailed)
+            assertEquals(failure == "generation", model.uiState.value.taskPreparationFailed)
+            assertEquals(failure != "generation", model.uiState.value.captureFailed)
             assertFalse(model.uiState.value.trainingRoundCompleted)
             assertEquals(0, repository.saves)
         }
+    }
+
+    @Test fun newChapterPreparationFailureCanRetryWithoutMarkingProgressFailed() = runTest(dispatcher) {
+        val repository = FakeRepository(generationResult = SceneTaskGenerationResult.Failed)
+        val store = MemoryProgress()
+        val model = SceneResponseViewModel(chapter, null, repository, store)
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.taskPreparationFailed)
+        assertFalse(model.uiState.value.progressFailed)
+        assertNull(store.values)
+
+        repository.generationResult = SceneTaskGenerationResult.Ready(listOf(task))
+        model.onAction(SceneResponseAction.RetryRequested)
+        advanceUntilIdle()
+        assertEquals(task, model.uiState.value.currentTask)
+        assertFalse(model.uiState.value.taskPreparationFailed)
+        assertEquals(2, repository.generations)
     }
 
     @Test fun recordingCannotUnmutePromptOrTriggerRecognitionBeforeTheUserFinishes() = runTest(dispatcher) {
@@ -476,7 +494,7 @@ class SceneResponseViewModelTest {
         )
         val viewModel = SceneResponseViewModel(chapter, null, repository)
         advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.captureFailed)
+        assertTrue(viewModel.uiState.value.taskPreparationFailed)
         assertTrue(viewModel.uiState.value.tasks.isEmpty())
 
         repository.generationResult = SceneTaskGenerationResult.Ready(listOf(task))

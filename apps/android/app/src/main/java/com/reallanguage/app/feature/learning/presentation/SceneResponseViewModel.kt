@@ -121,7 +121,7 @@ class SceneResponseViewModel(
                 } else if (current.technicalRetryPending) {
                     retryOriginalAttempt()
                 } else if (current.tasks.isEmpty()) {
-                    mutableUiState.update { it.copy(loading = true, captureFailed = false) }
+                    mutableUiState.update { it.copy(loading = true, taskPreparationFailed = false, captureFailed = false) }
                     loadTasks(mutableUiState.value.chapter)
                 } else {
                     resetCurrentRound()
@@ -143,12 +143,12 @@ class SceneResponseViewModel(
             when (result) {
                 is SceneTaskGenerationResult.Ready -> {
                     mutableUiState.update {
-                        it.copy(tasks = result.tasks, loading = false, captureFailed = false)
+                        it.copy(tasks = result.tasks, loading = false, taskPreparationFailed = false, captureFailed = false)
                     }
                     if (result.tasks.isEmpty()) send(SceneResponseEffect.OpenChapterResult)
                 }
                 SceneTaskGenerationResult.Failed -> mutableUiState.update {
-                    it.copy(loading = false, captureFailed = true)
+                    it.copy(loading = false, taskPreparationFailed = true)
                 }
             }
         }
@@ -460,14 +460,18 @@ class SceneResponseViewModel(
 
     private fun restoreProgress() {
         val store = progressStore ?: return
-        mutableUiState.update { it.copy(loading = true, progressFailed = false, captureFailed = false) }
+        mutableUiState.update { it.copy(loading = true, taskPreparationFailed = false, progressFailed = false, captureFailed = false) }
         viewModelScope.launch {
             try {
                 val saved = store.read()
                 val chapter = mutableUiState.value.chapter
                 val fixed = suppliedTasks ?: when (val result = if (saved == null) repository.generateTasks(chapter) else repository.restoreTasks(chapter)) {
                     is SceneTaskGenerationResult.Ready -> result.tasks
-                    SceneTaskGenerationResult.Failed -> error("Unable to load fixed scene tasks")
+                    SceneTaskGenerationResult.Failed -> {
+                        if (saved != null) error("Unable to restore fixed scene tasks")
+                        mutableUiState.update { it.copy(loading = false, taskPreparationFailed = true) }
+                        return@launch
+                    }
                 }
                 val loaded = mutableUiState.value.copy(tasks = fixed, loading = false)
                 val restored = saved?.let { restoreSceneProgress(loaded, it) }

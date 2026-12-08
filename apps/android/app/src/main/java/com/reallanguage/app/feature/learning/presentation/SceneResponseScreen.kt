@@ -60,7 +60,7 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
         state.technicalRetryPending -> R.string.read_speak_retry
         state.technicalRetryBlocked -> R.string.full_sentence_speaking_new_recording
         state.transcribing || state.submitting -> R.string.scene_response_checking
-        task == null && state.captureFailed -> R.string.read_speak_retry
+        state.taskPreparationFailed -> R.string.scene_response_retry_preparation
         task == null -> R.string.scene_response_loading
         state.transcriptReady -> R.string.scene_response_confirm_transcript
         state.trainingRoundCompleted -> R.string.scene_response_next_round
@@ -83,12 +83,14 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                 Row(Modifier.weight(.75f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.reallanguage.app.core.designsystem.NotebookAction(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) "播放" else stringResource(if (state.audioMuted) R.string.learning_pronounce else R.string.scene_response_play_previous),
                         { onAction(SceneResponseAction.AudioToggled) }, Modifier.weight(1f),
-                        enabled = !state.recording && !state.submitting && !state.transcribing && !state.technicalRetryPending && !state.technicalRetryBlocked,
+                        enabled = task != null && !state.recording && !state.submitting && !state.transcribing && !state.technicalRetryPending && !state.technicalRetryBlocked,
                         leadingIcon = Icons.Outlined.PlayCircleOutline)
                     com.reallanguage.app.core.designsystem.NotebookAction("重新回应", { onAction(SceneResponseAction.RetryRequested) }, Modifier.weight(1f),
-                        enabled = !state.loading && !state.recording && !state.submitting && !state.transcribing && !state.technicalRetryBlocked,
+                        enabled = task != null && !state.loading && !state.recording && !state.submitting && !state.transcribing && !state.technicalRetryBlocked,
                         leadingIcon = Icons.Outlined.Refresh)
-                    if (!state.trainingRoundCompleted && state.finalDecision == null) {
+                    if (state.taskPreparationFailed) {
+                        StudySkipAction(Modifier.weight(1f))
+                    } else if (!state.trainingRoundCompleted && state.finalDecision == null) {
                         StudySkipAction(Modifier.weight(1f), task != null && !state.loading && !state.recording &&
                             !state.transcribing && !state.submitting && !state.progressFailed) {
                             onAction(SceneResponseAction.SkipRoundRequested)
@@ -98,7 +100,7 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                         primary = true, leadingIcon = Icons.AutoMirrored.Outlined.ArrowForward, enabled = when {
                             state.submitting || state.transcribing || state.loading -> false
                             state.saveFailed || state.progressFailed -> true
-                            task == null -> state.captureFailed
+                            task == null -> state.taskPreparationFailed
                             state.transcriptReady -> state.transcript.isNotBlank()
                             state.trainingRoundCompleted -> true
                             state.captureFailed || state.finalDecision == SceneEvaluationDecision.INCONCLUSIVE || state.finalDecision == SceneEvaluationDecision.FAIL -> true
@@ -141,6 +143,7 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                         Text(state.transcript, Modifier.testTag("scene-transcript-scroll"), fontSize = 15.sp, lineHeight = 22.sp)
                     }
                     state.feedbackZh?.let { Text(it, Modifier.testTag("scene-feedback-scroll"), fontSize = 14.sp, lineHeight = 21.sp) }
+                    if (state.taskPreparationFailed) Text(stringResource(R.string.scene_response_preparation_failed), color = RlColor.Error)
                     if (state.progressFailed) Text(stringResource(R.string.full_sentence_speaking_progress_failed), color = RlColor.Error)
                     if (state.needsNewRecording) Text(stringResource(R.string.full_sentence_speaking_needs_recording), color = RlColor.Error)
                     if (state.technicalRetryBlocked) Text(stringResource(R.string.full_sentence_speaking_retry_blocked), color = RlColor.Error)

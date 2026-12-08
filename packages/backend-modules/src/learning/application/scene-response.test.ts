@@ -175,6 +175,23 @@ describe("scene response applications", () => {
     );
   });
 
+  it("omits the copied learner turn from a usable scene without changing the fixed answer", async () => {
+    const task = fixedTask(generationCommand);
+    const generate = vi.fn().mockResolvedValue({
+      ...task,
+      contextLines: [
+        ...task.contextLines,
+        { speaker: "Learner", textEn: "I wrote a diary entry!" },
+      ],
+    });
+    await expect(
+      new GenerateSceneResponse({ generate }).execute(generationCommand),
+    ).resolves.toMatchObject({
+      contextLines: task.contextLines,
+      targetSentenceEn: task.targetSentenceEn,
+    });
+  });
+
   it("turns low-confidence training and evaluation evidence inconclusive", async () => {
     const feedback = new GenerateSceneResponseFeedback({
       generate: vi.fn().mockResolvedValue({

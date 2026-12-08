@@ -38,6 +38,7 @@ fun ChapterEntryScreen(
     availableModules: Set<String> = emptySet(),
     onModuleToggle: (String) -> Unit = {},
     planReady: Boolean = true,
+    patternUnavailable: Boolean = false,
 ) {
     LearningPage {
         val pageWidth = maxWidth
@@ -121,7 +122,8 @@ fun ChapterEntryScreen(
                                             .testTag("chapter_entry_stage_${rowIndex}_${columnIndex}"), wide,
                                         selectedModules?.contains(module),
                                         module != "LR-02" && module in availableModules,
-                                        { onModuleToggle(module) })
+                                        unavailable = module == "LR-07" && patternUnavailable,
+                                        onToggle = { onModuleToggle(module) })
                                     if (columnIndex < row.lastIndex) Icon(Icons.AutoMirrored.Outlined.ArrowForward,
                                         null, Modifier.size(10.dp), tint = RlColor.BorderStrong)
                                 }
@@ -167,7 +169,7 @@ private data class JourneyStage(val label: String, val color: Color, val icon: I
 @Composable
 private fun StageCard(
     stage: JourneyStage, number: Int, modifier: Modifier, wide: Boolean,
-    selected: Boolean?, enabled: Boolean, onToggle: () -> Unit,
+    selected: Boolean?, enabled: Boolean, unavailable: Boolean, onToggle: () -> Unit,
 ) {
     val foreground = if (stage.color == RlColor.PaperWarm) RlColor.Primary else stage.color
     Box(if (selected == null) modifier else modifier.then(
@@ -175,11 +177,12 @@ private fun StageCard(
     ), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(stage.icon, null, Modifier.size(if (wide) 18.dp else 14.dp), tint = foreground)
-                Text(if (selected == null) number.toString().padStart(2, '0') else if (selected) "✓" else "○",
+                Icon(stage.icon, null, Modifier.size(if (wide) 18.dp else 14.dp),
+                    tint = if (unavailable) RlColor.TextSecondary else foreground)
+                Text(if (unavailable) "无句式" else if (selected == null) number.toString().padStart(2, '0') else if (selected) "✓" else "○",
                     color = RlColor.TextSecondary, fontSize = 10.sp)
             }
-            Text(stage.label, color = RlColor.Ink, fontFamily = EditorialFont.Serif,
+            Text(stage.label, color = if (unavailable) RlColor.TextSecondary else RlColor.Ink, fontFamily = EditorialFont.Serif,
                 fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 1)
         }
     }

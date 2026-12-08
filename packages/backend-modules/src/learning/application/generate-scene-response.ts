@@ -58,20 +58,19 @@ export class GenerateSceneResponse {
         typeof line.speaker !== "string" ||
         !line.speaker.trim() ||
         typeof line.textEn !== "string" ||
-        !line.textEn.trim() ||
-        normalized(line.textEn) === normalized(target.textEn)
+        !line.textEn.trim()
       ) {
         throw new Error("Invalid scene response generation output");
       }
       return { speaker: line.speaker, textEn: line.textEn };
-    });
+    }).filter((line) => normalized(line.textEn) !== normalized(target.textEn));
     const backgroundEn = output.backgroundEn;
     if (
       typeof output.taskId !== "string" ||
       !output.taskId.trim() ||
       output.sentenceId !== command.focusSentenceId ||
       output.targetSentenceEn !== target.textEn ||
-      contextLines.length > 3 ||
+      output.contextLines.length > 3 ||
       (backgroundEn !== null &&
         (typeof backgroundEn !== "string" || !backgroundEn.trim())) ||
       (focusIndex === 0 && backgroundEn === null) ||

@@ -5153,6 +5153,7 @@ private fun ChapterEntryRoute(
     val scope = rememberCoroutineScope()
     val plans = remember(graph) { graph.studyPlans() }
     var available by remember(route.chapterId) { mutableStateOf(emptySet<String>()) }
+    var patternUnavailable by remember(route.chapterId) { mutableStateOf(false) }
     var selected by remember(route.chapterId) { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(route.chapterId) {
         val hasPatterns = graph.loadWritingTargets(route.chapterId)?.any {
@@ -5160,6 +5161,7 @@ private fun ChapterEntryRoute(
         } ?: true
         val applicable = chapterModules.filter { it != "LR-07" || hasPatterns }.toSet()
         val saved = plans.load(route.chapterId)
+        patternUnavailable = !hasPatterns
         available = if (saved == null) applicable else emptySet()
         selected = saved ?: applicable
     }
@@ -5169,7 +5171,7 @@ private fun ChapterEntryRoute(
             plans.save(chapter.chapterId, modules)
             onStart(chapter, focus)
         }
-    }, onReturn, selected, available, planReady = selected != null) { module ->
+    }, onReturn, selected, available, planReady = selected != null, patternUnavailable = patternUnavailable) { module ->
         selected = selected?.let { if (module in it) it - module else it + module }
     }
 }
@@ -5183,6 +5185,7 @@ internal fun ChapterEntryContent(
     selectedModules: Set<String>? = null,
     availableModules: Set<String> = emptySet(),
     planReady: Boolean = true,
+    patternUnavailable: Boolean = false,
     onModuleToggle: (String) -> Unit = {},
 ) {
     val owner = rememberEntryViewModelStoreOwner("chapter-entry:$chapterId")
@@ -5192,7 +5195,7 @@ internal fun ChapterEntryContent(
         is ChapterEntryEffect.OpenExplanation -> onStart(effect.chapter, effect.focusSentenceId)
         ChapterEntryEffect.ReturnToPrevious -> onReturn()
     } } }
-    ChapterEntryScreen(state, entry::onAction, selectedModules, availableModules, onModuleToggle, planReady)
+    ChapterEntryScreen(state, entry::onAction, selectedModules, availableModules, onModuleToggle, planReady, patternUnavailable)
 }
 
 @Composable
