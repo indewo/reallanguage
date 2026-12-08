@@ -23,9 +23,10 @@ fun LearningCheckpointGate(
     checkpoint: OrdinaryLearningCheckpoint?,
     repository: LearningCheckpointRepository,
     onReturn: () -> Unit,
+    alreadySaved: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    if (checkpoint == null) { content(); return }
+    if (checkpoint == null || alreadySaved) { content(); return }
     var result by remember(checkpoint, repository) { mutableStateOf<CheckpointSaveResult?>(null) }
     var attempt by remember(checkpoint, repository) { mutableIntStateOf(0) }
     LaunchedEffect(checkpoint, repository, attempt) {

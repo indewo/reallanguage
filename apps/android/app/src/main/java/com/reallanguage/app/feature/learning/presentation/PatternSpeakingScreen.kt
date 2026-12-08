@@ -63,6 +63,8 @@ fun PatternSpeakingScreen(state: PatternSpeakingUiState, onAction: (PatternSpeak
 fun PatternSpeakingScreen(
     state: PatternSpeakingUiState,
     onAction: (PatternSpeakingAction) -> Unit,
+    onAdvanceRetry: (() -> Unit)? = null,
+    onContinueCompleted: (() -> Unit)? = null,
     targetAssessment: @Composable (com.reallanguage.app.feature.learning.domain.LockedSpeakingPattern) -> Unit,
 ) {
     val currentExample = state.currentResponseExample
@@ -85,13 +87,23 @@ fun PatternSpeakingScreen(
         onBack = { onAction(PatternSpeakingAction.BackRequested) },
         targetAssessment = targetAssessment,
         pinSample = pinSample, onPronounce = { onAction(PatternSpeakingAction.PronounceRequested) },
-        footer = { PatternNotebookControls(state, onAction, currentExample != null) },
+        footer = {
+            if (onAdvanceRetry != null) {
+                LearningAction("重试进入下一步", onAdvanceRetry, Modifier.weight(1f), primary = true)
+            } else if (onContinueCompleted != null) {
+                LearningAction("继续", onContinueCompleted, Modifier.weight(1f), primary = true)
+            } else {
+                PatternNotebookControls(state, onAction, currentExample != null)
+            }
+        },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().testTag("pattern-speaking-workspace"),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            if (state.progressFailed) {
+            if (onAdvanceRetry != null) {
+                Text("暂时无法进入下一步", color = RlColor.Error)
+            } else if (state.progressFailed) {
                 Text(stringResource(R.string.full_sentence_speaking_progress_failed), color = RlColor.Error)
             }
             when (state.stage) {
@@ -244,7 +256,7 @@ private fun androidx.compose.foundation.layout.RowScope.PatternNotebookControls(
             }
         })
     }, Modifier.weight(1.35f), primary = true, leadingIcon = Icons.AutoMirrored.Outlined.ArrowForward,
-        enabled = !state.submitting && (state.progressFailed || when (state.stage) {
+        enabled = !state.submitting && (state.progressFailed || !state.completed && when (state.stage) {
         PatternSpeakingStage.LOADING -> state.failureMessageVisible
         PatternSpeakingStage.READING -> state.examples.isNotEmpty() && state.completedReadingExampleIds.size == state.examples.size
         PatternSpeakingStage.RESPONDING -> state.currentResponseCompleted || hasExample
