@@ -216,10 +216,16 @@ fun PatternSpeakingScreen(
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.PatternNotebookControls(state: PatternSpeakingUiState,
     onAction: (PatternSpeakingAction) -> Unit, hasExample: Boolean) {
-    com.reallanguage.app.core.designsystem.NotebookAction(
-        stringResource(if (state.audioMuted) R.string.learning_pronounce else R.string.learning_mute),
-        { onAction(PatternSpeakingAction.AudioToggled) }, Modifier.weight(1f), enabled = !state.recording && !state.submitting,
-        leadingIcon = Icons.Outlined.PlayCircleOutline)
+    if (hasExample) {
+        com.reallanguage.app.core.designsystem.NotebookAction(
+            stringResource(if (state.audioMuted) R.string.learning_pronounce else R.string.learning_mute),
+            { onAction(PatternSpeakingAction.AudioToggled) }, Modifier.weight(1f), enabled = !state.recording && !state.submitting,
+            leadingIcon = Icons.Outlined.PlayCircleOutline)
+    }
+    if (state.stage == PatternSpeakingStage.LOADING && state.failureMessageVisible &&
+        !state.submitting && !state.progressFailed && !state.completed) {
+        StudySkipAction(Modifier.weight(1f)) { onAction(PatternSpeakingAction.ContinueWithoutPatternRequested) }
+    }
     val skip = when {
         state.stage == PatternSpeakingStage.READING && state.completedReadingExampleIds.size < state.examples.size ->
             PatternSpeakingAction.SkipReadingRequested
@@ -231,7 +237,7 @@ private fun androidx.compose.foundation.layout.RowScope.PatternNotebookControls(
         onAction(skip)
     }
     val label = if (state.progressFailed) "重试保存" else when (state.stage) {
-        PatternSpeakingStage.LOADING -> if (state.failureMessageVisible) "重试" else stringResource(R.string.pattern_speaking_loading)
+        PatternSpeakingStage.LOADING -> if (state.failureMessageVisible) "重试生成" else stringResource(R.string.pattern_speaking_loading)
         PatternSpeakingStage.READING -> "开始具体回应"
         PatternSpeakingStage.UNAVAILABLE -> stringResource(R.string.pattern_speaking_continue_writing)
         PatternSpeakingStage.RESPONDING -> when {

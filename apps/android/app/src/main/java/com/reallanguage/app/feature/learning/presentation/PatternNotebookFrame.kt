@@ -32,10 +32,12 @@ internal fun PatternNotebookFrame(state: PatternSpeakingUiState, scroll: ScrollS
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(.25f)) {
-                  Text(if (state.stage == PatternSpeakingStage.READING)
-                    "例句指读 · ${state.completedReadingExampleIds.size} / ${state.examples.size}"
-                    else "场景 ${state.responseIndex + 1} / ${state.examples.size}",
-                    Modifier.testTag("pattern-speaking-scene-progress"), color = RlColor.Secondary, fontSize = 13.sp)
+                  if (state.examples.isNotEmpty()) {
+                      Text(if (state.stage == PatternSpeakingStage.READING)
+                        "例句指读 · ${state.completedReadingExampleIds.size} / ${state.examples.size}"
+                        else "场景 ${state.responseIndex + 1} / ${state.examples.size}",
+                        Modifier.testTag("pattern-speaking-scene-progress"), color = RlColor.Secondary, fontSize = 13.sp)
+                  }
                   if (state.recording) Text("正在收音", color = RlColor.ActionVivid, fontSize = 12.sp)
                 }
                 Row(Modifier.weight(.75f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -50,6 +52,11 @@ internal fun PatternNotebookFrame(state: PatternSpeakingUiState, scroll: ScrollS
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (state.examples.isEmpty()) {
+                NotebookPanel(Modifier.fillMaxSize().testTag("pattern-exercise-paper"), scroll = scroll,
+                    scrollTag = "pattern-exercise-content") { content() }
+                return@BoxWithConstraints
+            }
             val compact = maxWidth < 540.dp || LocalDensity.current.fontScale > 1.3f
             val sidebar: @Composable (Modifier) -> Unit = { pane ->
                 NotebookPanel(pane, tint = androidx.compose.ui.graphics.Color(0xFFF0F0D9)) {

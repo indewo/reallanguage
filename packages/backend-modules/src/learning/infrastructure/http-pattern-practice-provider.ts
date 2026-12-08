@@ -27,6 +27,11 @@ export class HttpPatternPracticeProvider
       | PatternPracticeFeedbackCommand
       | PatternIndependentEvaluationCommand,
   ): Promise<unknown> {
+    const billingOperationId =
+      "billingOperationId" in command &&
+      typeof command.billingOperationId === "string"
+        ? command.billingOperationId
+        : null;
     const response = await this.fetchImplementation(this.config.endpoint, {
       method: "POST",
       headers: {
@@ -34,6 +39,12 @@ export class HttpPatternPracticeProvider
         "Content-Type": "application/json",
         "Idempotency-Key": command.commandId,
         "X-RealLanguage-Account-Id": command.accountId,
+        ...(billingOperationId
+          ? {
+              "X-RealLanguage-Operation-Id": billingOperationId,
+              "X-RealLanguage-Call-Type": "AUTOMATIC_RETRY",
+            }
+          : {}),
       },
       body: JSON.stringify({
         task:
@@ -42,7 +53,9 @@ export class HttpPatternPracticeProvider
             : "mode" in command
               ? "PATTERN_PRACTICE_FEEDBACK_V1"
               : "PATTERN_PRACTICE_GENERATION_V1",
-        input: command,
+        input: billingOperationId
+          ? { ...command, qualityCorrection: true }
+          : command,
       }),
     });
     if (!response.ok)

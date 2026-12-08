@@ -65,6 +65,31 @@ class PatternSpeakingScreenTest {
         assertEquals(listOf(PatternSpeakingAction.RetryProgressRequested), actions)
     }
 
+    @Test fun generationFailureShowsRetryAndExplicitSkipWithoutAnEmptyScene() {
+        val actions = mutableListOf<PatternSpeakingAction>()
+        val state = PatternSpeakingUiState(
+            FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "The project is nearing completion.", "项目即将完成。", true))),
+            "s1", listOf(LockedSpeakingPattern("p1", "s1", "is nearing completion", "即将完成")),
+            failureMessageVisible = true,
+        )
+        composeRule.setContent {
+            RlTheme {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalStudySkipAction provides {},
+                    LocalStudyPartialSkip provides { it() },
+                ) {
+                    PatternSpeakingScreen(state, actions::add)
+                }
+            }
+        }
+        composeRule.onNodeWithTag("pattern-speaking-scene-progress").assertDoesNotExist()
+        composeRule.onNodeWithText("具体回应").assertDoesNotExist()
+        composeRule.onNodeWithText("静音").assertDoesNotExist()
+        composeRule.onNodeWithText("重试生成").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("跳过本步").assertIsDisplayed().performClick()
+        assertEquals(listOf(PatternSpeakingAction.RetryLoadingRequested, PatternSpeakingAction.ContinueWithoutPatternRequested), actions)
+    }
+
     @Test
     fun recordingLastSceneKeepsTheRealSkipActionAvailable() {
         val actions = mutableListOf<PatternSpeakingAction>()

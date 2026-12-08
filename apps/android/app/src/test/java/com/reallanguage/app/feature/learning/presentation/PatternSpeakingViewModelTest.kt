@@ -342,7 +342,7 @@ class PatternSpeakingViewModelTest {
     }
 
     @Test
-    fun invalidGenerationCannotSilentlySkipALockedPattern() = runTest(dispatcher) {
+    fun invalidGenerationWaitsForExplicitSkipBeforeContinuing() = runTest(dispatcher) {
         val invalid = FakeRepository(
             generation = PatternPracticeGenerationResult.Ready(
                 PatternPracticeSet(pattern.patternId, emptyList()),
@@ -352,9 +352,13 @@ class PatternSpeakingViewModelTest {
         advanceUntilIdle()
         assertEquals(PatternSpeakingStage.LOADING, viewModel.uiState.value.stage)
         assertTrue(viewModel.uiState.value.failureMessageVisible)
+        assertFalse(viewModel.uiState.value.completed)
+        val effect = async { viewModel.effects.first() }
         viewModel.onAction(PatternSpeakingAction.ContinueWithoutPatternRequested)
         advanceUntilIdle()
-        assertFalse(viewModel.uiState.value.completed)
+        assertTrue(viewModel.uiState.value.completed)
+        assertTrue(viewModel.uiState.value.examples.isEmpty())
+        assertEquals(PatternSpeakingEffect.OpenCompleteWriting, effect.await())
     }
 
     @Test fun explicitlyNotNaturalPatternCanContinueWithoutInventedExamples() = runTest(dispatcher) {

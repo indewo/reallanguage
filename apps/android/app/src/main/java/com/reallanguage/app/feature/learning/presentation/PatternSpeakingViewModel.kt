@@ -133,7 +133,11 @@ class PatternSpeakingViewModel(
                 if (saveProgress() && mutableUiState.value.completed) effectChannel.send(PatternSpeakingEffect.OpenCompleteWriting)
             }
             PatternSpeakingAction.ContinueWithoutPatternRequested -> {
-                if (mutableUiState.value.stage == PatternSpeakingStage.UNAVAILABLE) advancePattern()
+                val state = mutableUiState.value
+                if (state.stage == PatternSpeakingStage.UNAVAILABLE ||
+                    (state.stage == PatternSpeakingStage.LOADING && state.failureMessageVisible && !state.progressFailed)) {
+                    advancePattern()
+                }
             }
         }
     }
