@@ -11,6 +11,7 @@ import {
   generateVocabularyDetail,
   InvalidVocabularyDetailError,
   vocabularyDetailTask,
+  vocabularyMnemonicInstructions,
   vocabularyMnemonicTask,
 } from "./vocabulary-detail.js";
 
@@ -64,6 +65,23 @@ afterEach(async () => {
 });
 
 describe("vocabulary detail text generation", () => {
+  it("asks the mnemonic model for a caption-free sight gag that depicts the exact sense", () => {
+    expect(vocabularyMnemonicInstructions).toContain(
+      "three different sight gags",
+    );
+    expect(vocabularyMnemonicInstructions).toContain(
+      "a rabbit running in a field is too ordinary",
+    );
+    expect(vocabularyMnemonicInstructions).toContain("For run + manage");
+    expect(vocabularyMnemonicInstructions).toContain("never show a race");
+    expect(vocabularyMnemonicInstructions).toContain(
+      "The joke must work with no caption",
+    );
+    expect(vocabularyMnemonicInstructions).toContain(
+      "Use MEANING if the sound link is strained",
+    );
+  });
+
   it("keeps the saved pair while generating a separate example and sends no saved context to the mnemonic pass", async () => {
     const model = vi.fn(callModel);
     expect(await generateVocabularyDetail(runMeaning, model)).toMatchObject({

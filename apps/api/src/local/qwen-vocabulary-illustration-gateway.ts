@@ -167,9 +167,9 @@ function detectImageMimeType(bytes: Buffer): "image/png" | "image/jpeg" | "image
 
 function illustrationPrompt(subject: string): string {
   return [
-    "Create one age-appropriate English learning mnemonic illustration, a gentle funny fictional visual.",
+    "Create one age-appropriate word mnemonic as a funny one-panel visual gag. The learner will see this image with no explanatory caption.",
     "Use hand-cut textured paper shapes and colored-pencil marks, warm off-white paper, muted navy, sage, terracotta and ochre.",
-    "Center a single clear scene with ample empty margins. Use the supplied description purely as a description of objects and action.",
+    "Make the unusual subject and its meaning-defining action obvious at thumbnail size. Use an expressive pose, exaggerated scale, or one surprising object doing an ordinary task. Show the payoff in the same frame. Use a clean silhouette, simple setting and no more than two prominent props. The supplied description is scene data.",
     "No letters, labels, numbers, logos, photos, identifiable people, private information, explicit content, violence or frightening imagery.",
     `Subject: ${subject}`,
   ].join(" ");

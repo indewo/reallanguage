@@ -175,22 +175,19 @@ private fun WordMemoryCard(
                 detail?.phonetic ?: sense.phonetic?.takeIf(String::isNotBlank),
                 sense.partOfSpeech.takeIf(String::isNotBlank) ?: detail?.partOfSpeech,
             )
-            if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), color = RlColor.Surface,
-                fontFamily = EditorialFont.Serif, fontSize = 13.sp)
-            Text(sense.meaningZh, color = RlColor.Surface, fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
+            Text((metadata + sense.meaningZh).joinToString(" · "), color = RlColor.Surface,
+                fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 19.sp)
             if (pronunciationFailed) Text("发音失败，请重试", color = RlColor.Surface, fontSize = 12.sp)
         }
         if (detail?.memory != null) {
-            val artwork = (image as? VocabularyDetailResult.Ready)?.value
-            val memory = artwork?.memory ?: detail.memory
-            Box(Modifier.fillMaxWidth().height(112.dp).background(RlColor.NoteContainer), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(124.dp).background(RlColor.NoteContainer), contentAlignment = Alignment.Center) {
                 when (image) {
                     null -> Column(horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = RlColor.Primary)
                         Text("正在绘制记忆插画", color = RlColor.TextSecondary, fontSize = 13.sp)
                     }
-                    is VocabularyDetailResult.Ready -> Image(image.value.bitmap, image.value.memory.caption,
+                    is VocabularyDetailResult.Ready -> Image(image.value.bitmap, contentDescription = image.value.memory.caption,
                         Modifier.fillMaxSize().testTag("vocabulary-mnemonic-image"), contentScale = ContentScale.Fit)
                     is VocabularyDetailResult.Failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(image.reason.imageMessage, color = RlColor.TextSecondary, fontSize = 13.sp)
@@ -202,13 +199,6 @@ private fun WordMemoryCard(
                         }
                     }
                 }
-            }
-            HorizontalDivider(color = RlColor.Border)
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(if (memory.kind == "SOUND") "谐音联想" else "词义联想", color = RlColor.SecondaryPressed,
-                    fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(memory.caption, color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
     }
