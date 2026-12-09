@@ -109,6 +109,8 @@ internal object SessionNetworkTimeouts {
         "/api/v1/content-formation/english-candidates",
         "/api/v1/content-formation/learning-targets",
         "/api/v1/knowledge/examples",
+        "/api/v1/knowledge/vocabulary-detail",
+        "/api/v1/vocabulary/word-detail/image",
         "/api/v1/sources/scenes/recommendations",
         "/api/v1/sources/scenes/next-question",
         "/api/v1/sources/scenes/drafts",

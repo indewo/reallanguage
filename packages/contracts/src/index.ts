@@ -1528,3 +1528,44 @@ export const sentenceAudioRequest = z.object({
 }).strict();
 export type SentenceAudioRequest = z.infer<typeof sentenceAudioRequest>;
 
+const vocabularyDetailLine = (max: number) => z.string().trim().min(1).max(max)
+  .refine((value) => !/[\r\n]/u.test(value));
+const vocabularyDetailTerm = vocabularyDetailLine(150).refine((value) => /[a-z]/iu.test(value));
+const vocabularySourceText = z.string().trim().min(1).max(520);
+
+export const vocabularyDetailInputSchema = z.object({
+  termEn: vocabularyDetailTerm,
+  meaningZh: vocabularyDetailLine(320),
+  partOfSpeech: vocabularyDetailLine(36).optional(),
+  sourceEn: vocabularySourceText.optional(),
+  sourceZh: vocabularySourceText.optional(),
+}).strict().refine(({ sourceEn, sourceZh }) => Boolean(sourceEn) === Boolean(sourceZh), {
+  message: "A saved source must include both languages.",
+});
+export const vocabularyDetailRequestSchema = vocabularyDetailInputSchema.safeExtend({
+  commandId: z.uuid(),
+});
+export type VocabularyDetailRequest = z.infer<typeof vocabularyDetailRequestSchema>;
+
+export const vocabularyDetailResultSchema = z.object({
+  termEn: vocabularyDetailTerm,
+  meaningZh: vocabularyDetailLine(320),
+  sourceKind: z.enum(["SAVED", "GENERATED"]),
+  sourceEn: vocabularySourceText,
+  sourceZh: vocabularySourceText,
+  partOfSpeech: vocabularyDetailLine(36).nullable(),
+  phonetic: vocabularyDetailLine(64).regex(/^\/[\p{Script=Latin}\p{M}ˈˌːˑ. əɚɝɾʔɹ]+\/$/u).nullable(),
+  usagePattern: vocabularyDetailLine(120),
+  usageZh: vocabularyDetailLine(240),
+  exampleEn: vocabularyDetailLine(220),
+  exampleZh: vocabularyDetailLine(180),
+  notesZh: z.array(vocabularyDetailLine(120)).max(3),
+  senseKey: z.string().min(2).max(48).regex(/^[a-z]+(?:-[a-z]+)*$/u).nullable(),
+  memory: z.object({
+    kind: z.enum(["SOUND", "MEANING"]),
+    captionZh: vocabularyDetailLine(96),
+    illustrationPrompt: vocabularyDetailLine(320),
+  }).strict().nullable(),
+}).strict().refine(({ senseKey, memory }) => (senseKey === null) === (memory === null));
+export type VocabularyDetailResult = z.infer<typeof vocabularyDetailResultSchema>;
+

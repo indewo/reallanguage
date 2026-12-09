@@ -3,6 +3,7 @@ package com.reallanguage.app.feature.home.data
 import android.content.Context
 import com.reallanguage.app.feature.formation.data.FormationDatabase
 import com.reallanguage.app.feature.learning.data.accountLearningAttemptsDirectory
+import com.reallanguage.app.feature.knowledge.data.accountVocabularyDetailsDirectory
 import com.reallanguage.app.feature.recording.data.accountRecordingsDirectory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,7 +58,8 @@ class AndroidAccountDataCleaner(context: Context,
             }
             val recordings = accountRecordingsDirectory(applicationContext.filesDir, accountId)
             val attempts = accountLearningAttemptsDirectory(applicationContext.filesDir, accountId)
-            check(deleteOwnedDirectory(recordings) && deleteOwnedDirectory(attempts))
+            val vocabularyDetails = accountVocabularyDetailsDirectory(applicationContext.noBackupFilesDir, accountId)
+            check(deleteOwnedDirectory(recordings) && deleteOwnedDirectory(attempts) && deleteOwnedDirectory(vocabularyDetails))
             val accountHash = fixedSourceAccountHash(accountId)
             fixedSourceKeys.deleteAccount(accountHash)
             check(fixedSourceKeys.existing(accountHash, 1) == null)

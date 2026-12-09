@@ -253,6 +253,68 @@ paths:
           $ref: "#/components/responses/ValidationError"
         "401":
           description: Authentication is required
+  /knowledge/vocabulary-detail:
+    post:
+      operationId: generateVocabularyDetail
+      summary: Generate a study explanation for one saved vocabulary sense
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VocabularyDetailRequest"
+      responses:
+        "200":
+          description: Study detail with a bilingual context and a fresh example
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VocabularyDetailResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          description: Authentication is required
+        "402":
+          description: Insufficient AI credit
+        "409":
+          description: The same generation is in progress or the command conflicts
+  /vocabulary/word-detail/image:
+    post:
+      operationId: generateVocabularyDetailImage
+      summary: Retrieve or generate the shared illustration for the selected vocabulary sense
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VocabularyDetailImageRequest"
+      responses:
+        "200":
+          description: Illustration and the matching public memory cue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VocabularyDetailImageResult"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          description: Authentication is required
+        "402":
+          description: Insufficient AI credit to generate a missing illustration
+        "404":
+          description: Completed detail generation was not found for the account
+        "409":
+          description: The same illustration is being generated
+        "410":
+          description: The detail generation result has expired
   /media/recording-transcriptions:
     post:
       operationId: transcribeRecording
@@ -2820,6 +2882,92 @@ components:
               textEn: { type: string, minLength: 1 }
               textZh: { type: string, minLength: 1 }
               pronunciationText: { type: string, minLength: 1 }
+    VocabularyDetailRequest:
+      type: object
+      additionalProperties: false
+      required: [commandId, termEn, meaningZh]
+      dependentRequired:
+        sourceEn: [sourceZh]
+        sourceZh: [sourceEn]
+      properties:
+        commandId: { type: string, format: uuid }
+        termEn: { type: string, minLength: 1, maxLength: 150 }
+        meaningZh: { type: string, minLength: 1, maxLength: 320 }
+        partOfSpeech: { type: string, minLength: 1, maxLength: 36 }
+        sourceEn: { type: string, minLength: 1, maxLength: 520 }
+        sourceZh: { type: string, minLength: 1, maxLength: 520 }
+    VocabularyDetailResult:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          termEn,
+          meaningZh,
+          sourceKind,
+          sourceEn,
+          sourceZh,
+          partOfSpeech,
+          phonetic,
+          usagePattern,
+          usageZh,
+          exampleEn,
+          exampleZh,
+          notesZh,
+          senseKey,
+          memory,
+        ]
+      properties:
+        termEn: { type: string, minLength: 1, maxLength: 150 }
+        meaningZh: { type: string, minLength: 1, maxLength: 320 }
+        sourceKind: { type: string, enum: [SAVED, GENERATED] }
+        sourceEn: { type: string, minLength: 1, maxLength: 520 }
+        sourceZh: { type: string, minLength: 1, maxLength: 520 }
+        partOfSpeech: { type: [string, "null"], minLength: 1, maxLength: 36 }
+        phonetic: { type: [string, "null"], minLength: 1, maxLength: 64 }
+        usagePattern: { type: string, minLength: 1, maxLength: 120 }
+        usageZh: { type: string, minLength: 1, maxLength: 240 }
+        exampleEn: { type: string, minLength: 1, maxLength: 220 }
+        exampleZh: { type: string, minLength: 1, maxLength: 180 }
+        notesZh:
+          type: array
+          maxItems: 3
+          items: { type: string, minLength: 1, maxLength: 120 }
+        senseKey:
+          {
+            type: [string, "null"],
+            minLength: 2,
+            maxLength: 48,
+            pattern: "^[a-z]+(?:-[a-z]+)*$",
+          }
+        memory:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [kind, captionZh, illustrationPrompt]
+          properties:
+            kind: { type: string, enum: [SOUND, MEANING] }
+            captionZh: { type: string, minLength: 1, maxLength: 96 }
+            illustrationPrompt: { type: string, minLength: 1, maxLength: 320 }
+    VocabularyDetailImageRequest:
+      type: object
+      additionalProperties: false
+      required: [detailCommandId]
+      properties:
+        detailCommandId: { type: string, format: uuid }
+    VocabularyDetailImageResult:
+      type: object
+      additionalProperties: false
+      required: [mimeType, imageBase64, memoryKind, captionZh]
+      properties:
+        mimeType: { type: string, enum: [image/png, image/jpeg, image/webp] }
+        imageBase64:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 4194304,
+            contentEncoding: base64,
+          }
+        memoryKind: { type: string, enum: [SOUND, MEANING] }
+        captionZh: { type: string, minLength: 1, maxLength: 100 }
     SafetyHandlingCommand:
       type: object
       additionalProperties: false

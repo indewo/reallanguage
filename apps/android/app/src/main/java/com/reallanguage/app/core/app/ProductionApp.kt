@@ -228,7 +228,6 @@ import com.reallanguage.app.feature.knowledge.data.HttpCurrentVocabularyScopeSou
 import com.reallanguage.app.feature.knowledge.data.LocalFirstVocabularyScopeSource
 import com.reallanguage.app.feature.knowledge.presentation.VocabularyBookEffect
 import com.reallanguage.app.feature.knowledge.presentation.VocabularyBookAction
-import com.reallanguage.app.feature.knowledge.presentation.VocabularyBookScreen
 import com.reallanguage.app.feature.knowledge.presentation.VocabularyBookViewModel
 import com.reallanguage.app.feature.knowledge.data.AndroidPatternBookRepository
 import com.reallanguage.app.feature.knowledge.data.AndroidPatternRemovalRepository
@@ -581,6 +580,9 @@ class ProductionAppGraph(
 
     internal fun personalVocabulary() = AndroidVocabularyBookRepository(
         applicationContext, sessionRuntime, vocabularyCatalog = vocabularyCatalog,
+    )
+    internal fun vocabularyDetails() = com.reallanguage.app.feature.knowledge.data.AndroidVocabularyDetailRepository(
+        applicationContext, transport, sessionRuntime,
     )
     internal fun studyPlans() = ChapterStudyPlans(applicationContext, sessionRuntime)
 
@@ -3685,10 +3687,10 @@ private fun VocabularyBookRoute(
     graph: ProductionAppGraph,
     onHome: () -> Unit,
 ) {
-    val context = LocalContext.current
     val speaker = rememberConnectionAwareSentenceSpeaker()
+    val details = remember(graph) { graph.vocabularyDetails() }
     DisposableEffect(speaker) { onDispose { speaker.close() } }
-    VocabularyBookEntry(graph.vocabularyBookFactory(), onHome, { speaker.play(it) }, speaker::stop)
+    VocabularyBookEntry(graph.vocabularyBookFactory(), onHome, { speaker.play(it) }, speaker::stop, details)
 }
 
 @Composable
@@ -3697,6 +3699,7 @@ internal fun VocabularyBookEntry(
     onHome: () -> Unit,
     onPronunciation: suspend (String) -> Boolean,
     onStopPronunciation: () -> Unit = {},
+    detailRepository: com.reallanguage.app.feature.knowledge.data.AndroidVocabularyDetailRepository? = null,
 ) {
     val owner = rememberEntryViewModelStoreOwner("vocabulary-book")
     val currentHome by rememberUpdatedState(onHome)
@@ -3708,6 +3711,13 @@ internal fun VocabularyBookEntry(
         factory = factory,
     )
     val state by vocabulary.uiState.collectAsState()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var detailSenseId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val detail = state.expandedSense?.takeIf { it.senseId == detailSenseId }
+    fun closeDetail() {
+        detailSenseId = null
+        vocabulary.onAction(VocabularyBookAction.PronunciationInterrupted)
+    }
     var playbackJob by remember(vocabulary) { mutableStateOf<Job?>(null) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(vocabulary, lifecycle) {
@@ -3723,7 +3733,10 @@ internal fun VocabularyBookEntry(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); stop() }
     }
-    BackHandler { vocabulary.onAction(VocabularyBookAction.ReturnHomeRequested) }
+    BackHandler {
+        if (detail != null) closeDetail()
+        else vocabulary.onAction(VocabularyBookAction.ReturnHomeRequested)
+    }
     LaunchedEffect(vocabulary) {
         vocabulary.effects.collect { effect ->
             when (effect) {
@@ -3746,7 +3759,27 @@ internal fun VocabularyBookEntry(
             }
         }
     }
-    VocabularyBookScreen(state, vocabulary::onAction)
+    if (detail != null && detailRepository != null) {
+        com.reallanguage.app.feature.knowledge.presentation.VocabularyDetailScreen(
+            detail, detailRepository, ::closeDetail,
+            onSpeakWord = { vocabulary.onAction(VocabularyBookAction.SensePronunciationRequested(detail.senseId)) },
+            onPronunciation = {
+                vocabulary.onAction(VocabularyBookAction.DetailExamplePronunciationRequested(detail.senseId, it))
+            },
+            pronunciationBusy = state.pronunciationBusy,
+            pronunciationFailed = state.pronunciationFailed,
+        )
+    } else {
+        com.reallanguage.app.feature.knowledge.presentation.VocabularyBookContent(
+            state, vocabulary::onAction, listState,
+            onOpenDetail = detailRepository?.let {
+                { sense ->
+                    vocabulary.onAction(VocabularyBookAction.PronunciationInterrupted)
+                    detailSenseId = sense.senseId
+                }
+            },
+        )
+    }
 }
 
 @Composable

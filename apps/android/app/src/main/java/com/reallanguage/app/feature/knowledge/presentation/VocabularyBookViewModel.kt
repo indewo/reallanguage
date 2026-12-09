@@ -23,7 +23,7 @@ class VocabularyBookViewModel(
     val uiState: StateFlow<VocabularyBookUiState> = mutableUiState.asStateFlow()
     private val effectChannel = Channel<VocabularyBookEffect>(Channel.BUFFERED)
     val effects = effectChannel.receiveAsFlow()
-    private data class PronunciationSelection(val senseId: String, val exampleIndex: Int?)
+    private data class PronunciationSelection(val senseId: String, val exampleIndex: Int?, val detailExample: String? = null)
     private var lastPronunciation: PronunciationSelection? = null
     private var activePronunciationRequest: Long? = null
     private var nextPronunciationRequestId = 0L
@@ -58,6 +58,9 @@ class VocabularyBookViewModel(
             }
             is VocabularyBookAction.SensePronunciationRequested -> requestPronunciation(PronunciationSelection(action.senseId, null))
             is VocabularyBookAction.ExamplePronunciationRequested -> requestPronunciation(PronunciationSelection(action.senseId, action.exampleIndex))
+            is VocabularyBookAction.DetailExamplePronunciationRequested -> requestPronunciation(
+                PronunciationSelection(action.senseId, null, action.text),
+            )
             is VocabularyBookAction.PronunciationFinished -> if (
                 activePronunciationRequest == action.requestId && mutableUiState.value.pronunciationBusy
             ) mutableUiState.update { it.copy(pronunciationBusy = false, pronunciationFailed = !action.succeeded) }
@@ -113,10 +116,13 @@ class VocabularyBookViewModel(
                 .firstOrNull { it.senseId == selection.senseId }
         } else state.expandedSense
         if (sense == null || sense.senseId != selection.senseId) return
-        val text = if (selection.exampleIndex == null) sense.pronunciationText
-            else sense.examples.getOrNull(selection.exampleIndex)?.pronunciationText
+        val text = when {
+            selection.detailExample != null -> selection.detailExample
+            selection.exampleIndex == null -> sense.pronunciationText
+            else -> sense.examples.getOrNull(selection.exampleIndex)?.pronunciationText
+        }
         if (text.isNullOrBlank() || (state.pronunciationBusy && lastPronunciation == selection)) return
-        if (selection.exampleIndex == null &&
+        if (selection.exampleIndex == null && selection.detailExample == null &&
             (sense.englishForm.lowercase() to text.trim()) in ambiguousNativeWords) {
             // Text-only TTS cannot distinguish different saved pronunciations
             // of the same spoken word. Never guess, read IPA, or substitute an

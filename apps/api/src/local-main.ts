@@ -13,6 +13,7 @@ import {
 } from "./local/directmail-registration-email.js";
 import { createLocalApp } from "./local/local-app.js";
 import { configuredSentenceAudio } from "./local/sentence-audio-configuration.js";
+import { configuredVocabularyIllustration } from "./local/qwen-vocabulary-illustration-gateway.js";
 import {
   LocalOpenAiMeteredProvider,
   OpenAiLocalClient,
@@ -60,6 +61,7 @@ const identityEmailSender =
         await createLocalAliyunRegistrationEmailSender(projectRoot),
         localMailbox,
       ]);
+const vocabularyIllustration = configuredVocabularyIllustration(process.env, openAiApiKey);
 const app = await createLocalApp({
   dataDirectory: resolve(
     projectRoot,
@@ -71,6 +73,7 @@ const app = await createLocalApp({
   ),
   developmentCreditFen: 10_000,
   sentenceAudio: configuredSentenceAudio(projectRoot),
+  ...(vocabularyIllustration ? { vocabularyIllustration } : {}),
   registrationEmail: {
     sender: identityEmailSender,
     publicApiBaseUrl,

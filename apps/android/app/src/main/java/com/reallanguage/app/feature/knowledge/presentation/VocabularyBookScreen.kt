@@ -119,6 +119,16 @@ private fun vocabularyBotanicalPainter(): BitmapPainter {
 
 @Composable
 fun VocabularyBookScreen(state: VocabularyBookUiState, onAction: (VocabularyBookAction) -> Unit) {
+    VocabularyBookContent(state, onAction, rememberLazyListState())
+}
+
+@Composable
+internal fun VocabularyBookContent(
+    state: VocabularyBookUiState,
+    onAction: (VocabularyBookAction) -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onOpenDetail: ((VocabularySenseRecord) -> Unit)? = null,
+) {
     if (state.adding) PersonalVocabularyAddDialog(state, onAction)
     var visibleInitial by remember { mutableStateOf(state.selectedInitial) }
     LaunchedEffect(state.selectedInitial) { visibleInitial = state.selectedInitial }
@@ -151,6 +161,7 @@ fun VocabularyBookScreen(state: VocabularyBookUiState, onAction: (VocabularyBook
                         VocabularySenseList(
                             state, onAction, { visibleInitial = it },
                             Modifier.weight(1f).fillMaxWidth(),
+                            listState, onOpenDetail,
                         )
                     }
                 }
@@ -425,8 +436,9 @@ private fun VocabularySenseList(
     onAction: (VocabularyBookAction) -> Unit,
     onVisibleInitialChanged: (Char) -> Unit,
     modifier: Modifier = Modifier,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onOpenDetail: ((VocabularySenseRecord) -> Unit)?,
 ) {
-    val listState = rememberLazyListState()
     LaunchedEffect(listState, state.entries) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .mapNotNull { state.entries.getOrNull(it)?.englishForm?.firstOrNull()?.uppercaseChar() }
@@ -450,6 +462,7 @@ private fun VocabularySenseList(
                 onAction,
                 longestHeadword = state.longestHeadword,
                 showPaperclip = index % 3 == 2,
+                onOpenDetail = onOpenDetail,
             )
         }
         if (state.loadingMore) item(key = "vocabulary-loading-more") { LoadingMoreRow() }
@@ -463,6 +476,7 @@ private fun VocabularyEntryGroup(
     onAction: (VocabularyBookAction) -> Unit,
     longestHeadword: String,
     showPaperclip: Boolean = false,
+    onOpenDetail: ((VocabularySenseRecord) -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val stacked = maxWidth < 520.dp || LocalDensity.current.fontScale > 1.35f
@@ -509,7 +523,7 @@ private fun VocabularyEntryGroup(
                 showPaperclip,
             )
         }
-        selected?.let { InlineVocabularyDetail(it, state.loading, onAction) }
+        selected?.let { InlineVocabularyDetail(it, state.loading, onAction, onOpenDetail) }
     }
     }
 }
@@ -774,12 +788,19 @@ private fun InlineVocabularyDetail(
     sense: VocabularySenseRecord,
     loading: Boolean,
     onAction: (VocabularyBookAction) -> Unit,
+    onOpenDetail: ((VocabularySenseRecord) -> Unit)?,
 ) {
     VocabularyCardPaper(
         Modifier.fillMaxWidth().testTag("vocabulary-detail-sheet"),
     ) {
       Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        onOpenDetail?.let { open ->
+            OutlinedButton({ open(sense) }, Modifier.align(Alignment.End).testTag("vocabulary-open-learning-detail"),
+                border = BorderStroke(1.dp, RlColor.BorderStrong)) {
+                Text("学习用法", color = RlColor.Ink, fontFamily = EditorialFont.Serif)
+            }
+        }
         VocabularySenseDetails(sense, loading, onAction)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton({ onAction(VocabularyBookAction.RemoveRequested(sense.senseId)) }) { Text("移出词汇本") }

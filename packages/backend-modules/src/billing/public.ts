@@ -94,6 +94,7 @@ export {
 export {
   AiBalanceInsufficientError,
   AiChargeReconciliationRequiredError,
+  AiDeliveryUnavailableError,
   RunMeteredProviderAttempt,
   type MeteredAiChargeStore,
   type MeteredProviderCommand,

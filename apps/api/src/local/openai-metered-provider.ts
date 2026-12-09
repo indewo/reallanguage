@@ -12,6 +12,14 @@ import {
   assembleRecordingTranscript,
   validateTimedRecording,
 } from "./recording-time-evidence.js";
+import {
+  generateVocabularyDetail,
+  vocabularyDetailInstructions,
+  vocabularyDetailTask,
+  vocabularyMnemonicInstructions,
+  vocabularyMnemonicTask,
+} from "../vocabulary-detail.js";
+import { vocabularyDetailInputSchema } from "@reallanguage/contracts";
 
 import type {
   MeteredProviderCommand,
@@ -1015,6 +1023,23 @@ function generationFormat(task: string, input?: unknown) {
         }),
       },
     }),
+    [vocabularyDetailTask]: object({
+      sourceEn: { type: ["string", "null"] },
+      sourceZh: { type: ["string", "null"] },
+      partOfSpeech: { type: ["string", "null"] },
+      phonetic: { type: ["string", "null"] },
+      usagePattern: string,
+      usageZh: string,
+      exampleEn: string,
+      exampleZh: string,
+      notesZh: { ...strings, maxItems: 3 },
+      senseKey: { type: ["string", "null"] },
+    }),
+    [vocabularyMnemonicTask]: object({
+      kind: { type: "string", enum: ["SOUND", "MEANING", "UNSUITABLE"] },
+      captionZh: { type: ["string", "null"] },
+      illustrationPrompt: { type: ["string", "null"] },
+    }),
   };
   return schemas[task]
     ? {
@@ -1102,6 +1127,9 @@ const outputFor = async (
       return requiredGeneration(client, task, input);
     case "KNOWLEDGE_EXAMPLE_GENERATION_V1":
       return requiredGeneration(client, task, input);
+    case vocabularyDetailTask:
+      return generateVocabularyDetail(vocabularyDetailInputSchema.parse(input), (partTask, partInput) =>
+        client.generateJson(partTask, partInput));
     case "SENTENCE_EXPLANATION_V1":
       return requiredGeneration(client, task, input);
     case "WORD_EXPLANATION_V1":
@@ -1454,6 +1482,8 @@ const restoreSemanticWhitespace = (
 };
 
 const taskInstructions = (task: string, input: unknown): string => {
+  if (task === vocabularyDetailTask) return vocabularyDetailInstructions;
+  if (task === vocabularyMnemonicTask) return vocabularyMnemonicInstructions;
   if (task === "BILINGUAL_PASSAGE_WORDING_V1" && record(input).preserveDialogueQuestions === true)
     return "Translate the supplied dialogue line by line. Each paragraph sourceText must copy exactly one original speaker turn, including the original speaker label, in order. textZh copies its Chinese source. textEn translates only the spoken text without the label. When a speaker's line ends with a question mark, the English MUST be that speaker's question, even if their role or a neighboring line suggests an answer. For example, 对方：哎，最近还好吗？ means Oh, have you been doing okay lately? It cannot mean I've been okay lately. Never invent or answer any question. Preserve all facts, turn order and tone. Return paragraphs with sourceText, textZh, textEn, and continuesPrevious=false for every row.";
   if (task === "BILINGUAL_PASSAGE_WORDING_V1")

@@ -3,6 +3,8 @@ import { Kysely, PGliteDialect, sql } from "kysely";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrateToEmpty, migrateToLatest } from "./migrate.js";
 import { aiResultDeliveryMigration } from "../migrations/202609070016_ai_result_delivery.js";
+import { vocabularyIllustrationAliasesMigration } from "../migrations/202612090019_vocabulary_illustration_aliases.js";
+import { vocabularyIllustrationsMigration } from "../migrations/202612090018_vocabulary_illustrations.js";
 
 let database: Kysely<unknown>;
 
@@ -19,6 +21,8 @@ afterEach(async () => {
 describe("Cloud database migrations", () => {
   it("adds non-replayable tombstones for legacy supplier reservations without changing balances", async () => {
     await migrateToLatest(database);
+    await vocabularyIllustrationAliasesMigration.down!(database);
+    await vocabularyIllustrationsMigration.down!(database);
     await aiResultDeliveryMigration.down!(database);
     await sql`insert into identity.accounts
       (account_id,birth_year_month_ciphertext,birth_year_month_algorithm,birth_year_month_key_version,age_eligible,age_eligibility_confirmed_at,email_verified_at)

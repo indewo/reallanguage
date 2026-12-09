@@ -218,6 +218,12 @@ import {
   KnowledgeExampleController,
 } from "../presentation/knowledge-example.controller.js";
 import {
+  GENERATE_VOCABULARY_DETAIL,
+  VocabularyDetailController,
+  type VocabularyDetailApplication,
+} from "../presentation/vocabulary-detail.controller.js";
+import { vocabularyDetailTask } from "../vocabulary-detail.js";
+import {
   AGREEMENT_DOCUMENT_READER,
   AgreementDocumentController,
 } from "../presentation/agreement-document.controller.js";
@@ -313,6 +319,12 @@ import {
 import { SentenceAudioController, SENTENCE_AUDIO_APPLICATION } from "../presentation/sentence-audio.controller.js";
 import { MeteredSentenceAudio } from "../local/metered-sentence-audio.js";
 import type { SentenceAudioStore } from "../local/sentence-audio-store.js";
+import { configuredVocabularyIllustration } from "../local/qwen-vocabulary-illustration-gateway.js";
+import { GenerateVocabularyIllustration, KyselyVocabularyIllustrationStore } from "./vocabulary-illustration.js";
+import {
+  VOCABULARY_ILLUSTRATION_APPLICATION,
+  VocabularyIllustrationController,
+} from "../presentation/vocabulary-illustration.controller.js";
 
 export type ProductionDatabase = IdentityRegistrationDatabase &
   IdentitySessionDatabase &
@@ -334,6 +346,7 @@ export const createProductionApiModule = (
     content?: MeteredProviderGateway;
     safety?: MeteredProviderGateway;
     sentenceAudio?: { gateway: MeteredProviderGateway; store: Pick<SentenceAudioStore, "get" | "purgeExpired"> };
+    vocabularyIllustration?: MeteredProviderGateway;
   }> = {},
 ): Type<unknown> => {
   const now = { now: () => new Date() };
@@ -469,6 +482,16 @@ export const createProductionApiModule = (
     identifiers,
     now,
   );
+  const illustrationGateway = providers.vocabularyIllustration ?? configuredVocabularyIllustration(process.env);
+  const illustrationDeliveries = new KyselyAiResultDeliveryStore(
+    database as Kysely<unknown>, config.safety.payloadEncryptionKey, now,
+  );
+  const vocabularyIllustration = new GenerateVocabularyIllustration(
+    illustrationDeliveries,
+    new KyselyExistingAiChargeReader(database as Kysely<unknown>),
+    new KyselyVocabularyIllustrationStore(database as Kysely<unknown>, config.safety.payloadEncryptionKey, now),
+    illustrationGateway ? new RunMeteredProviderAttempt(aiCharges, illustrationGateway, illustrationDeliveries) : undefined,
+  );
   const contentMeteredFetch = new MeteredProviderFetchAdapter(
     new RunMeteredProviderAttempt(
       aiCharges,
@@ -602,6 +625,7 @@ export const createProductionApiModule = (
 
   @Module({
     controllers: [
+      VocabularyIllustrationController,
       ...(providers.sentenceAudio ? [SentenceAudioController] : []),
       HealthController,
       AgreementDocumentController,
@@ -616,6 +640,7 @@ export const createProductionApiModule = (
       EnglishCandidateController,
       LearningTargetController,
       KnowledgeExampleController,
+      VocabularyDetailController,
       LearningExplanationController,
       LearningExplanationRecoveryController,
       ReadingFeedbackController,
@@ -634,6 +659,7 @@ export const createProductionApiModule = (
       AdminReviewController,
     ],
     providers: [
+      { provide: VOCABULARY_ILLUSTRATION_APPLICATION, useValue: vocabularyIllustration },
       ...(providers.sentenceAudio ? [{ provide: SENTENCE_AUDIO_APPLICATION, useValue: new MeteredSentenceAudio(
         new RunMeteredProviderAttempt(aiCharges, providers.sentenceAudio.gateway,
           new KyselyAiResultDeliveryStore(database as Kysely<unknown>, config.safety.payloadEncryptionKey, now)),
@@ -1031,6 +1057,23 @@ export const createProductionApiModule = (
         ),
       },
       {
+        provide: GENERATE_VOCABULARY_DETAIL,
+        useValue: (async (accountId, commandId, input) => {
+          const response = await contentMeteredFetch(config.contentFormation.providerEndpoint, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${config.contentFormation.providerApiKey}`,
+              "Content-Type": "application/json",
+              "Idempotency-Key": commandId,
+              "X-RealLanguage-Account-Id": accountId,
+            },
+            body: JSON.stringify({ task: vocabularyDetailTask, input }),
+          });
+          if (!response.ok) throw new Error("Vocabulary detail generation failed");
+          return response.json() as Promise<unknown>;
+        }) satisfies VocabularyDetailApplication,
+      },
+      {
         provide: GENERATE_KNOWLEDGE_EXAMPLES_APPLICATION,
         useValue: new GenerateKnowledgeExamples(
           settings,
@@ -1142,6 +1185,7 @@ const aiOperationLabelsZh: Readonly<Record<string, string>> = {
   LEARNING_TARGET_EXTRACTION_V1: "提取学习目标",
   LEARNING_TARGET_QUALITY_V1: "核对学习目标质量",
   KNOWLEDGE_EXAMPLE_GENERATION_V1: "生成知识例句",
+  [vocabularyDetailTask]: "生成词汇讲解",
   SENTENCE_EXPLANATION_V1: "生成句子讲解",
   WORD_EXPLANATION_V1: "生成表达讲解",
   READING_FEEDBACK_V1: "生成朗读反馈",

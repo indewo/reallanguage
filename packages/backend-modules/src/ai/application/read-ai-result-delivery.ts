@@ -1,6 +1,10 @@
 export type ExistingAiDeliveryQuery = Readonly<{
   accountId: string;
-  task: "SENTENCE_EXPLANATION_V1" | "WORD_EXPLANATION_V1";
+  task:
+    | "SENTENCE_EXPLANATION_V1"
+    | "WORD_EXPLANATION_V1"
+    | "VOCABULARY_DETAIL_V1"
+    | "VOCABULARY_ILLUSTRATION_V1";
   commandId: string;
   historicalAttemptIds: readonly string[];
 }>;

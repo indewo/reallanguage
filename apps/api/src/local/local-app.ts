@@ -32,6 +32,7 @@ export type LocalAppOptions = Readonly<{
   dataDirectory?: string | undefined;
   aiProvider?: MeteredProviderGateway;
   sentenceAudio?: NonNullable<Parameters<typeof createProductionApiModule>[2]>["sentenceAudio"];
+  vocabularyIllustration?: MeteredProviderGateway;
   developmentCreditFen?: number;
   registrationEmail?: Readonly<{
     sender: RegistrationEmailSender;
@@ -84,6 +85,7 @@ export const createLocalApp = async (
       database,
       config,
       { ...(options.aiProvider ? { content: options.aiProvider, safety: options.aiProvider } : {}),
+        ...(options.vocabularyIllustration ? { vocabularyIllustration: options.vocabularyIllustration } : {}),
         ...(options.sentenceAudio ? { sentenceAudio: options.sentenceAudio } : {}) },
     );
     const rootModule = options.registrationEmail

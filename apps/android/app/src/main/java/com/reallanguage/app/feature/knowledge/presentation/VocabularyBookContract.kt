@@ -47,6 +47,7 @@ sealed interface VocabularyBookAction {
     data object PronunciationRequested : VocabularyBookAction
     data class SensePronunciationRequested(val senseId: String) : VocabularyBookAction
     data class ExamplePronunciationRequested(val senseId: String, val exampleIndex: Int) : VocabularyBookAction
+    data class DetailExamplePronunciationRequested(val senseId: String, val text: String) : VocabularyBookAction
     data class PronunciationFinished(val requestId: Long, val succeeded: Boolean) : VocabularyBookAction
     data object PronunciationInterrupted : VocabularyBookAction
     data object RetryPronunciationRequested : VocabularyBookAction
