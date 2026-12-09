@@ -61,8 +61,8 @@ describe("whole-paragraph bilingual formation", () => {
       sentences.paragraphs[0]?.sentences,
     );
   });
-  it("fails rather than returning omissions, fabrications or rewritten English units", async () => {
-    for (const issue of ["missing", "fidelity", "rewrite"]) {
+  it("fails rather than returning omissions or fabrications", async () => {
+    for (const issue of ["missing", "fidelity"]) {
       await expect(
         generateBilingualPassages(cmd, safety, async (task) => {
           if (task.includes("WORDING"))
@@ -88,6 +88,30 @@ describe("whole-paragraph bilingual formation", () => {
         }),
       ).rejects.toThrow();
     }
+  });
+  it("keeps the verified bilingual paragraph when both split attempts rewrite it", async () => {
+    const result = await generateBilingualPassages(
+      cmd,
+      safety,
+      async (task) => {
+        if (task.includes("WORDING")) return wording;
+        if (task.includes("FIDELITY")) return { faithful: true };
+        return {
+          paragraphs: [
+            {
+              id: 0,
+              sentences: [{ textEn: "I'll find it.", textZh: "我会找到的。" }],
+            },
+          ],
+        };
+      },
+    );
+    expect(result.paragraphs[0]?.sentences).toEqual([
+      {
+        textEn: wording.paragraphs[0]!.textEn,
+        textZh: cmd.text,
+      },
+    ]);
   });
   it("checks all source batches before delivering any of them, even when a late batch is blocked", async () => {
     const long = {
@@ -150,4 +174,42 @@ it("keeps explicitly labeled dialogue turns on the Chinese side and speaks only 
   expect(attempts).toBe(2);
   expect(result.paragraphs[0]?.textZh).toBe(source);
   expect(result.paragraphs[0]?.sentences[0]?.textEn).toBe(en);
+});
+
+it("asks for correction when a short dialogue question is changed into an answer", async () => {
+  const source = "对方：哎，最近还好吗？";
+  let attempts = 0;
+  const textEn = "Oh, have you been doing okay lately?";
+  const result = await generateBilingualPassages(
+    { ...cmd, text: source, contentShape: "DIALOGUE" },
+    safety,
+    async (task, input) => {
+      if (task.includes("WORDING")) {
+        attempts++;
+        if (attempts === 2)
+          expect(input.correction).toContain("不得代替原说话人作答");
+        return {
+          paragraphs: [
+            {
+              sourceText: source,
+              textZh: source,
+              textEn:
+                attempts === 1
+                  ? "Ah, I've been okay lately."
+                  : `Other: ${textEn}`,
+              continuesPrevious: false,
+            },
+          ],
+        };
+      }
+      if (task.includes("FIDELITY")) return { faithful: true };
+      return {
+        paragraphs: [
+          { id: 0, sentences: [{ textEn, textZh: "哎，最近还好吗？" }] },
+        ],
+      };
+    },
+  );
+  expect(attempts).toBe(2);
+  expect(result.paragraphs[0]?.textEn).toBe(textEn);
 });

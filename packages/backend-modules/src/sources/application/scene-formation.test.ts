@@ -94,6 +94,44 @@ describe("scene draft factual gate", () => {
       .rejects.toThrow("Scene draft must include both speakers");
     expect(execute).toHaveBeenCalledTimes(2);
   });
+  it("repairs a long dialogue turn before factual review", async () => {
+    const valid = units.slice(0, 2);
+    const long = [{ ...valid[0], textZh: "请留意报告。".repeat(15) }, valid[1]];
+    const execute = vi.fn()
+      .mockResolvedValueOnce({ draftId: "first", contentType: "DIALOGUE", units: long })
+      .mockResolvedValueOnce({ draftId: "second", contentType: "DIALOGUE", units: valid })
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+    await expect(new GenerateSceneDraft({ execute }).execute({ ...command, draftVersion: 2 }))
+      .resolves.toMatchObject({ units: valid });
+    expect(execute.mock.calls[1]?.[1]).toMatchObject({
+      commandId: "root:shape-repair-v1",
+      billingOperationId: "root",
+      shapeCorrection: expect.stringContaining("too long"),
+    });
+    expect(execute.mock.calls[2]?.[0]).toBe("SCENE_DRAFT_FIDELITY_V1");
+  });
+  it("rechecks a gift added to a greeting even if the fidelity reviewer passes it", async () => {
+    const greeting = { ...units[0]!, textZh: "奶奶，我来看您啦！" };
+    const reply = { ...units[1]!, textZh: "快进来坐。" };
+    const invented = { ...greeting, textZh: "奶奶，我给您带了点水果和糕点。" };
+    const execute = vi.fn()
+      .mockResolvedValueOnce({ draftId: "draft", contentType: "DIALOGUE", units: [invented, reply] })
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
+      .mockResolvedValueOnce({ draftId: "repair", contentType: "DIALOGUE", units: [greeting] })
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+    const result = await new GenerateSceneDraft({ execute }).execute({
+      ...command, draftVersion: 2,
+      session: {
+        ...command.session,
+        start: { kind: "DIRECT_DESCRIPTION", description: "探望祖母时问好" },
+        answers: [{ questionId: "greeting", answerZh: greeting.textZh }],
+      },
+    });
+    expect(result.units).toEqual([greeting, reply]);
+    expect(execute.mock.calls[2]?.[1].fidelityIssues).toMatchObject([
+      { unitId: greeting.unitId, reason: "UNSUPPORTED_FACT", explanationZh: expect.stringContaining("水果、糕点") },
+    ]);
+  });
   it("passes the selected goal to drafting and review of a two-turn scene", async () => {
     const short = units.slice(0, 2).map((unit) => ({ ...unit, factReferences: ["answer:q1"] }));
     const execute = vi.fn()
@@ -122,7 +160,7 @@ describe("scene draft factual gate", () => {
     await expect(new GenerateSceneDraft({ execute }).execute({
       ...command,
       draftVersion: 2,
-      previousUnits: [other, invented],
+      previousUnits: [other, { ...invented, textZh: "我想核对一下预订信息。" }],
       session: { ...command.session,
         start: { kind: "TEMPLATE", templateId: "travel", titleZh: "旅行、交通与住宿", scopeZh: "旅行" },
         answers: [{ questionId: "check-in", answerZh: "办理入住，核对预订信息" }],

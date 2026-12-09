@@ -44,7 +44,7 @@ const target = {
   selectedByDefault: true as const,
 };
 describe("ExtractLearningTargets", () => {
-  it("rejects a copied source clause even if an independent reviewer would approve it", async () => {
+  it("never delivers a copied example, even if the independent reviewer approves its target", async () => {
     const copied = {
       ...target,
       candidateExample: {
@@ -52,15 +52,14 @@ describe("ExtractLearningTargets", () => {
         textZh: "听到消息后我很高兴。",
       },
     };
-    let called = false;
     const app = new ExtractLearningTargets(
       { read: async () => settings },
       {
         extract: async () => ({ targets: [copied], queryableExpressions: [] }),
       },
       {
-        review: async () => {
-          called = true;
+        review: async (_command, targets) => {
+          expect(targets[0]?.candidateExample).toBeNull();
           return [];
         },
       },
@@ -82,8 +81,12 @@ describe("ExtractLearningTargets", () => {
           },
         ],
       }),
-    ).rejects.toMatchObject({ issues: [{ reason: "EXAMPLE_REUSE" }] });
-    expect(called).toBe(false);
+    ).rejects.toMatchObject({
+      issues: [{ reason: "EXAMPLE_REUSE" }],
+      resultWithoutInvalidExamples: {
+        targets: [{ ...target, candidateExample: null }],
+      },
+    });
   });
   it("blocks structurally valid targets rejected by the independent quality review", async () => {
     const issues = [

@@ -9,7 +9,7 @@ import {
 } from "./extract-learning-targets.js";
 
 export type LearningTargetRecoveryEvent = Readonly<{
-  phase: "REPAIR_REQUESTED" | "SAFE_FALLBACK_USED";
+  phase: "REPAIR_REQUESTED" | "SAFE_FALLBACK_USED" | "INVALID_EXAMPLES_OMITTED";
   errorName: string;
   errorMessage: string;
 }>;
@@ -61,7 +61,17 @@ export class RecoverLearningTargets {
       });
     } catch (error) {
       if (error instanceof InvalidLearningTargetInputError) throw error;
-      if (!recoverable(error) || command.requestedExpression) throw error;
+      if (!recoverable(error)) throw error;
+      const repairedQualityFailure =
+        error instanceof LearningTargetQualityError ? error : undefined;
+      const reviewedTargets =
+        repairedQualityFailure?.resultWithoutInvalidExamples ??
+        qualityFailure?.resultWithoutInvalidExamples;
+      if (reviewedTargets) {
+        this.report(event("INVALID_EXAMPLES_OMITTED", error));
+        return reviewedTargets;
+      }
+      if (command.requestedExpression) throw error;
       if (qualityFailure || error instanceof LearningTargetQualityError)
         throw error;
       this.report(event("SAFE_FALLBACK_USED", error));

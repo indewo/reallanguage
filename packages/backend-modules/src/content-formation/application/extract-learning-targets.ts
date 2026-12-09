@@ -121,6 +121,11 @@ export class LearningTargetQualityError extends InvalidLearningTargetOutputError
   constructor(
     public readonly previousTargets: readonly LearningTargetCandidate[],
     public readonly issues: readonly TargetQualityIssue[],
+    public readonly resultWithoutInvalidExamples?: {
+      targets: readonly LearningTargetCandidate[];
+      queryableExpressions: readonly QueryableExpressionCandidate[];
+      learningScopes: string[];
+    },
   ) {
     super(
       `Learning target quality review failed: ${[...new Set(issues.map((issue) => issue.reason).filter((reason) => ["NOT_LEXICALIZED", "CONTEXT_MEANING", "PATTERN_FUNCTION", "EXAMPLE_GRAMMAR", "EXAMPLE_MEANING", "EXAMPLE_REUSE"].includes(reason)))].join(",")}`,
@@ -276,7 +281,9 @@ export class ExtractLearningTargets {
         "Invalid learning target output",
       );
     if (command.requestedExpression && output.targets.length !== 1)
-      throw new Error("Invalid requested expression result");
+      throw new InvalidLearningTargetOutputError(
+        "Invalid requested expression result",
+      );
     if (
       requested &&
       output.targets.some(
@@ -304,7 +311,9 @@ export class ExtractLearningTargets {
               requested.display.trim().toLowerCase()),
       )
     )
-      throw new Error("Invalid requested expression result");
+      throw new InvalidLearningTargetOutputError(
+        "Invalid requested expression result",
+      );
     const result = {
       ...output,
       targets: requested
@@ -362,14 +371,49 @@ export class ExtractLearningTargets {
             ]
           : [];
       });
-      if (reusedExamples.length)
-        throw new LearningTargetQualityError(result.targets, reusedExamples);
+      const copiedTargetIds = new Set(
+        reusedExamples.map((issue) => issue.targetId),
+      );
+      const reviewTargets = result.targets.map((target) =>
+        copiedTargetIds.has(target.targetId)
+          ? { ...target, candidateExample: null }
+          : target,
+      );
       const issues = await this.reviewer.review(
         { ...command, settings },
-        result.targets,
+        reviewTargets,
       );
-      if (issues.length)
-        throw new LearningTargetQualityError(result.targets, issues);
+      const failures = [...reusedExamples, ...issues];
+      if (failures.length) {
+        const examplesOnly = failures.every(
+          (issue) =>
+            ["EXAMPLE_GRAMMAR", "EXAMPLE_MEANING", "EXAMPLE_REUSE"].includes(
+              issue.reason,
+            ) &&
+            result.targets.some(
+              (target) =>
+                target.targetId === issue.targetId &&
+                target.candidateExample != null,
+            ),
+        );
+        const invalidExamples = new Set(
+          failures.map((issue) => issue.targetId),
+        );
+        throw new LearningTargetQualityError(
+          result.targets,
+          failures,
+          examplesOnly
+            ? {
+                ...result,
+                targets: result.targets.map((target) =>
+                  invalidExamples.has(target.targetId)
+                    ? { ...target, candidateExample: null }
+                    : target,
+                ),
+              }
+            : undefined,
+        );
+      }
     }
     return result;
   }

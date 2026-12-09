@@ -16,6 +16,8 @@ type MeteredCall = (
 const WORDING = "BILINGUAL_PASSAGE_WORDING_V1";
 const VERIFY = "BILINGUAL_PASSAGE_FIDELITY_V1";
 const SPLIT = "BILINGUAL_ENGLISH_UNITS_V1";
+const questionCorrection =
+  "单独的对话问句必须保留为英文问句，不得代替原说话人作答。";
 const compact = (s: string) => s.replace(/\s+/gu, "");
 const normalized = (s: string) => s.trim().replace(/\s+/gu, " ");
 const isHan = (s: string) => /\p{Script=Han}/u.test(s);
@@ -66,6 +68,10 @@ const sourceHeadings = () =>
 const leadingRole = new RegExp(`^\\s*${role}\\s*[：:]\\s*`, "iu");
 const englishRole =
   /(?:^|\s)(?:user|other person|other party|speaker(?:\s+[A-Za-z0-9]+)?|customer|cashier|barista|server|clerk|partner|interlocutor|assistant)\s*[:：]/iu;
+const leadingEnglishRole = new RegExp(
+  `^(?:Other\\s*[:：]|${englishRole.source})\\s*`,
+  "iu",
+);
 
 function readDraft(raw: unknown, source: string): BatchDraft[] {
   const paragraphs = object(raw).paragraphs;
@@ -86,7 +92,21 @@ function readDraft(raw: unknown, source: string): BatchDraft[] {
     if (Array.from(sourceText.matchAll(sourceHeadings())).length > 1)
       throw new Error("不同说话人要分段。每名说话人独占一个对应段落。");
     const spokenSource = sourceText.trim().replace(leadingRole, "");
-    const english = isHan(spokenSource) ? textEn.trim() : spokenSource;
+    const english =
+      isHan(spokenSource) && leadingRole.test(sourceText)
+        ? textEn.trim().replace(leadingEnglishRole, "")
+        : isHan(spokenSource)
+          ? textEn.trim()
+          : spokenSource;
+    if (!nonempty(english)) throw new Error("缺少英文段落");
+    // A direct, single-question dialogue turn must remain a question even
+    // when the surrounding conversation suggests what its answer might be.
+    if (
+      leadingRole.test(sourceText) &&
+      /^[^。！？.!?]+[？?][”’"'」』）)]*$/u.test(spokenSource) &&
+      !/[?？]/u.test(english)
+    )
+      throw new Error(questionCorrection);
     if (englishRole.test(english))
       throw new Error(
         "英文段落只能含实际说出的话。角色标签留在中文侧，不得朗读。",
@@ -238,19 +258,27 @@ export async function generateBilingualPassages(
       previousContext: priorSource,
     };
     let correction = "";
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       const id = `bp-turn3-${identity}-${i}-${pass}`;
       checkActive();
       const generated = await call(
         WORDING,
-        { ...input, correction },
+        {
+          ...input,
+          correction,
+          ...(pass === 2 ? { preserveDialogueQuestions: true } : {}),
+        },
         id + "-draft",
       );
       let rows: BatchDraft[];
       try {
         rows = readDraft(generated, text);
       } catch (error) {
-        if (pass === 1) {
+        if (
+          pass === 2 ||
+          (pass === 1 &&
+            !(error instanceof Error && error.message === questionCorrection))
+        ) {
           console.warn("Bilingual wording invalid after correction");
           throw error;
         }
@@ -259,21 +287,20 @@ export async function generateBilingualPassages(
         continue;
       }
       checkActive();
+      const paragraphs = rows.map(({ sourceText, textZh, textEn }) => ({
+        sourceText,
+        textZh,
+        textEn,
+      }));
+      const verifiedInputFingerprint = contentFingerprint(paragraphs);
       const verification = await call(
         VERIFY,
-        {
-          source: text,
-          paragraphs: rows.map(({ sourceText, textZh, textEn }) => ({
-            sourceText,
-            textZh,
-            textEn,
-          })),
-        },
-        id + "-verify",
+        { source: text, paragraphs },
+        `${id}-verify-${verifiedInputFingerprint}`,
       );
       if (object(verification).faithful !== true) {
         correction = "原文事实、语气或完整性需要复核";
-        if (pass === 1) {
+        if (pass >= 1) {
           console.warn("Bilingual paragraph fidelity check failed");
           throw new Error(correction);
         }
@@ -323,8 +350,14 @@ export async function generateBilingualPassages(
     flush();
   }
   if (group.length) groups.push(group);
+  const append = (batch: (typeof groups)[number], units: Draft[][]) => {
+    units.forEach((sentences, index) =>
+      result[batch[index]!.paragraph]!.sentences.push(...sentences),
+    );
+  };
   for (const [i, batch] of groups.entries()) {
     const input = batch.map(({ textEn }, id) => ({ id, textEn }));
+    const wordingFingerprint = contentFingerprint(input);
     for (let pass = 0; pass < 2; pass++) {
       checkActive();
       const raw = await call(
@@ -336,16 +369,29 @@ export async function generateBilingualPassages(
               ? "Copy every English word and punctuation mark exactly in order."
               : "",
         },
-        `bp-turn3-${identity}-units-${i}-${pass}`,
+        `bp-turn3-${identity}-units-${i}-${pass}-${wordingFingerprint}`,
       );
       try {
-        const units = readUnits(raw, input);
-        units.forEach((sentences, n) =>
-          result[batch[n]!.paragraph]!.sentences.push(...sentences),
-        );
+        append(batch, readUnits(raw, input));
         break;
       } catch (error) {
-        if (pass === 1) throw error;
+        if (pass === 0) continue;
+        // If a verified paragraph was never split into smaller request pieces,
+        // its approved bilingual text is safer than the rewritten model units.
+        if (
+          batch.some(
+            ({ paragraph, textEn }) =>
+              textEn.length > 600 || textEn !== drafts[paragraph]!.textEn,
+          )
+        )
+          throw error;
+        console.warn(
+          "Bilingual sentence split fell back to verified paragraphs",
+        );
+        append(
+          batch,
+          batch.map(({ paragraph }) => [drafts[paragraph]!]),
+        );
       }
     }
   }
@@ -357,4 +403,11 @@ export async function generateBilingualPassages(
     )
       throw new Error("英文段落未完整覆盖");
   return { paragraphs: result };
+}
+
+function contentFingerprint(payload: unknown): string {
+  return createHash("sha256")
+    .update(JSON.stringify(payload))
+    .digest("hex")
+    .slice(0, 16);
 }

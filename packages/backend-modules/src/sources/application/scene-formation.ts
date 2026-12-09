@@ -296,22 +296,24 @@ export class GenerateSceneDraft {
     const minimumOutputUnits = command.draftVersion === 2
       ? (command.session.contentType === "ARTICLE" ? 1 : 2)
       : 3;
-    const incompleteDialogue = new Error("Scene draft must include both speakers");
     const generateCandidate = async (
       attempt: number,
       fidelityIssues: readonly SceneFidelityIssue[] = [],
       previousUnits = command.previousUnits,
-      repairSpeakerCoverage = false,
+      shapeCorrection?: SceneDraftOutputError,
     ) => {
-      const value = record(
-        await this.provider.execute(command.task, {
+      const raw = await this.provider.execute(command.task, {
           ...command,
-          ...(repairSpeakerCoverage
+          ...(shapeCorrection
             ? {
-                commandId: `${command.commandId}:speaker-repair-v1`,
+                commandId: `${command.commandId}:${shapeCorrection.speakers ? "speaker" : "shape"}-repair-v1`,
                 billingOperationId: command.commandId,
                 callType: "AUTOMATIC_RETRY",
-                speakerCorrection: "Return a full dialogue with at least one USER turn and at least one OTHER turn. If no reply was confirmed, use an open question or a neutral acknowledgement from the counterpart. Add no facts, promises, or outcomes.",
+                ...(shapeCorrection.speakers ? {
+                  speakerCorrection: "Return a full dialogue with at least one USER turn and at least one OTHER turn. If no reply was confirmed, use an open question or a neutral acknowledgement from the counterpart. Add no facts, promises, or outcomes.",
+                } : {
+                  shapeCorrection: `Previous draft failed: ${shapeCorrection.message}. Return a complete draft within the given unit count. Dialogue turns may use up to 48 characters. Article units may use up to 80. Use shorter complete sentences and preserve confirmed facts and speaker roles.`,
+                }),
               }
             : attempt === 0
             ? {}
@@ -329,8 +331,10 @@ export class GenerateSceneDraft {
           minimumOutputUnits,
           generationMode: attempt > 0 ? "FACT_REPAIR" : command.previousUnits?.length ? "USER_REGENERATE" : "INITIAL",
           ...(command.draftVersion === 2 ? { factSources, practiceGoal: goal ?? null } : {}),
-        }),
-      );
+      });
+      if (!raw || typeof raw !== "object" || Array.isArray(raw))
+        throw new SceneDraftOutputError("Invalid scene generation output");
+      const value = record(raw);
       const patchOnly = attempt > 0 && command.draftVersion === 2;
       const outputUnits = Array.isArray(value.units) ? value.units.map(parseUnit) : [];
       const replacements = patchOnly
@@ -350,12 +354,12 @@ export class GenerateSceneDraft {
         originalUnits.length < minimumOutputUnits ||
         originalUnits.length > command.remainingContentBudget
       )
-        throw new Error("Invalid scene generation output");
+        throw new SceneDraftOutputError("Invalid scene generation output");
       if (command.draftVersion === 2 && originalUnits.some((unit) =>
         unit.factReferences.some((ref) => !factSources.some((source) => source.id === ref))))
-        throw new Error("Unknown scene draft fact reference");
+        throw new SceneDraftOutputError("Unknown scene draft fact reference");
       if (new Set(originalUnits.map((unit) => unit.unitId)).size !== originalUnits.length)
-        throw new Error("Duplicate scene unit identity");
+        throw new SceneDraftOutputError("Duplicate scene unit identity");
       const maximumUnitCodePoints =
         command.session.contentType === "DIALOGUE" ? 48 : 80;
       // Preserve every character and its source references. Never split a
@@ -384,19 +388,27 @@ export class GenerateSceneDraft {
             Array.from(unit.textZh.trim()).length > maximumUnitCodePoints,
         )
       )
-        throw new Error("Scene unit is too long for focused learning");
+        throw new SceneDraftOutputError("Scene unit is too long for focused learning");
       if (
         value.contentType === "ARTICLE"
           ? units.some((unit) => unit.speaker !== null)
           : units.some((unit) => unit.speaker === null)
       )
-        throw new Error("Invalid scene generation output");
+        throw new SceneDraftOutputError("Invalid scene generation output");
       if (value.contentType === "DIALOGUE" &&
         (!units.some((unit) => unit.speaker === "USER") ||
           !units.some((unit) => unit.speaker === "OTHER")))
-        throw incompleteDialogue;
+        throw new SceneDraftOutputError("Scene draft must include both speakers", true);
       if (new Set(units.map((unit) => unit.unitId)).size !== units.length)
-        throw new Error("Duplicate scene unit identity");
+        throw new SceneDraftOutputError("Duplicate scene unit identity");
+      if (value.contentType === "DIALOGUE") {
+        const turns = units.map((unit) => ({
+          speaker: unit.speaker,
+          text: normalizeQuestion(unit.textZh),
+        })).filter(({ text }) => Array.from(text).length >= 7);
+        if (new Set(turns.map(({ speaker, text }) => JSON.stringify([speaker, text]))).size !== turns.length)
+          throw new SceneDraftOutputError("Dialogue repeats the same speaker's turn");
+      }
       if (attempt > 0 && command.draftVersion === 2 && previousUnits) {
         const preserved = previousUnits.filter((unit) => !fidelityIssues.some((issue) => issue.unitId === unit.unitId));
         const retained = units.filter((unit) => preserved.some((old) => old.unitId === unit.unitId));
@@ -407,14 +419,17 @@ export class GenerateSceneDraft {
         }))
           throw new Error("Scene repair changed unaffected units");
       }
+      if (attempt === 0 && command.previousUnits?.length &&
+        sceneContentKey(units) === sceneContentKey(command.previousUnits))
+        throw new SceneDraftOutputError("Scene regeneration repeated previous content");
       return {
         contentType: value.contentType as "DIALOGUE" | "ARTICLE",
         units,
       };
     };
     let candidate = await generateCandidate(0).catch((error: unknown) => {
-      if (error !== incompleteDialogue) throw error;
-      return generateCandidate(0, [], command.previousUnits, true);
+      if (!(error instanceof SceneDraftOutputError)) throw error;
+      return generateCandidate(0, [], command.previousUnits, error);
     });
     for (let attempt = 0; attempt < 2; attempt++) {
       const review = parseSceneFidelityReview(
@@ -429,7 +444,7 @@ export class GenerateSceneDraft {
         }),
         candidate.units,
       );
-      const issues = [...review.issues, ...unconfirmedBookingFacts(candidate.units, confirmedText)];
+      const issues = [...review.issues, ...unconfirmedSceneFacts(candidate.units, confirmedText)];
       if (issues.length === 0) break;
       if (attempt === 1)
         throw new Error("Scene draft failed factual fidelity review");
@@ -462,23 +477,32 @@ type SceneFidelityIssue = Readonly<{
   explanationZh: string;
 }>;
 
-// A template can provide a conversation topic, but it cannot supply a surname or a booking fact.
-const unconfirmedBookingFacts = (
+// A template or recommendation supplies a topic, not concrete identities, bookings or gifts.
+const unconfirmedSceneFacts = (
   units: readonly SceneUnitPayload[],
   confirmedText: string,
-): SceneFidelityIssue[] => units.flatMap((unit) => {
+): SceneFidelityIssue[] => units.flatMap((unit, index) => {
+  const followsHealthQuestion = /身体.{0,8}(?:怎么样|如何|还好吗|好吗)/u.test(units[index - 1]?.textZh ?? "");
+  const healthClaim = followsHealthQuestion
+    ? /^(?:我身体)?(?:挺好|很好|好着呢|不太好|好多了|已经好了|没事了)/u.exec(unit.textZh)?.[0]
+    : undefined;
   const claims = [
+    ...(healthClaim ? [healthClaim] : []),
     ...[...unit.textZh.matchAll(/(?:我姓|本人姓)([\p{Script=Han}]{1,2})(?=[，。！、；,.!;\s]|$)/gu)].map((match) => `姓${match[1]}`),
     ...[...unit.textZh.matchAll(/(?:姓名是|我叫|本人叫)[“"「]?([\p{Script=Han}]{2,5})[”"」]?(?=[，。！、；,.!;\s]|$)/gu)]
       .map((match) => match[1]!)
       .filter((claim) => !/^(什么|谁|本人|我本人|本人姓名|我的名字|我的姓名|你的名字|您的名字)$/u.test(claim)),
     ...[...unit.textZh.matchAll(/(?:我|已经|有的[，,])[^。！？!?；;]{0,12}(?:预订|订了)(?:了|一间|两间|一套|两套|的)*(大床|双床|单人|双人|标准|豪华|家庭)(?:房|间)/gu)].map((match) => match[1]!),
+    ...[...unit.textZh.matchAll(/(?:我(?:给(?:您|你))?|给(?:您|你))(?:特意)?(?:带了|买了|准备了)(?:一[些点份盒袋]|点|些)?([^，。！？!?；;,.]{1,20})/gu)]
+      .flatMap((match) => match[1]!.split(/和|及|还有|、/u))
+      .map((claim) => claim.trim())
+      .filter((claim) => claim.length >= 2),
   ];
   const unsupported = [...new Set(claims.filter((claim) => !confirmedText.includes(claim)))];
   return unsupported.length ? [{
     unitId: unit.unitId,
     reason: "UNSUPPORTED_FACT",
-    explanationZh: `用户未确认“${unsupported.join("、")}”。保留沟通目的，改为请对方核对信息，省略未经确认的具体内容。`,
+    explanationZh: `用户未确认“${unsupported.join("、")}”。保留沟通目的，移除未经确认的具体内容，必要时用自然问句承接。`,
   }] : [];
 });
 
@@ -577,6 +601,10 @@ export class ReviewSceneEdit {
   }
 }
 
+class SceneDraftOutputError extends Error {
+  constructor(message: string, readonly speakers = false) { super(message); }
+}
+
 const parseUnit = (value: unknown): SceneUnitPayload => {
   const unit = record(value);
   if (
@@ -588,7 +616,7 @@ const parseUnit = (value: unknown): SceneUnitPayload => {
     ) ||
     !arrayOfStrings(unit.factReferences)
   )
-    throw new Error("Invalid scene generation output");
+    throw new SceneDraftOutputError("Invalid scene generation output");
   return unit as SceneUnitPayload;
 };
 const normalizeQuestion = (value: string) =>

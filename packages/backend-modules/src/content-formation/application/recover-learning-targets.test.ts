@@ -85,6 +85,48 @@ describe("RecoverLearningTargets", () => {
     );
   });
 
+  it("keeps the reviewed target after two example-only failures", async () => {
+    const reviewed = {
+      ...delivered,
+      targets: [
+        {
+          targetId: "t1",
+          unitId: "unit-1",
+          display: "happy",
+          explanationZh: "高兴",
+          type: "WORD" as const,
+          structureParts: [],
+          relatedVocabulary: [],
+          selectedByDefault: true as const,
+          candidateExample: null,
+        },
+      ],
+    };
+    const error = new LearningTargetQualityError(
+      reviewed.targets,
+      [
+        {
+          targetId: "t1",
+          reason: "EXAMPLE_MEANING",
+          explanationZh: "例句译文有误",
+        },
+      ],
+      reviewed,
+    );
+    const execute = vi.fn().mockRejectedValue(error);
+    const report = vi.fn();
+    const recovery = new RecoverLearningTargets(
+      { execute },
+      { read: async () => settings },
+      report,
+    );
+    await expect(recovery.execute(command)).resolves.toEqual(reviewed);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ phase: "INVALID_EXAMPLES_OMITTED" }),
+    );
+  });
+
   it("returns an honest empty-target fallback after two unusable generated deliveries", async () => {
     const execute = vi
       .fn()
