@@ -10,8 +10,10 @@ import com.reallanguage.app.feature.scene.domain.SceneGenerationResult
 import com.reallanguage.app.feature.scene.domain.SceneGenerationTask
 import com.reallanguage.app.feature.scene.domain.SceneQuestionSession
 import com.reallanguage.app.feature.scene.domain.SceneSpeaker
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +23,7 @@ import kotlinx.coroutines.launch
 
 class SceneGenerationViewModel(
     private val session: SceneQuestionSession,
-    private val commandId: String,
+    commandId: String,
     private val repository: SceneGenerationRepository,
     private val contentBudget: Int = 6,
     private val previousUnits: List<com.reallanguage.app.feature.scene.domain.SceneDraftUnit> = emptyList(),
@@ -30,12 +32,23 @@ class SceneGenerationViewModel(
     val uiState: StateFlow<SceneGenerationUiState> = mutableUiState.asStateFlow()
     private val effectChannel = Channel<SceneGenerationEffect>(Channel.BUFFERED)
     val effects = effectChannel.receiveAsFlow()
+    private var requestId = commandId
 
     init { generate() }
 
+    fun retryExistingRequest() {
+        when (mutableUiState.value.error) {
+            SceneGenerationError.GENERATION_FAILED, SceneGenerationError.STILL_PROCESSING -> generate()
+            else -> Unit
+        }
+    }
+
     fun onAction(action: SceneGenerationAction) {
         when (action) {
-            SceneGenerationAction.RetryRequested -> generate()
+            SceneGenerationAction.RetryRequested -> {
+                if (mutableUiState.value.error == SceneGenerationError.REQUEST_ENDED) requestId = UUID.randomUUID().toString()
+                generate()
+            }
             SceneGenerationAction.ReturnRequested -> {
                 if (!mutableUiState.value.generating && mutableUiState.value.error != null) {
                     effectChannel.trySend(SceneGenerationEffect.ReturnToQuestions(session))
@@ -59,7 +72,13 @@ class SceneGenerationViewModel(
         viewModelScope.launch {
             val result = try {
                 mutableUiState.update { it.copy(stage = 1) }
-                repository.generate(request, commandId)
+                var received = repository.generate(request, requestId)
+                for (delayMs in listOf(2_000L, 3_000L, 5_000L, 8_000L, 12_000L)) {
+                    if (received != SceneGenerationResult.Processing) break
+                    delay(delayMs)
+                    received = repository.generate(request, requestId)
+                }
+                received
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
@@ -67,6 +86,9 @@ class SceneGenerationViewModel(
             }
             when (result) {
                 is SceneGenerationResult.Generated -> handleGenerated(result.draft)
+                SceneGenerationResult.Processing -> fail(SceneGenerationError.STILL_PROCESSING)
+                SceneGenerationResult.RetryableWithNewCommand -> fail(SceneGenerationError.REQUEST_ENDED)
+                SceneGenerationResult.AwaitingReconciliation -> fail(SceneGenerationError.AWAITING_RECONCILIATION)
                 SceneGenerationResult.Failed -> fail()
             }
         }
@@ -82,9 +104,9 @@ class SceneGenerationViewModel(
         effectChannel.send(SceneGenerationEffect.OpenChineseReview(session, draft))
     }
 
-    private fun fail() {
+    private fun fail(error: SceneGenerationError = SceneGenerationError.GENERATION_FAILED) {
         mutableUiState.update {
-            it.copy(generating = false, error = SceneGenerationError.GENERATION_FAILED)
+            it.copy(generating = false, error = error)
         }
     }
 }

@@ -279,6 +279,63 @@ describe("scene draft factual gate", () => {
     ).rejects.toThrow("failed factual fidelity");
     expect(execute).toHaveBeenCalledTimes(4);
   });
+  it("rebuilds once and independently checks it when v2 correction leaves invented details", async () => {
+    const initial = [units[0]!, { ...units[1]!, textZh: "王经理，报告今天上午已经寄出。" }] as const;
+    const corrected = { ...units[1]!, textZh: "好的，完成后请同步项目组。" };
+    const fullDraft = (draftUnits: readonly (typeof units)[number][]) => ({ draftId: "model", contentType: "DIALOGUE", units: draftUnits });
+    const execute = vi.fn()
+      .mockResolvedValueOnce(fullDraft(initial))
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
+      .mockResolvedValueOnce(fullDraft([initial[1]]))
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
+      .mockResolvedValueOnce(fullDraft([initial[0], corrected]))
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+
+    await expect(new GenerateSceneDraft({ execute }).execute({ ...command, draftVersion: 2 }))
+      .resolves.toMatchObject({ units: [units[0], corrected] });
+    expect(execute.mock.calls[4]?.[1]).toMatchObject({
+      commandId: "root:compact-rebuild-v1", billingOperationId: "root",
+      callType: "AUTOMATIC_RETRY", compactRebuild: true,
+      fidelityIssues: [{ explanationZh: expect.stringContaining("王经理、今天上午") }],
+    });
+    expect(execute.mock.calls[5]?.[1]).toMatchObject({ commandId: "root:fidelity-v1:compact" });
+  });
+  it("checks precise future schedules against the answers even when the reviewer misses them", async () => {
+    const learner = { ...units[0]!, textZh: "下周还有活动吗？" };
+    const invented = { ...units[1]!, textZh: "下周三晚上七点还有一次活动。" };
+    const neutral = { ...units[1]!, textZh: "请稍等，我确认一下。" };
+    const execute = vi.fn()
+      .mockResolvedValueOnce({ draftId: "model", contentType: "DIALOGUE", units: [learner, invented] })
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
+      .mockResolvedValueOnce({ draftId: "repair", contentType: "DIALOGUE", units: [neutral] })
+      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+    await expect(new GenerateSceneDraft({ execute }).execute({
+      ...command, draftVersion: 2,
+      session: { ...command.session, answers: [{ questionId: "q1", answerZh: "我想问下周是否还有活动。" }] },
+    })).resolves.toMatchObject({ units: [learner, neutral] });
+    expect(execute.mock.calls[2]?.[1]).toMatchObject({
+      fidelityIssues: [{ explanationZh: expect.stringContaining("下周三晚上七点") }],
+    });
+  });
+  it("reviews a neutral counterpart turn when the compact draft still invents an answer", async () => {
+    const learner = { ...units[0]!, textZh: "我喜欢推理小说。下周还有活动吗？" };
+    const counterpart = { ...units[1]!, textZh: "下周三晚上七点还有一次活动。" };
+    const initial = { draftId: "model", contentType: "DIALOGUE", units: [learner, counterpart] };
+    const pass = { decision: "PASS", issues: [] };
+    const execute = vi.fn()
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(pass)
+      .mockResolvedValueOnce({ ...initial, units: [counterpart] })
+      .mockResolvedValueOnce(pass)
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(pass);
+    const result = await new GenerateSceneDraft({ execute }).execute({
+      ...command, draftVersion: 2,
+      session: { ...command.session, answers: [{ questionId: "q1", answerZh: "我喜欢推理小说，想问下周有没有活动。" }] },
+    });
+    expect(result.units).toEqual([learner, { ...counterpart, textZh: "请稍等，我确认一下。" }]);
+    expect(execute.mock.calls[5]?.[1]).toMatchObject({ units: result.units });
+  });
   it("rejects a contradictory PASS with issues instead of trusting the label", async () => {
     const execute = vi
       .fn()
@@ -930,6 +987,34 @@ describe("scene formation application boundary", () => {
         stepIndex: 1,
       }),
     ).rejects.toThrow("Invalid next-question output");
+  });
+
+  it("advances a confirmed goal when the next question repeats an optional detail", async () => {
+    const question = { action: "ASK", questionId: "name-again", questionZh: "邻居的名字是？（例如：李薇）", options: [] };
+    const app = new GetNextSceneQuestion({ execute: vi.fn().mockResolvedValue(question) });
+    const answer = "我想记录第一次见邻居。我邀请她周六一起去二手书市，但我自己周日上午有钢琴课。";
+    const command = {
+      accountId: "a", commandId: "c", operationId: "o",
+      start: { kind: "TEMPLATE" as const, templateId: "social", titleZh: "社交", scopeZh: "见面、闲聊、邀请" },
+      contentType: "ARTICLE" as const,
+      confirmedAnswers: [
+        { questionId: "goal", questionZh: "你想记录什么？", answerZh: answer },
+        { questionId: "name", questionZh: "邻居的名字是？", answerZh: "不知道" },
+      ],
+      remainingQuestions: 8, remainingContentBudget: 6, stepIndex: 2,
+      allowEarlyGeneration: true as const, practiceGoalRef: "answer:goal",
+    };
+    await expect(app.execute(command)).resolves.toEqual({
+      action: "GENERATE", collectedFacts: [answer], missingNonBlockingFacts: [],
+      practiceGoalRef: "answer:goal",
+    });
+    await expect(app.execute({
+      ...command, practiceGoalRef: undefined,
+      confirmedAnswers: [{ ...command.confirmedAnswers[0]!, answerZh: "不确定" }, command.confirmedAnswers[1]!],
+    })).resolves.toEqual({
+      action: "ASK", questionId: "clarify-scene-2", questionZh: "这段内容里，你最想写清楚哪一件事？",
+      options: [],
+    });
   });
 
   it("enforces article/dialogue shape and bounded edit reasons", async () => {

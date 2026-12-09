@@ -10,6 +10,14 @@ export type ContentGenerationSettings = Readonly<{
 export interface ContentGenerationSettingsReader {
   read(accountId: string): Promise<ContentGenerationSettings>;
 }
+
+export class ContentGenerationSettingsRequiredError extends Error {
+  public readonly code = "SETTINGS_REQUIRED";
+  public constructor() {
+    super("Initial settings are required before content generation");
+  }
+}
+
 export type EnglishGenerationUnit = Readonly<{
   unitId: string;
   order: number;

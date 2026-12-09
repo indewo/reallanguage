@@ -10,7 +10,7 @@ data class SceneGenerationUiState(
     val stage: Int? = null,
 )
 
-enum class SceneGenerationError { GENERATION_FAILED }
+enum class SceneGenerationError { GENERATION_FAILED, STILL_PROCESSING, REQUEST_ENDED, AWAITING_RECONCILIATION }
 
 sealed interface SceneGenerationAction {
     data object RetryRequested : SceneGenerationAction

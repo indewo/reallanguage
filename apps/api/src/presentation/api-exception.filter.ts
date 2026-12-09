@@ -31,9 +31,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const http = host.switchToHttp();
     const reply = http.getResponse<FastifyReply>();
     const request = http.getRequest<FastifyRequest>();
-    const delivery = deliveryError(exception);
+    const classified = applicationError(exception);
     const status =
-      delivery?.status ??
+      classified?.status ??
       (isTimeoutFailure(exception)
         ? HttpStatus.GATEWAY_TIMEOUT
         : isBalanceInsufficient(exception)
@@ -48,12 +48,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const requestIdHeader = request.headers["x-request-id"];
     const requestId =
       typeof requestIdHeader === "string" ? requestIdHeader : "unknown";
-    const body = delivery
+    const body = classified
       ? apiErrorResponseSchema.parse({
           error: {
-            code: delivery.code,
-            message: delivery.message,
-            retryable: delivery.retryable,
+            code: classified.code,
+            message: classified.message,
+            retryable: classified.retryable,
             requestId,
             details: {},
           },
@@ -100,7 +100,7 @@ const failureDetail = (
   return { errorName: "UnknownError", errorMessage: String(exception) };
 };
 
-const deliveryError = (error: unknown) => {
+const applicationError = (error: unknown) => {
   if (
     !error ||
     typeof error !== "object" ||
@@ -110,6 +110,20 @@ const deliveryError = (error: unknown) => {
     return null;
   const code = error.code;
   switch (code) {
+    case "SCENE_DRAFT_NOT_DELIVERED":
+      return {
+        code,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        retryable: false,
+        message: "这次生成的场景未通过内容检查。已确认的回答可以继续使用。",
+      };
+    case "SETTINGS_REQUIRED":
+      return {
+        code,
+        status: HttpStatus.CONFLICT,
+        retryable: false,
+        message: "请先完成首次设置，再继续。",
+      };
     case "AI_OPERATION_PROCESSING":
       return {
         code,

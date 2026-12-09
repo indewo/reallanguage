@@ -1,5 +1,8 @@
 import type { Kysely } from "kysely";
-import type { ContentGenerationSettingsReader } from "../application/generate-english-candidates.js";
+import {
+  ContentGenerationSettingsRequiredError,
+  type ContentGenerationSettingsReader,
+} from "../application/generate-english-candidates.js";
 
 interface ContentGenerationSettingsTable {
   user_id: string;
@@ -27,7 +30,8 @@ export class KyselyContentGenerationSettingsReader implements ContentGenerationS
         "style_reference",
       ])
       .where("user_id", "=", accountId)
-      .executeTakeFirstOrThrow();
+      .executeTakeFirst();
+    if (!row) throw new ContentGenerationSettingsRequiredError();
     return {
       formalityLevel: row.formality_level,
       slangEnabled: row.slang_enabled,

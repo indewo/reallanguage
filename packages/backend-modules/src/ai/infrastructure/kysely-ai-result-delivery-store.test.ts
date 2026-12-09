@@ -37,6 +37,32 @@ beforeEach(async () => {
 afterEach(async () => database.destroy());
 
 describe("encrypted temporary AI result delivery", () => {
+  it("ends only the exact stale scene attempt and fences late results without reopening it", async () => {
+    const scene = { ...identity, task: "SCENE_DRAFT_FIDELITY_V1" };
+    const freshScene = { ...scene, commandId: "fresh-scene", providerAttemptId: "attempt-fresh" };
+    const finishedScene = { ...scene, commandId: "finished-scene", providerAttemptId: "attempt-finished" };
+    const unrelated = { ...identity, commandId: "other-task", providerAttemptId: "attempt-other" };
+    await store().claim(scene);
+    await store().claim(finishedScene);
+    await store().complete(finishedScene, { output: "stored" });
+    await store().claim(unrelated);
+    now = new Date(now.getTime() + 4 * 60 * 1000);
+    await store().claim(freshScene);
+    expect(await store().expireStaleSceneAttempt(scene)).toBe(false);
+    now = new Date(now.getTime() + 60 * 1000);
+    expect(await store().expireStaleSceneAttempt({ ...scene, accountId: otherAccountId })).toBe(false);
+    expect(await store().expireStaleSceneAttempt({ ...scene, request: { text: "changed" } })).toBe(false);
+    expect(await store().complete(scene, { output: "late" })).toBe(false);
+    expect(await store().expireStaleSceneAttempt(scene)).toBe(true);
+    expect(await store().expireStaleSceneAttempt(scene)).toBe(true);
+    expect(await store().claim(scene)).toEqual({ status: "EXPIRED" });
+    expect(await store().expireStaleSceneAttempt(freshScene)).toBe(false);
+    expect(await store().expireStaleSceneAttempt(finishedScene)).toBe(false);
+    expect(await store().claim(finishedScene)).toEqual({ status: "COMPLETED", result: { output: "stored" } });
+    expect(await store().expireStaleSceneAttempt(unrelated)).toBe(false);
+    expect(await store().claim(unrelated)).toEqual({ status: "PROCESSING" });
+  });
+
   it("permits speech regeneration only after exact completed audio expires, or exact failure, without reopening deliveries", async () => {
     const speech = { ...identity, task: "TTS_RENDER_V1" };
     expect(await store().canRegenerateSpeech(speech)).toBe(false);

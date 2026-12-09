@@ -19,6 +19,14 @@ import type {
 const algorithm = "AES-256-GCM/HKDF-SHA256/v1";
 const purpose = "reallanguage:ai:result-delivery:v1";
 const ttlMilliseconds = 24 * 60 * 60 * 1000;
+// Every scene supplier invocation is individually bounded well below five
+// minutes. A crashed API process must not leave the user waiting for 24 hours.
+const sceneAttemptTimeoutMs = 5 * 60 * 1000;
+const boundedSceneTasks = new Set([
+  "SCENE_DIALOGUE_TURN_V1",
+  "SCENE_ARTICLE_DRAFT_V1",
+  "SCENE_DRAFT_FIDELITY_V1",
+]);
 type Row = {
   request_digest: string;
   provider_attempt_id: string;
@@ -115,6 +123,17 @@ export class KyselyAiResultDeliveryStore
     };
   }
 
+  public async expireStaleSceneAttempt(identity: AiDeliveryIdentity) {
+    if (!boundedSceneTasks.has(identity.task)) return false;
+    const deadline = new Date(this.clock.now().getTime() - sceneAttemptTimeoutMs);
+    const expired = await sql`update ai.result_deliveries set status='EXPIRED'
+      where user_id=${identity.accountId} and task=${identity.task} and command_id=${identity.commandId}
+      and provider_attempt_id=${identity.providerAttemptId} and request_digest=${requestDigest(identity)}
+      and ((status='PROCESSING' and created_at <= ${deadline}) or status='EXPIRED')
+      returning command_id`.execute(this.database);
+    return expired.rows.length === 1;
+  }
+
   public async readExisting(
     query: ExistingAiDeliveryQuery,
   ): Promise<ExistingAiDelivery> {
@@ -199,11 +218,14 @@ export class KyselyAiResultDeliveryStore
       cipher.final(),
     ]);
     const payload = Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]);
+    const now = this.clock.now();
+    const deadline = new Date(now.getTime() - sceneAttemptTimeoutMs);
+    const timely = boundedSceneTasks.has(identity.task) ? sql`and created_at > ${deadline}` : sql``;
     const saved = await sql`update ai.result_deliveries set status='COMPLETED',
       result_ciphertext=${payload},algorithm=${algorithm},key_version=${this.source.version}
       where user_id=${identity.accountId} and task=${identity.task} and command_id=${identity.commandId}
       and provider_attempt_id=${identity.providerAttemptId} and request_digest=${requestDigest(identity)}
-      and status='PROCESSING' and expires_at > ${this.clock.now()} returning command_id`.execute(
+      and status='PROCESSING' and expires_at > ${now} ${timely} returning command_id`.execute(
       this.database,
     );
     return saved.rows.length === 1;

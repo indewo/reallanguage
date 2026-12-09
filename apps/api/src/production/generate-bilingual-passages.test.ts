@@ -213,3 +213,131 @@ it("asks for correction when a short dialogue question is changed into an answer
   expect(attempts).toBe(2);
   expect(result.paragraphs[0]?.textEn).toBe(textEn);
 });
+
+describe("confirmed AI-scene dialogue", () => {
+  const source =
+    "用户：样品已经寄出。质检报告还差一份，周四下午能补交吗？\n对方：我先查一下时间安排。";
+  const scene = {
+    ...cmd,
+    text: source,
+    sourceType: "AI_SCENE" as const,
+    contentShape: "DIALOGUE" as const,
+  };
+  const translations = (
+    question: string,
+    first = "The sample has been shipped.",
+  ) => ({
+    turns: [
+      {
+        id: 0,
+        sentences: [
+          { id: 0, textEn: first },
+          { id: 1, textEn: question },
+        ],
+      },
+      {
+        id: 1,
+        sentences: [{ id: 0, textEn: "Let me check the schedule first." }],
+      },
+    ],
+  });
+  const correctQuestion =
+    "We're still missing one inspection report. Could I submit it Thursday afternoon?";
+
+  it("uses fixed keys when a model reply merges or omits dialogue turns", async () => {
+    let attempts = 0;
+    const result = await generateBilingualPassages(scene, safety, async (task, input) => {
+      if (task.includes("FIDELITY")) return { faithful: true };
+      if (++attempts === 1) return { turns: [] };
+      expect(input.sentenceKeys).toEqual(["turn_0_sentence_0", "turn_0_sentence_1", "turn_1_sentence_0"]);
+      return { translations: {
+        turn_0_sentence_0: "The sample has been shipped.",
+        turn_0_sentence_1: correctQuestion,
+        turn_1_sentence_0: "Let me check the schedule first.",
+      }};
+    });
+    expect(result.paragraphs.map((p) => p.textZh)).toEqual(source.split("\n"));
+    expect(result.paragraphs[0]?.textEn).toContain(correctQuestion);
+  });
+
+  it.each([
+    [
+      "reports speech",
+      translations(
+        correctQuestion,
+        "The user said: The sample has been shipped.",
+      ),
+      "旁白",
+    ],
+    [
+      "reverses a request's actor",
+      translations(
+        "We're still missing one inspection report. Could you submit it Thursday afternoon?",
+      ),
+      "行为主体",
+    ],
+  ])(
+    "corrects output that %s, then delivers exact Chinese, separated turns and direct English",
+    async (_issue, wrong, hint) => {
+      let attempts = 0;
+      const result = await generateBilingualPassages(
+        scene,
+        safety,
+        async (task, input, id) => {
+          expect(id).toMatch(/^bp-scene-dialogue-v1-/u);
+          if (task.includes("WORDING")) {
+            attempts++;
+            expect(input.sceneDialogue).toBe(true);
+            expect(JSON.stringify(input.turns)).not.toMatch(/用户：|对方：/u);
+            expect(input.turns).toMatchObject([
+              {
+                speaker: "USER",
+                sentences: [
+                  { textZh: "样品已经寄出。" },
+                  { textZh: "质检报告还差一份，周四下午能补交吗？" },
+                ],
+              },
+              { speaker: "OTHER" },
+            ]);
+            if (attempts === 1) return wrong;
+            expect(input.correction).toContain(hint);
+            return translations(correctQuestion);
+          }
+          expect(task).toContain("FIDELITY");
+          return { faithful: true };
+        },
+      );
+      expect(attempts).toBe(2);
+      expect(result.paragraphs.map((p) => p.textZh)).toEqual(
+        source.split("\n"),
+      );
+      expect(result.paragraphs[0]?.sentences).toEqual([
+        {
+          textEn: "The sample has been shipped.",
+          textZh: "用户：样品已经寄出。",
+        },
+        {
+          textEn: correctQuestion,
+          textZh: "质检报告还差一份，周四下午能补交吗？",
+        },
+      ]);
+    },
+  );
+});
+
+it("translates confirmed AI-scene articles without asking the model to reconstruct the Chinese", async () => {
+  const text = "我第一次见到邻居。\n我邀请她周六去二手书市。";
+  const result = await generateBilingualPassages({
+    ...cmd, text, sourceType: "AI_SCENE", contentShape: "ARTICLE",
+  }, safety, async (task, input) => {
+    expect(input.sceneArticle).toBe(true);
+    if (task.includes("FIDELITY")) return { faithful: true };
+    expect(input.sentenceKeys).toEqual(["turn_0_sentence_0", "turn_1_sentence_0"]);
+    return { translations: {
+      turn_0_sentence_0: "I met my neighbor for the first time.",
+      turn_1_sentence_0: "I invited her to go to the secondhand book market on Saturday.",
+    }};
+  });
+  expect(result.paragraphs.map((paragraph) => paragraph.textZh)).toEqual(text.split("\n"));
+  expect(result.paragraphs[1]?.sentences[0]?.textEn).toContain("on Saturday");
+});

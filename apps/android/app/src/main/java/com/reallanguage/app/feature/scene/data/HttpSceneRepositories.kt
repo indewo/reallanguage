@@ -267,6 +267,8 @@ class HttpSceneFormationRepositories(
     }
 
     override suspend fun generate(request: SceneGenerationRequest, commandId: String): SceneGenerationResult {
+        currentCoroutineContext().ensureActive()
+        if (!questionOwnerIsActive()) return SceneGenerationResult.Failed
         val token = runtime.accessToken ?: return SceneGenerationResult.Failed
         return runCatching {
             val body = JSONObject().put("task", request.task.taskId)
@@ -277,11 +279,19 @@ class HttpSceneFormationRepositories(
                 .apply { if (request.previousUnits.isNotEmpty()) put("previousUnits", JSONArray(request.previousUnits.map(SceneDraftUnit::json))) }
                 .toString()
             val response = transport.execute(authorized("POST", "/api/v1/sources/scenes/drafts", body, token))
+            currentCoroutineContext().ensureActive()
+            if (!questionOwnerIsActive()) return@runCatching SceneGenerationResult.Failed
             if (response.statusCode != 200) {
                 val code = runCatching { JSONObject(response.body).optJSONObject("error")?.optString("code") }
                     .getOrNull()?.takeIf { it.matches(Regex("[A-Z_]{1,64}")) } ?: "UNKNOWN"
                 android.util.Log.w("RLSceneDraft", "HTTP ${response.statusCode} code=$code")
-                return@runCatching SceneGenerationResult.Failed
+                return@runCatching when (code) {
+                    "AI_OPERATION_PROCESSING" -> SceneGenerationResult.Processing
+                    "AI_OPERATION_EXPIRED", "SCENE_DRAFT_NOT_DELIVERED" -> SceneGenerationResult.RetryableWithNewCommand
+                    "AI_CHARGE_RECONCILIATION_REQUIRED", "AI_OPERATION_FAILED", "IDEMPOTENCY_KEY_REUSED" ->
+                        SceneGenerationResult.AwaitingReconciliation
+                    else -> SceneGenerationResult.Failed
+                }
             }
             val value = JSONObject(response.body)
             val type = SceneContentType.valueOf(value.getString("contentType"))

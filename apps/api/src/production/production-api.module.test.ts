@@ -98,6 +98,11 @@ describe("production API module", () => {
     const reader = app.get<ReadVersionedSettings>(
       READ_VERSIONED_SETTINGS_APPLICATION,
     );
+    const generationSettings = new KyselyContentGenerationSettingsReader(database);
+    await expect(generationSettings.read(accountId)).rejects.toMatchObject({
+      code: "SETTINGS_REQUIRED",
+    });
+    expect(await reader.execute({ accountId })).toBeNull();
     await initial.execute({ accountId, settings });
     expect(
       await updater.execute({
@@ -112,7 +117,7 @@ describe("production API module", () => {
       rowVersion: 2,
     });
     expect(
-      await new KyselyContentGenerationSettingsReader(database).read(accountId),
+      await generationSettings.read(accountId),
     ).toEqual({
       formalityLevel: 5,
       slangEnabled: settings.slangEnabled,

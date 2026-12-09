@@ -22,7 +22,12 @@ fun SceneGenerationScreen(state: SceneGenerationUiState, onAction: (SceneGenerat
     modifier: Modifier = Modifier) {
     PaperProcessingScreen(
         modifier = modifier.testTag("scene-generation-workspace"),
-        title = if (state.error == null) "正在生成场景内容" else "暂时无法生成",
+        title = when (state.error) {
+            null -> "正在生成场景内容"
+            SceneGenerationError.STILL_PROCESSING -> "场景仍在生成"
+            SceneGenerationError.AWAITING_RECONCILIATION -> "正在核对生成结果"
+            else -> "暂时无法生成"
+        },
         topic = state.session.start.displayTopic(),
         stages = listOf(
             ProcessPaperStage("整理信息", Icons.Outlined.Description, completed = "已整理"),
@@ -31,8 +36,18 @@ fun SceneGenerationScreen(state: SceneGenerationUiState, onAction: (SceneGenerat
         ),
         active = state.stage,
         busy = state.generating,
-        error = state.error?.let { "可重试生成，或返回修改回答。" },
-        retryLabel = "重试生成",
+        error = when (state.error) {
+            null -> null
+            SceneGenerationError.STILL_PROCESSING -> "回答已保留，可以继续查询这次生成。"
+            SceneGenerationError.REQUEST_ENDED -> "上次生成没有可用结果，可以用原回答重新生成。"
+            SceneGenerationError.AWAITING_RECONCILIATION -> "回答已保留，可以稍后查询原请求。"
+            SceneGenerationError.GENERATION_FAILED -> "可重试生成，或返回修改回答。"
+        },
+        retryLabel = when (state.error) {
+            SceneGenerationError.STILL_PROCESSING, SceneGenerationError.AWAITING_RECONCILIATION -> "查询原请求"
+            SceneGenerationError.REQUEST_ENDED -> "重新生成"
+            else -> "重试生成"
+        },
         backLabel = "返回修改问答",
         onRetry = { onAction(SceneGenerationAction.RetryRequested) },
         onBack = { onAction(SceneGenerationAction.ReturnRequested) },

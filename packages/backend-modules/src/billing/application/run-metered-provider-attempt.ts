@@ -69,6 +69,26 @@ export class RunMeteredProviderAttempt {
       quote.maximumChargeFen <= 0
     )
       throw new AiChargeReconciliationRequiredError();
+    const identity = {
+      accountId: command.accountId,
+      commandId: command.commandId,
+      task: command.task,
+      providerAttemptId: quote.providerAttemptId,
+      request: {
+        input: command.input,
+        operationId: command.operationId,
+        callType: command.callType,
+      },
+    };
+    const rejectStalledScene = async () => {
+      if (await this.deliveries.expireStaleSceneAttempt?.(identity)) {
+        // A supplier might have accepted the request before the process died.
+        // Retain the uncertain hold for reconciliation, with no automatic retry.
+        await this.charges.requireReconciliation(quote.providerAttemptId);
+        throw new AiDeliveryUnavailableError("EXPIRED");
+      }
+    };
+    await rejectStalledScene();
     const reservation = await this.charges.reserve({
       accountId: command.accountId,
       providerAttemptId: quote.providerAttemptId,
@@ -81,20 +101,11 @@ export class RunMeteredProviderAttempt {
     if (
       reservation.status === "RELEASED" ||
       reservation.status === "RECONCILIATION_REQUIRED"
-    )
+    ) {
+      await rejectStalledScene();
       throw new AiChargeReconciliationRequiredError();
+    }
     let result: Awaited<ReturnType<MeteredProviderGateway["execute"]>>;
-    const identity = {
-      accountId: command.accountId,
-      commandId: command.commandId,
-      task: command.task,
-      providerAttemptId: quote.providerAttemptId,
-      request: {
-        input: command.input,
-        operationId: command.operationId,
-        callType: command.callType,
-      },
-    };
     const delivery = await this.deliveries.claim(identity);
     if (delivery.status === "COMPLETED") {
       // Only authenticated, account-scoped stored envelopes enter this path.
@@ -134,8 +145,10 @@ export class RunMeteredProviderAttempt {
     if (
       delivery.status === "CLAIMED" &&
       !(await this.deliveries.complete(identity, result))
-    )
+    ) {
+      await rejectStalledScene();
       throw new AiChargeReconciliationRequiredError();
+    }
     const settlement = await this.charges.settle(result.receipt);
     if (!settlement || settlement.status !== "SETTLED")
       throw new AiChargeReconciliationRequiredError();

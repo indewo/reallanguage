@@ -72,6 +72,8 @@ const leadingEnglishRole = new RegExp(
   `^(?:Other\\s*[:：]|${englishRole.source})\\s*`,
   "iu",
 );
+const reportedSpeech =
+  /^\s*(?:the\s+)?(?:user|other party|other person|speaker(?:\s+\w+)?|customer|assistant|clerk|cashier|barista|interlocutor)\s+(?:said|says|asked|asks|replied|replies|responded|responds)\b[\s,:：]*/iu;
 
 function readDraft(raw: unknown, source: string): BatchDraft[] {
   const paragraphs = object(raw).paragraphs;
@@ -188,6 +190,195 @@ function readUnits(
   });
 }
 
+type SceneTurn = {
+  id: number;
+  speaker: "USER" | "OTHER" | null;
+  heading: string;
+  source: string;
+  sentences: { id: number; textZh: string }[];
+};
+
+/** Android supplies confirmed AI-scene dialogue as one headed turn per line. */
+function readSceneTurns(source: string, dialogue: boolean): SceneTurn[] | null {
+  const lines = source.split(/\r?\n/u).filter((line) => line.trim());
+  const turns: SceneTurn[] = [];
+  for (const line of lines) {
+    const parsed = dialogue ? /^\s*(用户|对方)\s*[：:]\s*(\S[\s\S]*)$/u.exec(line) : null;
+    if (dialogue && !parsed) return null;
+    const spoken = (parsed?.[2] ?? line).trim();
+    // Preserve the original clauses. Only complete sentence punctuation opens a
+    // new unit; commas and corresponding arguments stay with their sentence.
+    const sentences = spoken
+      .split(/(?<=[。！？!?])(?=[^。！？!?」』”’"'）)])/u)
+      .map((textZh) => textZh.trim())
+      .filter(Boolean)
+      .map((textZh, id) => ({ id, textZh }));
+    turns.push({
+      id: turns.length,
+      speaker: parsed ? parsed[1] === "用户" ? "USER" : "OTHER" : null,
+      heading: line.trim().slice(0, line.trim().length - spoken.length),
+      source: line.trim(),
+      sentences,
+    });
+  }
+  return turns.length > 0 ? turns : null;
+}
+
+function readTranslatedSceneTurns(
+  raw: unknown,
+  turns: readonly SceneTurn[],
+): Passage[] {
+  const output = object(raw).turns;
+  if (!Array.isArray(output) || output.length !== turns.length)
+    throw new Error("每个说话人回合必须完整保留");
+  return output.map((value, turnIndex) => {
+    const turn = turns[turnIndex]!;
+    const { id, sentences } = object(value);
+    if (
+      id !== turn.id ||
+      !Array.isArray(sentences) ||
+      sentences.length !== turn.sentences.length
+    )
+      throw new Error("每个中文原句必须在同一位置获得一条对应译句");
+    const aligned = sentences.map((sentence, sentenceIndex) => {
+      const source = turn.sentences[sentenceIndex]!;
+      const { id: sentenceId, textEn: translated } = object(sentence);
+      if (
+        sentenceId !== source.id ||
+        !nonempty(translated) ||
+        isHan(translated) ||
+        !/[a-z]/iu.test(translated)
+      )
+        throw new Error("英文译句缺失或不完整");
+      const textEn = translated.trim();
+      if (
+        leadingEnglishRole.test(textEn) ||
+        englishRole.test(textEn) ||
+        reportedSpeech.test(textEn)
+      )
+        throw new Error("直接写角色说出口的话，不能加入用户说或对方问等旁白");
+      if (
+        !isHan(source.textZh) &&
+        normalized(textEn) !== normalized(source.textZh)
+      )
+        throw new Error("原有英文必须逐字保留");
+      if (
+        /[？?][”’"'」』）)]*$/u.test(source.textZh) &&
+        !/\?[”’"'」』）)]*$/u.test(textEn)
+      )
+        throw new Error(questionCorrection);
+
+      const modalActor =
+        /\b(?:can|could|may|should|would|will)\s+(i|we|you)\b/iu
+          .exec(textEn)?.[1]
+          ?.toLowerCase();
+      const question = /[？?][”’"'」』）)]*$/u.test(source.textZh);
+      // For explicit pronouns, and a common omission in a request for the
+      // speaker's own submission, preserve who is being asked to act.
+      const sourceActor =
+        /(?:^|[，,；;])\s*(我们|我|你们|你|您)\s*(?:想问)?\s*(?:可不可以|能不能|是否可以|能否|要不要|可以|能|会|愿意|应该|方便)/u.exec(
+          source.textZh,
+        )?.[1];
+      const selfSubmission =
+        turn.speaker === "USER" &&
+        /(?:能否|能不能|是否可以|能|可以)[^。！？?]{0,15}(?:补交|补发)[^。！？?]{0,12}(?:吗|[？?])/u.test(
+          source.textZh,
+        ) &&
+        !/(?:您|你|对方|他们|请|帮)/u.test(source.textZh);
+      const sourceAsksAddressee =
+        sourceActor === "你" || sourceActor === "您" || sourceActor === "你们";
+      if (
+        question &&
+        modalActor &&
+        ((sourceActor && sourceAsksAddressee !== (modalActor === "you")) ||
+          (selfSubmission && modalActor === "you"))
+      )
+        throw new Error(
+          "保留问句的行为主体。说话人询问自己可不可以做，用 Can I 或 Can we",
+        );
+      return {
+        textEn,
+        textZh:
+          sentenceIndex === 0 ? turn.heading + source.textZh : source.textZh,
+      };
+    });
+    return {
+      textZh: turn.source,
+      textEn: aligned.map((sentence) => sentence.textEn).join(" "),
+      sentences: aligned,
+    };
+  });
+}
+
+async function translateConfirmedScene(
+  turns: SceneTurn[],
+  call: MeteredCall,
+  identity: string,
+  checkActive: () => void,
+): Promise<{ paragraphs: Passage[] }> {
+  // Role identifiers guide voice but never become visible source text sent to
+  // the model. Pair fixed Chinese sentences with model-generated English only.
+  const sourceTurns = turns.map(({ id, speaker, sentences }) => ({
+    id,
+    speaker,
+    sentences,
+  }));
+  const sentenceKeys = sourceTurns.flatMap(({ id, sentences }) =>
+    sentences.map((sentence) => `turn_${id}_sentence_${sentence.id}`),
+  );
+  const article = turns.every(({ speaker }) => speaker === null);
+  let correction = "";
+  let useKeyedOutput = article;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const callId = `bp-scene-${article ? "article" : "dialogue"}-v1-${identity}-${attempt}`;
+    checkActive();
+    const raw = await call(
+      WORDING,
+      { sceneDialogue: true, turns: sourceTurns, correction,
+        ...(article ? { sceneArticle: true } : {}),
+        ...(useKeyedOutput ? { sentenceKeys } : {}) },
+      `${callId}-draft`,
+    );
+    let passages: Passage[];
+    try {
+      const keyed = object(object(raw).translations);
+      const aligned = useKeyedOutput ? {
+        turns: sourceTurns.map(({ id, sentences }) => ({
+          id,
+          sentences: sentences.map((sentence) => ({
+            id: sentence.id,
+            textEn: keyed[`turn_${id}_sentence_${sentence.id}`],
+          })),
+        })),
+      } : raw;
+      passages = readTranslatedSceneTurns(aligned, turns);
+    } catch (failure) {
+      if (attempt === 1) throw failure;
+      correction =
+        failure instanceof Error ? failure.message : "保持原句和说话人";
+      useKeyedOutput = article || /回合必须完整保留|同一位置获得一条/u.test(correction);
+      continue;
+    }
+    const translatedTurns = sourceTurns.map((turn, index) => ({
+      ...turn,
+      sentences: turn.sentences.map((sentence, position) => ({
+        ...sentence,
+        textEn: passages[index]!.sentences[position]!.textEn,
+      })),
+    }));
+    checkActive();
+    const verified = await call(
+      VERIFY,
+      { sceneDialogue: true, turns: translatedTurns, ...(article ? { sceneArticle: true } : {}) },
+      `${callId}-verify-${contentFingerprint(translatedTurns)}`,
+    );
+    if (object(verified).faithful === true) return { paragraphs: passages };
+    correction =
+      "核对每句的行为主体、说话人、语气和原意；问句必须仍是原说话人的问句";
+  }
+  throw new Error("场景翻译未通过原意核验");
+}
+
 export async function generateBilingualPassages(
   command: Command,
   safety: Pick<CheckContentSafety, "execute">,
@@ -247,6 +438,11 @@ export async function generateBilingualPassages(
           safetyCaseId: check.safetyCaseId,
         },
       });
+  }
+  if (command.sourceType === "AI_SCENE") {
+    const turns = readSceneTurns(command.text, command.contentShape === "DIALOGUE");
+    if (turns)
+      return translateConfirmedScene(turns, call, identity, checkActive);
   }
   const drafts: Draft[] = [];
   let priorSource = "";

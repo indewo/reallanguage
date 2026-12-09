@@ -29,6 +29,9 @@ data class SceneGenerationRequest(
 
 sealed interface SceneGenerationResult {
     data class Generated(val draft: SceneGeneratedDraft) : SceneGenerationResult
+    data object Processing : SceneGenerationResult
+    data object RetryableWithNewCommand : SceneGenerationResult
+    data object AwaitingReconciliation : SceneGenerationResult
     data object Failed : SceneGenerationResult
 }
 

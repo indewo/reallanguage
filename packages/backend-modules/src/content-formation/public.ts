@@ -16,6 +16,7 @@ export {
 export { HttpChapterContextProvider } from "./infrastructure/http-chapter-context-provider.js";
 export {
   GenerateEnglishCandidates,
+  ContentGenerationSettingsRequiredError,
   type ContentGenerationSettings,
   type ContentGenerationSettingsReader,
   type EnglishCandidateProvider,

@@ -872,6 +872,27 @@ describe("LocalOpenAiMeteredProvider", () => {
     );
   });
 
+  it("keeps the metered scene request intact while omitting vocabulary from the model payload", async () => {
+    const generateJson = vi.fn().mockResolvedValue({ units: [] });
+    const provider = new LocalOpenAiMeteredProvider({
+      generateJson,
+      transcribe: vi.fn().mockResolvedValue(""),
+    });
+    const input = {
+      settings: { formalityLevel: 3, basicVocabulary: ["walk"], purposeVocabularies: ["commute"] },
+    };
+    const original = structuredClone(input);
+    const request = command("SCENE_ARTICLE_DRAFT_V1", input);
+    const quote = await provider.quote(request);
+
+    await provider.execute({ ...request, providerAttemptId: quote.providerAttemptId });
+
+    expect(input).toEqual(original);
+    expect(generateJson).toHaveBeenCalledWith("SCENE_ARTICLE_DRAFT_V1", {
+      settings: { formalityLevel: 3 },
+    });
+  });
+
   it("splits the complete source without losing punctuation or spaces", async () => {
     const provider = new LocalOpenAiMeteredProvider({
       generateJson: vi.fn().mockResolvedValue({

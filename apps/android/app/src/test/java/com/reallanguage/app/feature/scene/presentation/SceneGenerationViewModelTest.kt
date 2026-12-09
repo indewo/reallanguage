@@ -79,6 +79,31 @@ class SceneGenerationViewModelTest {
         assertEquals(listOf("generate-1", "generate-1"), repository.commandIds)
     }
 
+    @Test fun processingQueriesTheOriginalCommandUntilTheDraftArrives() = runTest {
+        val repository = FakeRepository(SceneGenerationResult.Processing)
+        val viewModel = SceneGenerationViewModel(dialogueSession, "generate-1", repository)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.generating)
+        repository.result = SceneGenerationResult.Generated(dialogueDraft)
+        val effect = async { viewModel.effects.first() }
+        advanceUntilIdle()
+        assertEquals(listOf("generate-1", "generate-1"), repository.commandIds)
+        assertEquals(SceneGenerationEffect.OpenChineseReview(dialogueSession, dialogueDraft), effect.await())
+    }
+
+    @Test fun creatingANewCommandRequiresAnExplicitRetryAfterTheOldResultEnds() = runTest {
+        val repository = FakeRepository(SceneGenerationResult.RetryableWithNewCommand)
+        val viewModel = SceneGenerationViewModel(dialogueSession, "generate-1", repository)
+        advanceUntilIdle()
+        assertEquals(SceneGenerationError.REQUEST_ENDED, viewModel.uiState.value.error)
+        assertEquals(listOf("generate-1"), repository.commandIds)
+        repository.result = SceneGenerationResult.Generated(dialogueDraft)
+        viewModel.onAction(SceneGenerationAction.RetryRequested)
+        advanceUntilIdle()
+        assertEquals(2, repository.commandIds.distinct().size)
+        assertEquals(repository.requests[0], repository.requests[1])
+    }
+
     @Test fun failedGenerationCanReturnToQuestionsWithWholeSession() = runTest {
         val viewModel = SceneGenerationViewModel(dialogueSession, "generate-1", FakeRepository(SceneGenerationResult.Failed))
         advanceUntilIdle()

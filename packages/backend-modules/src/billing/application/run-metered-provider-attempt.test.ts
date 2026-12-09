@@ -39,6 +39,30 @@ const command = {
 };
 
 describe("RunMeteredProviderAttempt", () => {
+  it("returns an expired scene delivery without sending or reserving a duplicate supplier call", async () => {
+    const requireReconciliation = vi.fn().mockResolvedValue(true);
+    const reserve = vi.fn();
+    const execute = vi.fn();
+    const expireStaleSceneAttempt = vi.fn().mockResolvedValue(true);
+    const application = new RunMeteredProviderAttempt(
+      { reserve, settle: vi.fn(), release: vi.fn(), requireReconciliation },
+      { quote: vi.fn().mockResolvedValue({ providerAttemptId: "attempt-1", maximumChargeFen: 80 }), execute },
+      { ...deliveryStore(), expireStaleSceneAttempt },
+    );
+    await expect(application.execute({ ...command, task: "SCENE_DIALOGUE_TURN_V1" })).rejects.toMatchObject({
+      code: "AI_OPERATION_EXPIRED",
+    });
+    expect(expireStaleSceneAttempt).toHaveBeenCalledWith(expect.objectContaining({
+      accountId: command.accountId,
+      commandId: command.commandId,
+      task: "SCENE_DIALOGUE_TURN_V1",
+      providerAttemptId: "attempt-1",
+    }));
+    expect(requireReconciliation).toHaveBeenCalledExactlyOnceWith("attempt-1");
+    expect(reserve).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("does not retry historical settled attempts which have no deliverable result", async () => {
     const execute = vi.fn();
     const application = new RunMeteredProviderAttempt(

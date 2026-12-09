@@ -3259,9 +3259,7 @@ private fun SceneGenerationRoute(
     )
     val state by generation.uiState.collectAsState()
     LaunchedEffect(generation) {
-        if (route.retryOnEntry && generation.uiState.value.error != null) {
-            generation.onAction(com.reallanguage.app.feature.scene.presentation.SceneGenerationAction.RetryRequested)
-        }
+        if (route.retryOnEntry) generation.retryExistingRequest()
         generation.effects.collect { effect ->
             when (effect) {
                 is SceneGenerationEffect.OpenChineseReview -> onReview(effect.session, effect.draft)

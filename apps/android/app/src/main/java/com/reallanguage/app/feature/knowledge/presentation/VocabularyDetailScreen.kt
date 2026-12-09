@@ -180,7 +180,10 @@ private fun WordMemoryCard(
             if (pronunciationFailed) Text("发音失败，请重试", color = RlColor.Surface, fontSize = 12.sp)
         }
         if (detail?.memory != null) {
-            Box(Modifier.fillMaxWidth().height(124.dp).background(RlColor.NoteContainer), contentAlignment = Alignment.Center) {
+            val bitmap = (image as? VocabularyDetailResult.Ready)?.value?.bitmap
+            val illustrationSize = if (bitmap == null) Modifier.height(124.dp)
+                else Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height)
+            Box(Modifier.fillMaxWidth().then(illustrationSize).background(RlColor.NoteContainer), contentAlignment = Alignment.Center) {
                 when (image) {
                     null -> Column(horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -188,7 +191,7 @@ private fun WordMemoryCard(
                         Text("正在绘制记忆插画", color = RlColor.TextSecondary, fontSize = 13.sp)
                     }
                     is VocabularyDetailResult.Ready -> Image(image.value.bitmap, contentDescription = image.value.memory.caption,
-                        Modifier.fillMaxSize().testTag("vocabulary-mnemonic-image"), contentScale = ContentScale.Fit)
+                        Modifier.fillMaxSize().testTag("vocabulary-mnemonic-image"), contentScale = ContentScale.FillWidth)
                     is VocabularyDetailResult.Failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(image.reason.imageMessage, color = RlColor.TextSecondary, fontSize = 13.sp)
                         when (image.reason) {
