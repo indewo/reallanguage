@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
@@ -14,6 +15,7 @@ import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.EditorialFont
 import com.reallanguage.app.core.designsystem.EditorialPageHeader
 import com.reallanguage.app.core.designsystem.RlPaperBackground
+import com.reallanguage.app.core.designsystem.RlColor
 import com.reallanguage.app.feature.learning.presentation.LearningAction
 import com.reallanguage.app.core.session.SessionRuntime
 import com.reallanguage.app.feature.formation.data.FormationDatabase
@@ -25,34 +27,56 @@ internal val chapterModules = (2..9).map { "LR-0$it" }
 internal val chapterModuleLabels = chapterModules.zip(listOf("基础讲解", "朗读", "手写抄写", "音频听写",
     "整句会说", "句式会说", "完整书写", "场景回应")).toMap()
 
+internal data class ChapterStudyPhase(val label: String, val modules: List<String>)
+
+internal val chapterStudyPhases = listOf(
+    ChapterStudyPhase("理解原句", listOf("LR-02", "LR-03")),
+    ChapterStudyPhase("巩固原句", listOf("LR-04", "LR-05")),
+    ChapterStudyPhase("复述与运用", listOf("LR-06", "LR-07", "LR-08", "LR-09")),
+)
+
+internal fun chapterStudyPhase(module: String): ChapterStudyPhase =
+    chapterStudyPhases.first { module in it.modules }
+
+internal fun crossesStudyPhase(chapter: FixedLearningChapter, focus: String, module: String, nextModule: String, grouped: Boolean): Boolean {
+    if (chapterStudyPhase(module) == chapterStudyPhase(nextModule)) return false
+    if (grouped) return true
+    // Previously started chapters still alternate reading and copying by sentence.
+    if (module == "LR-04" && nextModule == "LR-03") return false
+    return module != "LR-03" || nextModule != "LR-04" ||
+        chapter.sentences.lastOrNull { it.isFocus }?.sentenceId == focus
+}
+
+internal data class ChapterStudySelection(val modules: Set<String>, val groupedOrder: Boolean)
+
+internal val defaultChapterStudySelection = ChapterStudySelection(chapterModules.toSet(), groupedOrder = false)
+
 internal data class StudyMilestone(val module: String, val destination: HomeDiaryRoute, val fullPlan: Boolean)
 
 @Composable
 internal fun StudyMilestoneScreen(milestone: StudyMilestone, onContinue: () -> Unit, onBack: () -> Unit,
     onLater: (() -> Unit)? = null) {
     val next = milestone.destination as? HomeDiaryRoute.ResumeLearning
+    val phase = chapterStudyPhase(milestone.module)
     val message = if (next == null) {
-        if (milestone.fullPlan) "一章练下来了，辛苦了！" else "今天先练到这儿。"
-    } else when (milestone.module) {
-        "LR-02" -> "这句先记个大概就行。"
-        "LR-03" -> "刚才那句，你读下来了。"
-        "LR-04" -> "两遍都写完了，真棒！"
-        "LR-05" -> "一整句听写下来，不容易。"
-        "LR-06" -> "没看英文，你也开口说了。"
-        "LR-07" -> "这个说法，你已经换着场景用过了。"
-        "LR-08" -> "刚才那句英文，是你自己写出来的。"
-        else -> "刚才那段对话，你接上了。"
-    }
+        if (milestone.fullPlan) "一章练下来了，辛苦了！" else "练到这里，辛苦了！"
+    } else "继续加油！"
     RlPaperBackground(showCornerCollage = false) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp)) {
-            EditorialPageHeader(if (next == null) "本章收尾" else chapterModuleLabels.getValue(milestone.module), onBack)
+            EditorialPageHeader(if (next == null) "本章收尾" else "阶段小结", onBack)
             Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Text(message, Modifier.weight(1f), fontFamily = EditorialFont.Serif, fontSize = 30.sp, lineHeight = 42.sp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (next != null) {
+                        Text("${phase.label} · 已结束", color = RlColor.TextSecondary,
+                            fontFamily = EditorialFont.Serif, fontSize = 15.sp)
+                    }
+                    Text(message, color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 30.sp,
+                        lineHeight = 42.sp, fontWeight = FontWeight.Bold)
+                }
                 val art = when {
                     next == null -> R.drawable.rl_v73_review_boundary_books
-                    milestone.module == "LR-05" -> R.drawable.rl_v73_learning_cassette
-                    milestone.module == "LR-03" || milestone.module == "LR-06" -> R.drawable.rl_scene_response_microphone
+                    phase == chapterStudyPhases[1] -> R.drawable.rl_v73_learning_cassette
                     else -> R.drawable.rl_v73_learning_open_book
                 }
                 Image(painterResource(art), null, Modifier.weight(.7f).heightIn(max = 185.dp))
@@ -88,22 +112,25 @@ internal class ChapterStudyPlans(context: Context, private val runtime: SessionR
         check(runtime.accountId == it && runtime.accountEpoch == epoch && runtime.accessToken != null)
     }
 
-    suspend fun load(chapterId: String): Set<String>? = withContext(Dispatchers.IO) {
+    suspend fun load(chapterId: String): ChapterStudySelection? = withContext(Dispatchers.IO) {
         val account = owner()
         FormationDatabase(context).use { helper ->
             helper.readableDatabase.rawQuery(
-                "select modules from chapter_study_plans where account_id=? and chapter_id=?",
+                "select modules,grouped_order from chapter_study_plans where account_id=? and chapter_id=?",
                 arrayOf(account, chapterId),
-            ).use { if (it.moveToFirst()) it.getString(0).split(',').toSet() else null }
+            ).use {
+                if (it.moveToFirst()) ChapterStudySelection(it.getString(0).split(',').toSet(), it.getInt(1) != 0)
+                else null
+            }
         }
     }
 
-    suspend fun save(chapterId: String, modules: Set<String>) = withContext(Dispatchers.IO) {
+    suspend fun save(chapterId: String, modules: Set<String>, groupedOrder: Boolean) = withContext(Dispatchers.IO) {
         val account = owner()
         FormationDatabase(context).use { helper ->
             helper.writableDatabase.execSQL(
-                "insert or ignore into chapter_study_plans(account_id,chapter_id,modules) values(?,?,?)",
-                arrayOf(account, chapterId, chapterModules.filter { it in modules }.joinToString(",")),
+                "insert or ignore into chapter_study_plans(account_id,chapter_id,modules,grouped_order) values(?,?,?,?)",
+                arrayOf<Any>(account, chapterId, chapterModules.filter { it in modules }.joinToString(","), if (groupedOrder) 1 else 0),
             )
         }
     }
@@ -138,13 +165,16 @@ internal fun plannedLearningNext(
     module: String,
     selected: Set<String>,
     returnRoute: HomeDiaryRoute,
+    grouped: Boolean = false,
+    patternFocuses: Set<String>? = null,
 ): HomeDiaryRoute {
-    var candidate = nextLearningStep(chapter, focus, module)
+    var candidate = nextLearningStep(chapter, focus, module, grouped)
     if (module == "LR-08") candidate = HomeDiaryRoute.ResumeLearning(chapter.chapterId, "LR-09", focus)
-    while (candidate != null && candidate.moduleId !in selected) {
+    while (candidate != null && (candidate.moduleId !in selected || (
+            candidate.moduleId == "LR-07" && patternFocuses != null && candidate.stepId !in patternFocuses))) {
         val step = candidate.stepId ?: break
         candidate = if (candidate.moduleId == "LR-08") HomeDiaryRoute.ResumeLearning(chapter.chapterId, "LR-09", step)
-            else nextLearningStep(chapter, step, candidate.moduleId)
+            else nextLearningStep(chapter, step, candidate.moduleId, grouped)
     }
     return candidate ?: HomeDiaryRoute.ChapterResult(chapter, returnRoute = returnRoute)
 }

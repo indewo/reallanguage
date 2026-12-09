@@ -104,8 +104,8 @@ class ReadSpeakLayoutTest {
 
     @Test fun chapterTitleFitsItsMeasuredHeightAtTheSelectedFontScale() {
         render()
-        val title = "第 1 章 · ${context.getString(R.string.read_speak_title)}"
-        val node = compose.onNodeWithText(title, useUnmergedTree = true)
+        val title = context.getString(R.string.read_speak_title)
+        val node = compose.onNodeWithTag("learning-heading-title", useUnmergedTree = true)
         val result = layout(node)
         val bounds = clip(node)
         capture("header")

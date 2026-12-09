@@ -180,9 +180,9 @@ class ChapterResultReinforcementPaperFitTest {
         render(explanation, actions, widthDp = 640f, heightDp = 360f, fontScale = 2f)
         val footer = footerBounds()
         val headingScroll = compose.onNodeWithTag("chapter-result-heading-scroll")
-        val title = compose.onNodeWithText("第 1 章 · 学习结果", useUnmergedTree = true)
+        val title = compose.onNodeWithText("本章结果", useUnmergedTree = true)
         val archive = compose.onNodeWithText("本章已完成并归档", useUnmergedTree = true)
-        assertWholeTextInViewport(title, "第 1 章 · 学习结果", 26f)
+        assertWholeTextInViewport(title, "本章结果", 26f)
         val archiveLayout = measuredText(archive, "本章已完成并归档", 26f)
         assertEquals(2f, archiveLayout.layoutInput.density.fontScale, .001f)
         var gestures = 0
@@ -206,7 +206,7 @@ class ChapterResultReinforcementPaperFitTest {
         }
         assertTrue(returnGestures > 0)
         assertEquals(0f, headingScroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), .01f)
-        assertWholeTextInViewport(title, "第 1 章 · 学习结果", 26f)
+        assertWholeTextInViewport(title, "本章结果", 26f)
         val paragraph = itemText("PATTERN_WRITING", explanation)
         val paragraphLayout = measuredText(paragraph, explanation, 15f)
         assertTrue("Keep a genuinely long paragraph at the original 200% size", paragraphLayout.lineCount > 6)

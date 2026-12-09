@@ -124,8 +124,9 @@ class ProductionChapterSelectionReentryTest {
 
         // The real remaining choice must still lead to its own chapter, not a failed loader.
         compose.onNodeWithTag("chapter-selection-start-${chapterIds[2]}").assertIsDisplayed().performClick()
-        waitForText("第 3 章 · 共同学习")
-        compose.onNodeWithText("第 3 章 · 共同学习").assertIsDisplayed()
+        waitForText("共同学习")
+        compose.onNodeWithText("共同学习").assertIsDisplayed()
+        compose.onNodeWithText("I take a walk.").assertIsDisplayed()
         compose.onNodeWithText("无法读取已固定章节").assertDoesNotExist()
         assertEquals(listOf(chapterIds[2]), awaitIo { remainingChapterIds(account) })
         assertNoExternalWork()
@@ -178,11 +179,12 @@ class ProductionChapterSelectionReentryTest {
     }
 
     private fun abandonVisibleChapter(number: Int) {
-        waitForText("第 $number 章 · 共同学习")
+        waitForText("共同学习")
         compose.onNodeWithText("退出学习").assertIsDisplayed().performClick()
         waitForTag("learning-exit-abandon")
         compose.onNodeWithTag("learning-exit-abandon").assertIsDisplayed().performClick()
         waitForTag("chapter-abandon-confirm")
+        compose.onNodeWithText("确认放弃第 $number 章？").assertIsDisplayed()
         compose.onNodeWithTag("chapter-abandon-confirm").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(15_000) {
             compose.onAllNodesWithTag("chapter-abandon-confirm").fetchSemanticsNodes().isEmpty()

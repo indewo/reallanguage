@@ -135,16 +135,18 @@ internal fun LearningHeading(
 ) {
     val exitAction = onExit ?: LocalLearningExitAction.current
     val primaryBack = exitAction ?: onBack
+    val titleAccessory = studyProgressTitleAccessory()
     Column(modifier.fillMaxWidth().testTag("learning-heading")) {
         if (primaryBack != null) com.reallanguage.app.core.designsystem.EditorialPageHeader(
             title, primaryBack,
             backLabel = if (exitAction != null) "退出学习" else "返回",
             backContentDescription = if (exitAction != null) "退出学习" else backContentDescription,
             backTestTag = if (exitAction != null) "learning-header-exit" else "editorial-page-back",
-            trailing = trailing, titleTestTag = "learning-heading-title",
+            trailing = trailing, titleTestTag = "learning-heading-title", titleAccessory = titleAccessory,
         ) else {
             Text(title, Modifier.align(Alignment.CenterHorizontally).testTag("learning-heading-title"), color = RlColor.Ink,
                 fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 29.sp, textAlign = TextAlign.Center)
+            if (titleAccessory != null) Box(Modifier.align(Alignment.CenterHorizontally)) { titleAccessory() }
         }
         // These screens have no previous-step action in their footer; keep that distinct callback reachable.
         if (showPreviousInHeader && exitAction != null && onBack != null) {

@@ -72,8 +72,8 @@ class DevelopmentPreviewScreenTest {
             }
         }
         val title = when (destination) {
-            "AUDIO_DICTATION" -> "第 1 章 · 音频听写"
-            "COMPLETE_WRITING" -> "第 1 章 · 完整书写"
+            "AUDIO_DICTATION" -> "音频听写"
+            "COMPLETE_WRITING" -> "完整书写"
             "DIARY_INPUT" -> "写日记"
             else -> "选择学习目标"
         }

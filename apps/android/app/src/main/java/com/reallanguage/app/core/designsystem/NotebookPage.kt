@@ -43,14 +43,15 @@ internal val NeutralNotebookPaper = ColorFilter.colorMatrix(ColorMatrix().apply 
 /** Shared blank material, with actual text and controls laid out above it. */
 @Composable
 internal fun NotebookPage(title: String, onBack: () -> Unit, backLabel: String = "返回",
-    footer: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    footer: @Composable () -> Unit = {}, titleAccessory: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Image(painterResource(R.drawable.rl_notebook_blank_20261124), null,
             Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
             .padding(start = 28.dp, end = 20.dp, top = 4.dp, bottom = 9.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            EditorialPageHeader(title, onBack, backLabel = backLabel, backTestTag = "ledger-back")
+            EditorialPageHeader(title, onBack, backLabel = backLabel, backTestTag = "ledger-back", titleAccessory = titleAccessory)
             ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontFamily = EditorialFont.Serif,
                 fontSize = 14.sp, lineHeight = 21.sp, color = RlColor.Ink)) {
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp), content = content)

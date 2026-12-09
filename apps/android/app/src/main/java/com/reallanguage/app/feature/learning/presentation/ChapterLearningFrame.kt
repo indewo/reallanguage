@@ -107,7 +107,7 @@ fun ChapterLearningFrame(
         Column(Modifier.weight(1f).fillMaxWidth().testTag("learning-page-scroll-viewport")
             .then(if (fixedPageWithModuleOverflow) Modifier else Modifier.verticalScroll(pageScrollState)),
             verticalArrangement = Arrangement.spacedBy(pageSectionSpacing)) {
-            LearningHeading("第 ${chapter.chapterNumber} 章 · $stageTitle",
+            LearningHeading(stageTitle,
                 Modifier.testTag("learning-page-heading").onSizeChanged { headerHeight = with(density) { it.height.toDp() } }, onBack = onBack)
             LearningSentenceLedger(chapter, currentFocusSentenceId,
                 modifier = Modifier.fillMaxWidth().testTag("learning-context-paper")
@@ -224,11 +224,8 @@ fun ChapterLearningFrame(
                     }
                 }
                 Row(if (showModuleSidebar && !compact) Modifier.weight(rightPaneWeight) else Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StudyProgress()
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically, content = actions)
-                }
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    content = actions)
             }
         }
         }
@@ -427,7 +424,7 @@ fun ChapterWritingFrame(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(pageScroll),
             verticalArrangement = Arrangement.spacedBy(if (fitWorkspaceToViewport) 4.dp else 8.dp)) {
-            LearningHeading("第 ${chapter.chapterNumber} 章 · $stageTitle",
+            LearningHeading(stageTitle,
                 Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } }, onBack = onBack)
             LearningSentenceLedger(chapter, currentFocusSentenceId, Modifier.fillMaxWidth().testTag("learning-context-paper")
                 .onSizeChanged { ledgerHeight = with(density) { it.height.toDp() } },

@@ -70,8 +70,9 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
     })
     val scroll = androidx.compose.runtime.key(state.taskIndex, state.roundIndex) { rememberScrollState() }
     com.reallanguage.app.core.designsystem.NotebookPage(
-        "第 ${state.chapter.chapterNumber} 章 · 场景回应",
+        stringResource(R.string.scene_response_title),
         onExit ?: LocalLearningExitAction.current ?: { onAction(SceneResponseAction.BackRequested) }, "退出学习",
+        titleAccessory = studyProgressTitleAccessory(),
         footer = {
             Row(Modifier.fillMaxWidth().testTag("scene-response-footer"), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {

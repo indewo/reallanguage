@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reallanguage.app.R
@@ -27,8 +28,8 @@ internal fun PatternNotebookFrame(state: PatternSpeakingUiState, scroll: ScrollS
     onBack: () -> Unit, targetAssessment: @Composable (LockedSpeakingPattern) -> Unit,
     pinSample: Boolean, onPronounce: () -> Unit,
     footer: @Composable RowScope.() -> Unit, content: @Composable () -> Unit) {
-    NotebookPage("第 ${state.chapter.chapterNumber} 章 · 句式会说",
-        LocalLearningExitAction.current ?: onBack, "退出学习", footer = {
+    NotebookPage(stringResource(R.string.pattern_speaking_title),
+        LocalLearningExitAction.current ?: onBack, "退出学习", titleAccessory = studyProgressTitleAccessory(), footer = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(.25f)) {

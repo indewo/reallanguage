@@ -300,7 +300,7 @@ class ProductionSceneResponseArchiveJourneyTest {
         }
         waitTag("chapter-result-summary")
         compose.onNodeWithText("本章已完成并归档").assertIsDisplayed()
-        compose.onNodeWithText("第 1 章 · 学习结果").assertIsDisplayed()
+        compose.onNodeWithText("本章结果").assertIsDisplayed()
         captureJourneyFrame("32-archived-result", "chapter-result-summary")
         val archived = awaitIo { assertArchived(); allRows() }
         assertFixtureBudget()
@@ -314,7 +314,7 @@ class ProductionSceneResponseArchiveJourneyTest {
         compose.onNodeWithText("这份日记还有 1 个未开始章节").assertIsDisplayed()
         captureJourneyFrame("33-next-chapter", "chapter-selection-start-$nextChapterId")
         compose.onNodeWithTag("chapter-selection-start-$nextChapterId").assertIsDisplayed().performClick()
-        waitText("第 2 章 · 共同学习")
+        waitText("共同学习")
         compose.onNodeWithTag("chapter_entry_sentences").assertIsDisplayed()
         compose.onNodeWithText(nextChinese, substring = true).assertExists()
         compose.onNodeWithTag("chapter_entry_start").assertIsDisplayed().assertIsEnabled().performClick()

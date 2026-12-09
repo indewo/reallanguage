@@ -85,6 +85,27 @@ private fun explanationPreviousRoute(chapter: FixedLearningChapter, focus: Strin
     chapter.previousFocus(focus)?.let { HomeDiaryRoute.ChapterExplanation(chapter, it) }
         ?: HomeDiaryRoute.ChapterLearning(chapter.chapterId, root)
 
+internal fun groupedLearningPrevious(
+    chapter: FixedLearningChapter,
+    module: String,
+    focus: String,
+    selected: Set<String>,
+    patternFocuses: Set<String>,
+    chapterReturnRoute: HomeDiaryRoute,
+): HomeDiaryRoute {
+    val focuses = chapter.sentences.filter { it.isFocus }.map { it.sentenceId }
+    val steps = chapterModules.filter(selected::contains).flatMap { stepModule ->
+        val stepFocuses = when (stepModule) {
+            "LR-07" -> focuses.filter(patternFocuses::contains)
+            "LR-08", "LR-09" -> focuses.take(1)
+            else -> focuses
+        }
+        stepFocuses.map { HomeDiaryRoute.ResumeLearning(chapter.chapterId, stepModule, it) }
+    }
+    val index = steps.indexOfFirst { it.moduleId == module && it.stepId == focus }
+    return steps.getOrNull(index - 1) ?: HomeDiaryRoute.ChapterLearning(chapter.chapterId, chapterReturnRoute)
+}
+
 private fun FixedLearningChapter.previousFocus(focus: String): String? {
     val focuses = sentences.filter { it.isFocus }
     return focuses.getOrNull(focuses.indexOfFirst { it.sentenceId == focus } - 1)?.sentenceId

@@ -176,7 +176,7 @@ class ProductionLearningModuleTransitionTest {
 
     private fun assertFirstSpeakingPage() {
         waitForTag("full-sentence-workspace")
-        compose.onNodeWithText("第 1 章 · 整句会说").assertIsDisplayed()
+        compose.onNodeWithTag("learning-heading-title").assertTextEquals("整句会说").assertIsDisplayed()
         compose.onNodeWithTag("learning-focus-s1").assertExists()
         compose.onNodeWithTag("learning-focus-s2").assertDoesNotExist()
         compose.onNodeWithTag("full-sentence-attempt").assertTextEquals("中英跟读 · 第 1 次")

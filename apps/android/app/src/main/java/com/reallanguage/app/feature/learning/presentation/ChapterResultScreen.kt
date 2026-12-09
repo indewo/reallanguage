@@ -33,7 +33,7 @@ fun ChapterResultScreen(state: ChapterResultUiState, onAction: (ChapterResultAct
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
               .testTag("chapter-result-scroll-viewport"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            LearningHeading(state.chapterNumber?.let { "第 $it 章 · 学习结果" } ?: stringResource(R.string.chapter_result_title),
+            LearningHeading(stringResource(R.string.chapter_result_title),
                 Modifier.testTag("chapter-result-heading-scroll"))
             when {
                 state.archiving -> { CircularProgressIndicator(); Text(stringResource(R.string.chapter_result_archiving)) }

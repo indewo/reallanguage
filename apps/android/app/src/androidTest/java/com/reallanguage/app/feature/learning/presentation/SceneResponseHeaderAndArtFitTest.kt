@@ -242,7 +242,7 @@ class SceneResponseHeaderAndArtFitTest {
 
     private companion object {
         const val VIEWPORT = "scene-header-art-fit-viewport"
-        const val TITLE = "第 1 章 · 场景回应"
+        const val TITLE = "场景回应"
         const val ROUND = "第 3 轮 / 共 3 轮"
         const val EXIT = "退出学习"
         const val HIDDEN_ANSWER = "I felt calmer."

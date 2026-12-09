@@ -1694,12 +1694,14 @@ internal fun HomeProductionFlow(
     val translation = remember(graph) { QuickTranslationState() }
     val studyPlans = remember(graph) { graph.studyPlans() }
     val studyScope = rememberCoroutineScope()
-    var studyModules by remember { mutableStateOf(chapterModules.toSet()) }
+    var studySelection by remember { mutableStateOf(defaultChapterStudySelection) }
+    val studyModules = studySelection.modules
     var milestone by remember { mutableStateOf<StudyMilestone?>(null) }
     var advancing by remember { mutableStateOf(false) }
     var retryPatternAdvance by remember(route) { mutableStateOf<(() -> Unit)?>(null) }
     var revisitedPattern by remember { mutableStateOf<HomeDiaryRoute.PatternSpeaking?>(null) }
     var preparedWriting by remember { mutableStateOf<PreparedWritingEntry?>(null) }
+    var patternFocuses by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(route) {
         if (preparedWriting?.route !== route) preparedWriting = null
         if (revisitedPattern !== route) revisitedPattern = null
@@ -1711,12 +1713,25 @@ internal fun HomeProductionFlow(
         milestone = null
     }
     fun returnFromStudy(current: HomeDiaryRoute): HomeDiaryRoute {
+        if (current is HomeDiaryRoute.ReadWriteCorrection) {
+            return requireNotNull(learningPreviousRoute(current, learningRootReturnRoute))
+        }
         val chapterId = learningCheckpoint(current)?.chapterId
         val previous = previousStudyPages.lastOrNull()?.takeIf { learningCheckpoint(it)?.chapterId == chapterId }
         if (previous != null) {
             previousStudyPages.removeAt(previousStudyPages.lastIndex)
             revisitedPattern = previous as? HomeDiaryRoute.PatternSpeaking
             return previous
+        }
+        if (studySelection.groupedOrder) {
+            val chapter = studyChapter(current)
+            val cursor = learningCheckpoint(current)
+            if (chapter != null && cursor != null) {
+                val focus = learningResumeFocus(chapter, cursor.moduleId, cursor.stepId)
+                if (focus != null) return groupedLearningPrevious(
+                    chapter, cursor.moduleId, focus, studyModules, patternFocuses, learningRootReturnRoute,
+                )
+            }
         }
         return requireNotNull(learningPreviousRoute(current, learningRootReturnRoute))
     }
@@ -1752,31 +1767,21 @@ internal fun HomeProductionFlow(
                 if (skipped) {
                     studyPlans.markSkipped(chapter.chapterId)
                 }
-                var destination = plannedLearningNext(chapter, focus, module, studyModules, from)
+                var destination = plannedLearningNext(chapter, focus, module, studyModules, from, studySelection.groupedOrder)
                 // A focus without a fixed pattern has no LR-07 page to show or put in Back history.
                 while (destination is HomeDiaryRoute.ResumeLearning && destination.moduleId == "LR-07") {
                     val nextFocus = checkNotNull(destination.stepId)
                     if (graph.loadSpeakingPatterns(chapter.chapterId, nextFocus)?.isEmpty() != true) break
-                    destination = plannedLearningNext(chapter, nextFocus, "LR-07", studyModules, from)
+                    destination = plannedLearningNext(chapter, nextFocus, "LR-07", studyModules, from, studySelection.groupedOrder)
                 }
                 if (route === from) {
                     val nextModule = (destination as? HomeDiaryRoute.ResumeLearning)?.moduleId
-                    val previouslySkipped = studyPlans.hasSkipped(chapter.chapterId)
-                    if (route !== from) return@launch
-                    if (!skipped && (nextModule == null || !previouslySkipped) && nextModule != module && (nextModule != "LR-04" || module != "LR-03" ||
-                            chapter.sentences.lastOrNull { it.isFocus }?.sentenceId == focus) &&
-                        (nextModule != "LR-03" || module != "LR-04")) {
-                        val hasPatterns = graph.loadWritingTargets(chapter.chapterId)?.any {
-                            it.type == com.reallanguage.app.feature.learning.domain.WritingTargetType.PATTERN
-                        } ?: true
-                        val fullPlan = studyModules.size == chapterModules.size - if (hasPatterns) 0 else 1
-                        if (route === from) {
-                            if (previousStudyPages.lastOrNull() !== from) previousStudyPages.add(from)
-                            milestone = StudyMilestone(module, destination, fullPlan && !previouslySkipped)
-                        }
-                    } else if (destination is HomeDiaryRoute.ChapterResult) {
-                        if (previousStudyPages.lastOrNull() !== from) previousStudyPages.add(from)
-                        milestone = StudyMilestone(module, destination, false)
+                    val finishedChapter = destination is HomeDiaryRoute.ChapterResult
+                    if (finishedChapter || (!skipped && nextModule != null &&
+                            crossesStudyPhase(chapter, focus, module, nextModule, studySelection.groupedOrder))) {
+                        val fullPlan = finishedChapter && !skipped && !studyPlans.hasSkipped(chapter.chapterId) &&
+                            studyModules.containsAll(chapterModules.filter { it != "LR-07" || patternFocuses.isNotEmpty() })
+                        if (route === from) milestone = StudyMilestone(module, destination, fullPlan)
                     } else if (openStudyDestination(from, destination)) {
                         if (previousStudyPages.lastOrNull() !== from) previousStudyPages.add(from)
                     }
@@ -1991,10 +1996,15 @@ internal fun HomeProductionFlow(
     val nextStudyLabel = studyPage?.takeIf { it.moduleId in chapterModules }?.let { cursor ->
         studyChapter(route)?.let { chapter ->
             learningResumeFocus(chapter, cursor.moduleId, cursor.stepId)?.let { focus ->
-                when (val next = plannedLearningNext(chapter, focus, cursor.moduleId, studyModules, route)) {
+                val next = plannedLearningNext(chapter, focus, cursor.moduleId, studyModules, route,
+                    studySelection.groupedOrder, patternFocuses)
+                when (next) {
                     is HomeDiaryRoute.ResumeLearning -> {
                         val label = chapterModuleLabels.getValue(next.moduleId)
-                        if (next.stepId != focus && next.moduleId in setOf("LR-02", "LR-03", "LR-04")) "下一句 · $label" else "进入$label"
+                        if (next.stepId != focus && (next.moduleId == cursor.moduleId ||
+                                (!studySelection.groupedOrder && next.moduleId == "LR-03" && cursor.moduleId == "LR-04"))) {
+                            "下一句 · $label"
+                        } else "进入$label"
                     }
                     is HomeDiaryRoute.ChapterResult -> "查看本章结果"
                     else -> null
@@ -2038,15 +2048,20 @@ internal fun HomeProductionFlow(
                 }
             }
         },
-        com.reallanguage.app.feature.learning.presentation.LocalStudyProgress provides studyPage?.moduleId?.takeIf { it in studyModules }?.let {
-            (chapterModules.filter(studyModules::contains).indexOf(it) + 1) to studyModules.size
+        com.reallanguage.app.feature.learning.presentation.LocalStudyProgress provides studyPage?.moduleId?.takeIf { it in studyModules }?.let { module ->
+            val phase = chapterStudyPhase(module)
+            val modules = chapterModules.filter(studyModules::contains)
+            val stageNumber = chapterStudyPhases.indexOf(phase) + 1
+            com.reallanguage.app.feature.learning.presentation.StudyProgressState(
+                "第 ${stageNumber} 阶段 · ${phase.label}", modules.indexOf(module) + 1, modules.size,
+            )
         },
     ) {
     com.reallanguage.app.feature.learning.presentation.LearningCheckpointGate(
         checkpoint,
         pageLearningCheckpoints,
         onReturn = {
-            route = learningPreviousRoute(route, learningRootReturnRoute) ?: HomeDiaryRoute.Home
+            route = if (studyChapter(route) != null) returnFromStudy(route) else HomeDiaryRoute.Home
         },
         alreadySaved = preparedWriting?.route === route,
     ) {
@@ -2065,7 +2080,10 @@ internal fun HomeProductionFlow(
                 val from = route
                 studyScope.launch {
                     try {
-                        if (openStudyDestination(from, currentMilestone.destination)) milestone = null
+                        if (openStudyDestination(from, currentMilestone.destination)) {
+                            if (previousStudyPages.lastOrNull() !== from) previousStudyPages.add(from)
+                            milestone = null
+                        }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -2088,6 +2106,7 @@ internal fun HomeProductionFlow(
                             )
                             if (saved == CheckpointSaveResult.Saved && milestone == currentMilestone) {
                                 milestone = null
+                                previousStudyPages.clear()
                                 route = HomeDiaryRoute.Home
                             } else if (milestone == currentMilestone) {
                                 android.widget.Toast.makeText(context, "未能保存进度，请重试", android.widget.Toast.LENGTH_SHORT).show()
@@ -2097,7 +2116,6 @@ internal fun HomeProductionFlow(
                         }
                     }
                 }
-                Unit
             }
         })
     } else when (val current = displayedRoute) {
@@ -2328,6 +2346,7 @@ internal fun HomeProductionFlow(
             graph = graph,
             entryId = current.entryId,
             onResume = { chapterId, moduleId, stepId ->
+                previousStudyPages.clear()
                 learningRootReturnRoute = current
                 route = HomeDiaryRoute.ResumeLearning(chapterId, moduleId, stepId)
             },
@@ -2337,8 +2356,20 @@ internal fun HomeProductionFlow(
             LearningRouteLoader(
                 request = current,
                 load = {
-                    studyModules = studyPlans.load(current.chapterId) ?: chapterModules.toSet()
-                    graph.resolveResumeRoute(current.chapterId, current.moduleId, current.stepId)
+                    val selection = studyPlans.load(current.chapterId) ?: defaultChapterStudySelection
+                    val resolved = graph.resolveResumeRoute(current.chapterId, current.moduleId, current.stepId)
+                    if (route === current) {
+                        val patterns = if (current.moduleId in chapterModules || current.stepId == "start") {
+                            graph.loadWritingTargets(current.chapterId).orEmpty()
+                                .filter { it.type == com.reallanguage.app.feature.learning.domain.WritingTargetType.PATTERN }
+                                .map { it.sentenceId }.toSet()
+                        } else emptySet()
+                        if (route === current) {
+                            studySelection = selection
+                            patternFocuses = patterns
+                        }
+                    }
+                    resolved
                 },
                 onReady = { resolved ->
                     if (route == current) {
@@ -2766,6 +2797,7 @@ internal fun HomeProductionFlow(
             onClose = { showLearningExit = false; if (dispatchedReminderHome != null) onReminderHomeConsumed() },
             onHome = {
                 showLearningExit = false
+                milestone = null
                 route = HomeDiaryRoute.Home
             },
             onAbandon = {
@@ -5266,12 +5298,12 @@ private fun ChapterEntryRoute(
         val saved = plans.load(route.chapterId)
         patternUnavailable = !hasPatterns
         available = if (saved == null) applicable else emptySet()
-        selected = saved ?: applicable
+        selected = saved?.modules ?: applicable
     }
     ChapterEntryContent(route.chapterId, graph.chapterEntryFactory(route.chapterId), { chapter, focus ->
         scope.launch {
             val modules = selected ?: return@launch
-            plans.save(chapter.chapterId, modules)
+            plans.save(chapter.chapterId, modules, groupedOrder = true)
             onStart(chapter, focus)
         }
     }, onReturn, selected, available, planReady = selected != null, patternUnavailable = patternUnavailable) { module ->

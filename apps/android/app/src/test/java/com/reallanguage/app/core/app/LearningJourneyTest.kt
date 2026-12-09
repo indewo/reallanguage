@@ -57,4 +57,35 @@ class LearningJourneyTest {
             assertEquals(HomeDiaryRoute.ResumeLearning("chapter", "LR-0${module + 1}", "flow:s1"), nextLearningStep(single, "flow:s1", "LR-0$module"))
         }
     }
+
+    @Test fun groupedPlanFinishesAllReadingBeforeCopyingAndEndsTheFirstPhaseOnlyOnce() {
+        var current = HomeDiaryRoute.ResumeLearning(chapter.chapterId, "LR-03", "flow:s1")
+        val actual = mutableListOf<String>()
+        val boundaries = mutableListOf<String>()
+        while (current.moduleId != "LR-05") {
+            val focus = requireNotNull(current.stepId)
+            actual.add("${current.moduleId}:$focus")
+            val next = requireNotNull(nextLearningStep(chapter, focus, current.moduleId, grouped = true))
+            if (crossesStudyPhase(chapter, focus, current.moduleId, next.moduleId, grouped = true)) boundaries.add(focus)
+            current = next
+        }
+        assertEquals(listOf("LR-03:flow:s1", "LR-03:flow:s2", "LR-03:flow:s3",
+            "LR-04:flow:s1", "LR-04:flow:s2", "LR-04:flow:s3"), actual)
+        assertEquals(listOf("flow:s3"), boundaries)
+    }
+
+    @Test fun groupedPlanCanSkipAWholePhaseAndReturnToTheLastAvailableSentence() {
+        val selected = setOf("LR-02", "LR-03", "LR-07", "LR-08")
+        val startWriting = HomeDiaryRoute.ResumeLearning("chapter", "LR-08", "flow:s1")
+        assertEquals(
+            HomeDiaryRoute.ResumeLearning("chapter", "LR-07", "flow:s1"),
+            plannedLearningNext(chapter, "flow:s3", "LR-03", selected, HomeDiaryRoute.Home, grouped = true),
+        )
+        assertEquals(
+            HomeDiaryRoute.ResumeLearning("chapter", "LR-07", "flow:s2"),
+            groupedLearningPrevious(chapter, startWriting.moduleId, requireNotNull(startWriting.stepId), selected,
+                setOf("flow:s2"), HomeDiaryRoute.Home),
+        )
+        assertFalse(crossesStudyPhase(chapter, "flow:s1", "LR-03", "LR-04", grouped = false))
+    }
 }

@@ -2,6 +2,7 @@ package com.reallanguage.app.feature.learning.presentation
 
 import androidx.compose.ui.test.*
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import android.content.pm.ActivityInfo
@@ -65,8 +66,10 @@ class ChapterEntryScreenTest {
             val chinese = composeRule.onNodeWithTag("learning-chinese-s$index").fetchSemanticsNode().boundsInRoot.center.y
             org.junit.Assert.assertEquals("第 $index 行中英文必须纵向居中对齐", english, chinese, 2f)
         }
-        (0..7).forEach { index ->
-            val bounds = composeRule.onNodeWithTag("chapter_entry_stage_0_$index").assertIsDisplayed()
+        val phases = composeRule.onNodeWithTag("chapter_entry_stages").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("练习安排应在重点句下方", phases.top >= ledgerNode.boundsInRoot.bottom)
+        (2..9).forEach { index ->
+            val bounds = composeRule.onNodeWithTag("chapter_entry_stage_LR-0$index").assertIsDisplayed()
                 .fetchSemanticsNode().boundsInRoot
             org.junit.Assert.assertTrue("Learning path cannot overlap the pinned action", bounds.bottom <= composeRule.onNodeWithTag("chapter_entry_start").fetchSemanticsNode().boundsInRoot.top)
         }
@@ -89,7 +92,7 @@ class ChapterEntryScreenTest {
             RlTheme { ChapterEntryScreen(ChapterEntryUiState(chapter = chapter), actions::add) }
         }
 
-        composeRule.onNodeWithText("第 1 章 · 共同学习").assertIsDisplayed()
+        composeRule.onNodeWithText("共同学习").assertIsDisplayed()
         composeRule.onNodeWithText("重点句 1 / 2").assertIsDisplayed()
         composeRule.onNodeWithTag("chapter_entry_sentences").assertIsDisplayed()
         composeRule.onNodeWithTag("chapter_entry_stages").assertIsDisplayed()
@@ -97,6 +100,38 @@ class ChapterEntryScreenTest {
         composeRule.onNodeWithText("场景回应").assertIsDisplayed()
         composeRule.onNodeWithTag("chapter_entry_start").performClick()
         assert(actions.contains(ChapterEntryAction.StartRequested))
+    }
+
+    @Test
+    fun groupedExerciseChoicesKeepRequiredAndUnavailableStepsLocked() {
+        val chapter = FixedLearningChapter(
+            "c1", 1,
+            listOf(FixedLearningSentence("s1", "I feel ready.", "我准备好了。", true)),
+        )
+        val available = setOf("LR-02", "LR-03", "LR-04", "LR-05", "LR-06", "LR-08", "LR-09")
+        val selection = mutableStateOf(available)
+        composeRule.setContent {
+            RlTheme {
+                ChapterEntryScreen(
+                    ChapterEntryUiState(chapter = chapter),
+                    onAction = {},
+                    selectedModules = selection.value,
+                    availableModules = available,
+                    patternUnavailable = true,
+                    onModuleToggle = { selection.value = selection.value - it },
+                )
+            }
+        }
+
+        val explanations = composeRule.onNodeWithTag("chapter_entry_stage_LR-02")
+        explanations.assert(hasAnyAncestor(hasTestTag("chapter_entry_phase_0"))).assertIsNotEnabled().assertIsOn()
+        composeRule.onNodeWithTag("chapter_entry_stage_LR-04")
+            .assert(hasAnyAncestor(hasTestTag("chapter_entry_phase_1"))).assertIsOn().performClick()
+        composeRule.onNodeWithTag("chapter_entry_stage_LR-04").assertIsOff()
+        composeRule.onNodeWithTag("chapter_entry_stage_LR-07")
+            .assert(hasAnyAncestor(hasTestTag("chapter_entry_phase_2"))).assertIsNotEnabled().assertIsOff()
+        composeRule.onNodeWithText("无句式", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("本次共 6 步").assertIsDisplayed()
     }
 
     @Test
@@ -110,7 +145,7 @@ class ChapterEntryScreenTest {
                 ChapterEntryScreen(ChapterEntryUiState(chapter = chapter), {})
             }
         } }
-        val heading = composeRule.onNodeWithText("第 1 章 · 共同学习").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val heading = composeRule.onNodeWithText("共同学习").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val badge = composeRule.onNodeWithTag("chapter_entry_focus_badge").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val exit = composeRule.onNodeWithTag("learning-header-exit").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         org.junit.Assert.assertTrue("重点句角标应位于标题下方", badge.top >= heading.bottom)
