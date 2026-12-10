@@ -31,6 +31,7 @@ class PatternSpeakingViewModel(
     private val progressStore: LearningProgressStore? = null,
     private val reloadLockedPatterns: (() -> List<LockedSpeakingPattern>?)? = null,
     private val loadRemovedPatterns: suspend () -> List<LockedSpeakingPattern> = { emptyList() },
+    private val plannedScenes: Int? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         PatternSpeakingUiState(
@@ -49,6 +50,7 @@ class PatternSpeakingViewModel(
     private var restoreInProgress = false
 
     init {
+        require(plannedScenes == null || plannedScenes in 1..5)
         if (!patternsReady) {
             mutableUiState.update { it.copy(failureMessageVisible = true) }
         } else if (lockedPatterns.orEmpty().isEmpty()) {
@@ -224,10 +226,22 @@ class PatternSpeakingViewModel(
                             it.copy(stage = PatternSpeakingStage.LOADING, submitting = false, failureMessageVisible = true)
                         }
                     } else {
+                        val selectedExamples = plannedScenes?.let(validExamples::take) ?: validExamples
+                        if (selectedExamples.size != validExamples.size) {
+                            try {
+                                // Recorder authorization checks the exact example set
+                                // recorded in the chapter's progress.
+                                repository.restorePractice(pattern, PatternPracticeSet(pattern.patternId, selectedExamples))
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) {
+                                mutableUiState.update { it.copy(submitting = false, failureMessageVisible = true) }
+                                return@launch
+                            }
+                        }
                         mutableUiState.update {
                             it.copy(
                                 stage = PatternSpeakingStage.READING,
-                                examples = validExamples,
+                                examples = selectedExamples,
                                 completedReadingExampleIds = emptySet(),
                                 responseIndex = 0,
                                 submitting = false,

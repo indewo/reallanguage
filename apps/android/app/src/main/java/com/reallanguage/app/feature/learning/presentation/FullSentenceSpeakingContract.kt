@@ -29,8 +29,10 @@ data class FullSentenceSpeakingUiState(
     val technicalRetryPending: Boolean = false,
     val technicalRetryBlocked: Boolean = false,
     val answerPlaybackFailed: Boolean = false,
+    val plannedRounds: Int = 5,
 ) {
     val isIndependentRetelling: Boolean get() = attemptIndex == 4
+    val currentRoundIndex: Int get() = if (isIndependentRetelling) plannedRounds - 1 else attemptIndex
     val trainingMode: SpeakingTrainingMode?
         get() = when (attemptIndex) {
             0, 1 -> SpeakingTrainingMode.BILINGUAL_FOLLOW

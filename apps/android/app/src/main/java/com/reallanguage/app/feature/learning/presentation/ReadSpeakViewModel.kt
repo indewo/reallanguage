@@ -26,16 +26,18 @@ class ReadSpeakViewModel(
     currentFocusSentenceId: String,
     private val repository: ReadSpeakRepository,
     private val progressStore: LearningProgressStore? = null,
+    requiredReadingCount: Int = 1,
 ) : ViewModel() {
+    init { require(requiredReadingCount in 1..5) }
     private val sentence = chapter.sentences.first { it.sentenceId == currentFocusSentenceId }
     private val wordCount = sentence.textEn.split(Regex("\\s+")).size
     private val mutableUiState = MutableStateFlow(
-        ReadSpeakUiState(chapter, currentFocusSentenceId),
+        ReadSpeakUiState(chapter, currentFocusSentenceId, requiredReadingCount = requiredReadingCount),
     )
     val uiState: StateFlow<ReadSpeakUiState> = mutableUiState.asStateFlow()
     private val effectChannel = Channel<ReadSpeakEffect>(Channel.BUFFERED)
     val effects = effectChannel.receiveAsFlow()
-    private var progressReady = progressStore == null && !repository.requiresFeedbackRecovery
+    private var progressReady = progressStore == null && !repository.requiresFeedbackRecovery && requiredReadingCount == 1
     private val progressMutex = Mutex()
     private var lastSavedProgress: Map<String, String>? = null
     private var failedFeedbackSignal: ReadSpeakCompletionSignal? = null
@@ -83,8 +85,29 @@ class ReadSpeakViewModel(
                 ReadSpeakCompletionSignal.MANUAL_CONFIRMATION,
             )
             ReadSpeakAction.ContinueRequested -> {
-                if (mutableUiState.value.completed) send(ReadSpeakEffect.OpenHandwriting)
+                val current = mutableUiState.value
+                if (current.completed) {
+                    if (current.readingRound < current.requiredReadingCount) nextReadingRound(current)
+                    else send(ReadSpeakEffect.OpenHandwriting)
+                }
             }
+        }
+    }
+
+    private fun nextReadingRound(current: ReadSpeakUiState) {
+        val next = ReadSpeakUiState(current.chapter, current.currentFocusSentenceId, submitting = true,
+            readingRound = current.readingRound + 1, requiredReadingCount = current.requiredReadingCount)
+        mutableUiState.update { it.copy(submitting = true) }
+        viewModelScope.launch {
+            if (!saveProgress(next)) {
+                mutableUiState.update { it.copy(submitting = false) }
+                return@launch
+            }
+            progressReady = try {
+                repository.configureReadingRound(next.readingRound, next.requiredReadingCount)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { false }
+            mutableUiState.update { it.copy(submitting = false, progressFailed = !progressReady) }
         }
     }
 
@@ -180,6 +203,7 @@ class ReadSpeakViewModel(
 
     private fun encodeProgress(state: ReadSpeakUiState) = mapOf(
         "version" to "1", "completed" to state.completed.toString(),
+        "readingRound" to state.readingRound.toString(),
         "highlightedWordCount" to state.highlightedWordCount.toString(),
         "feedbackZh" to state.feedbackZh
             ?.takeUnless(String::isReadSpeakNoAudioCompletionCopy)
@@ -198,12 +222,15 @@ class ReadSpeakViewModel(
                     require(saved["version"] == "1")
                     val completed = saved.getValue("completed").toBooleanStrict()
                     restored = restored.copy(completed = completed,
+                        readingRound = (saved["readingRound"]?.toInt() ?: 1).also { require(it >= 1) }
+                            .coerceAtMost(restored.requiredReadingCount),
                         highlightedWordCount = saved.getValue("highlightedWordCount").toInt().also { require(it in 0..wordCount) },
                         feedbackZh = saved.getValue("feedbackZh").ifEmpty { null }
                             ?.takeUnless(String::isReadSpeakNoAudioCompletionCopy),
                         captureFailed = !completed && saved.getValue("interrupted").toBooleanStrict(),
                     )
                 }
+                require(repository.configureReadingRound(restored.readingRound, restored.requiredReadingCount))
                 when (val recovery = repository.restoreFeedback()) {
                     ReadSpeakFeedbackRecovery.None -> Unit
                     ReadSpeakFeedbackRecovery.Unavailable -> error("Original feedback recovery is unavailable")
@@ -239,16 +266,20 @@ class ReadSpeakViewModel(
         }
     }
 
-    private suspend fun saveProgress(): Boolean {
-        val store = progressStore ?: return true
+    private suspend fun saveProgress(next: ReadSpeakUiState? = null): Boolean {
+        val store = progressStore
+        if (store == null) {
+            if (next != null) mutableUiState.value = next
+            return true
+        }
         if (!progressReady) return false
         return progressMutex.withLock {
-            val snapshot = encodeProgress(mutableUiState.value)
+            val snapshot = encodeProgress(next ?: mutableUiState.value)
             val saved = if (snapshot == lastSavedProgress) true else try { store.write(snapshot) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { false }
             if (saved) lastSavedProgress = snapshot
-            mutableUiState.update { it.copy(progressFailed = !saved) }
+            mutableUiState.update { if (saved && next != null) next else it.copy(progressFailed = !saved) }
             saved
         }
     }

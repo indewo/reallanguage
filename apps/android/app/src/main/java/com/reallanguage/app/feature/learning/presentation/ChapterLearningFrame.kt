@@ -270,6 +270,7 @@ internal fun LearningSentenceLedger(
     preserveHoleAspect: Boolean = true,
     uniformColumnGrid: Boolean = false,
     overviewRowMinHeight: Dp = 0.dp,
+    rowScrollState: ScrollState? = null,
     interactiveEnglishContent: (@Composable (FixedLearningSentence, Modifier) -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier) {
@@ -297,7 +298,12 @@ internal fun LearningSentenceLedger(
                     srcOffset = IntOffset(28, 128), srcSize = IntSize(2116, 466)), null,
                     Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
             }
-            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 10.dp, top = 7.dp, bottom = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(if (rowScrollState != null) Modifier.verticalScroll(rowScrollState) else Modifier)
+                    .padding(start = 24.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 val visibleSentences = if (focusOnly) chapter.sentences.filter {
                     it.isFocus && it.sentenceId == currentFocusSentenceId
                 } else chapter.sentences

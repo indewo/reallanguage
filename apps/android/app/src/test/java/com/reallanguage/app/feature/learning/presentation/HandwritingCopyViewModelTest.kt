@@ -35,6 +35,21 @@ class HandwritingCopyViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun onePlannedCopyCompletesAfterOneConfirmation() = runTest(dispatcher) {
+        val copied = mutableListOf<Int>()
+        val model = HandwritingCopyViewModel(chapter, "s1", HandwritingCompletionRepository { _, count ->
+            copied += count
+            HandwritingCompletionResult.Saved
+        }, requiredCopyCount = 1)
+        model.onAction(HandwritingCopyAction.WrittenFinished)
+        assertTrue(model.uiState.value.minimumCompleted)
+        assertFalse(model.uiState.value.copyInProgress)
+        val next = async { model.effects.first() }
+        model.onAction(HandwritingCopyAction.ContinueRequested)
+        assertEquals(HandwritingCopyEffect.OpenAudioDictation, next.await())
+        assertEquals(listOf(1), copied)
+    }
+
     @Test fun completionExceptionRetainsTwoConfirmedCopiesAndRetriesWithoutRewriting() = runTest(dispatcher) {
         var calls = 0
         val model = HandwritingCopyViewModel(chapter, "s1", HandwritingCompletionRepository { sentence, count ->

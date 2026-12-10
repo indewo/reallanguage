@@ -28,7 +28,9 @@ class AudioDictationViewModel(
     private val comparator: FixedWritingComparator,
     private val completionRepository: AudioDictationCompletionRepository,
     private val progressStore: com.reallanguage.app.feature.learning.domain.LearningProgressStore? = null,
+    playbackCount: Int = 2,
 ) : ViewModel() {
+    init { require(playbackCount in 1..5) }
     private val expectedSentence = chapter.sentences.first {
         it.sentenceId == currentFocusSentenceId
     }.textEn
@@ -38,6 +40,7 @@ class AudioDictationViewModel(
             currentFocusSentenceId = currentFocusSentenceId,
             lockedHintItems = lockedHintItems,
             input = initialInput,
+            playbackCount = playbackCount,
         ),
     )
     val uiState: StateFlow<AudioDictationUiState> = mutableUiState.asStateFlow()

@@ -34,11 +34,14 @@ class FullSentenceSpeakingViewModel(
     currentFocusSentenceId: String,
     private val repository: FullSentenceSpeakingRepository,
     private val progressStore: LearningProgressStore? = null,
+    plannedRounds: Int = 5,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         FullSentenceSpeakingUiState(
             chapter = chapter,
             currentFocusSentenceId = currentFocusSentenceId,
+            attemptIndex = if (plannedRounds == 1) 4 else 0,
+            plannedRounds = plannedRounds,
         ),
     )
     val uiState: StateFlow<FullSentenceSpeakingUiState> = mutableUiState.asStateFlow()
@@ -59,7 +62,10 @@ class FullSentenceSpeakingViewModel(
     private var automaticRetryJob: Job? = null
     private var automaticRetryAttempt = 0
 
-    init { if (progressStore != null || repository.requiresAttemptRecovery) restoreProgress() }
+    init {
+        require(plannedRounds in 1..5)
+        if (progressStore != null || repository.requiresAttemptRecovery) restoreProgress()
+    }
 
     /** Stop an unsubmitted microphone attempt without cancelling an already delivered/paid result. */
     fun interruptUnsubmittedCapture() {
@@ -221,7 +227,7 @@ class FullSentenceSpeakingViewModel(
                                 feedbackConfidence = result.feedback.feedbackConfidence,
                                 feedbackDetails = result.feedback.details,
                                 feedbackTranscript = result.feedback.transcript,
-                                // These four rounds are practice, not pass/fail gates (SPEC 12.2).
+                                // Answer-visible rounds only provide practice feedback.
                                 trainingCanContinue = true,
                                 technicalRetryPending = false,
                                 technicalRetryBlocked = false,
@@ -353,8 +359,10 @@ class FullSentenceSpeakingViewModel(
     private fun continueTraining(skipped: Boolean = false) {
         val current = mutableUiState.value
         if ((!skipped && !current.trainingCanContinue) || current.isIndependentRetelling || current.recording) return
+        val nextTrainingIndex = current.attemptIndex + 1
         val next = current.copy(
-                attemptIndex = current.attemptIndex + 1,
+                // The durable assessment identity stays 4 even when the user chooses fewer rounds.
+                attemptIndex = if (nextTrainingIndex < current.plannedRounds - 1) nextTrainingIndex else 4,
                 recording = false,
                 feedbackZh = null,
                 feedbackConfidence = null,
@@ -440,7 +448,7 @@ class FullSentenceSpeakingViewModel(
         put("version", "1"); put("attemptIndex", state.attemptIndex.toString())
         put("answerAudioPlayed", state.answerAudioPlayed.toString())
         put("transcript", state.transcript); put("feedbackZh", state.feedbackZh.orEmpty())
-        if (state.attemptIndex == 4) transcriptRecordingId?.let { put("recordingId", it) }
+        if (state.isIndependentRetelling) transcriptRecordingId?.let { put("recordingId", it) }
         put("trainingCanContinue", state.trainingCanContinue.toString())
         put("finalDecision", state.finalDecision?.name.orEmpty())
         pendingCandidate?.let { candidate ->
@@ -457,13 +465,15 @@ class FullSentenceSpeakingViewModel(
         mutableUiState.update { it.copy(submitting = true, progressFailed = false) }
         restoreJob = viewModelScope.launch {
             try {
-                val saved = progressStore?.read()
+                var saved = progressStore?.read()
                 currentCoroutineContext().ensureActive()
                 var restored = mutableUiState.value
                 pendingCandidate = null
                 if (saved != null) {
                     require(saved["version"] == "1")
-                    val round = saved.getValue("attemptIndex").toInt().also { require(it in 0..4) }
+                    val round = saved.getValue("attemptIndex").toInt().also {
+                        require(it == 4 || it in 0 until (restored.plannedRounds - 1))
+                    }
                     pendingCandidate = saved["candidateDecision"]?.let { decision ->
                         require(round == 4)
                         SpeakingEvaluationCandidate(SpeakingEvaluationDecision.valueOf(decision),
@@ -488,6 +498,15 @@ class FullSentenceSpeakingViewModel(
                         require(!restored.answerAudioPlayed && candidate.decision == SpeakingEvaluationDecision.PASS &&
                             candidate.completenessScore >= 80 && candidate.coreMeaningRecognizable && candidate.pronunciationIntelligible)
                     }
+                }
+                if (saved == null && restored.isIndependentRetelling &&
+                    repository.requiresAttemptRecovery && progressStore != null
+                ) {
+                    // Without a prior training round, bind the assessment's durable
+                    // identity before its recorder or request journal is opened.
+                    val firstCheckpoint = encodeProgress(restored)
+                    check(progressStore.write(firstCheckpoint))
+                    saved = firstCheckpoint
                 }
                 if (repository.requiresAttemptRecovery) restored = recoverAttempt(restored, saved?.get("recordingId"))
                 currentCoroutineContext().ensureActive()

@@ -1248,15 +1248,22 @@ class ProductionAppGraph(
             applicationContext, sessionRuntime, route.chapter.chapterId, route.focusSentenceId,
             route.chapter.sentences.first { it.sentenceId == route.focusSentenceId }.textEn),
         recoverySentenceId = route.focusSentenceId,
+        repetitionJournal = { round ->
+            com.reallanguage.app.feature.learning.data.AndroidReadSpeakRecoveryJournal(
+                applicationContext, sessionRuntime, route.chapter.chapterId, route.focusSentenceId,
+                route.chapter.sentences.first { it.sentenceId == route.focusSentenceId }.textEn, readingRound = round,
+            )
+        },
     )
-    fun readSpeakFactory(route: HomeDiaryRoute.ReadSpeak, repository: AndroidReadSpeakRepository) = viewModelFactory {
+    fun readSpeakFactory(route: HomeDiaryRoute.ReadSpeak, repository: AndroidReadSpeakRepository, count: Int = 1) = viewModelFactory {
         ReadSpeakViewModel(route.chapter, route.focusSentenceId, repository,
             com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore(
                 applicationContext, sessionRuntime, route.chapter.chapterId, route.focusSentenceId, "LR-03",
             ),
+            requiredReadingCount = count,
         )
     }
-    fun handwritingFactory(route: HomeDiaryRoute.Handwriting) = viewModelFactory {
+    fun handwritingFactory(route: HomeDiaryRoute.Handwriting, count: Int = 2) = viewModelFactory {
         HandwritingCopyViewModel(
             route.chapter,
             route.focusSentenceId,
@@ -1265,10 +1272,12 @@ class ProductionAppGraph(
                 route.chapter.chapterId,
                 UUID.randomUUID().toString(),
                 AndroidLearningStepStore(applicationContext),
+                requiredCopyCount = count,
             ),
             com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore(
                 applicationContext, sessionRuntime, route.chapter.chapterId, route.focusSentenceId, "LR-04",
             ),
+            requiredCopyCount = count,
         )
     }
     private fun audioDictationCompletion(chapterId: String, isCorrection: Boolean = false) =
@@ -1283,7 +1292,7 @@ class ProductionAppGraph(
         val reader = AndroidLockedHintReader(applicationContext, sessionRuntime)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { reader.read(chapterId, sentenceId) }
     }
-    fun audioDictationFactory(route: HomeDiaryRoute.AudioDictation, hints: List<String>) = viewModelFactory {
+    fun audioDictationFactory(route: HomeDiaryRoute.AudioDictation, hints: List<String>, count: Int = 2) = viewModelFactory {
         AudioDictationViewModel(
             route.chapter,
             route.focusSentenceId,
@@ -1294,6 +1303,7 @@ class ProductionAppGraph(
             com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore(
                 applicationContext, sessionRuntime, route.chapter.chapterId, route.focusSentenceId, "LR-05",
             ),
+            playbackCount = count,
         )
     }
     fun correctionFactory(route: HomeDiaryRoute.ReadWriteCorrection, hints: List<String>) = viewModelFactory {
@@ -1327,11 +1337,13 @@ class ProductionAppGraph(
     fun fullSentenceSpeakingFactory(
         route: HomeDiaryRoute.FullSentenceSpeaking,
         repository: AndroidFullSentenceSpeakingRepository,
+        count: Int = 5,
     ) = viewModelFactory {
         FullSentenceSpeakingViewModel(route.chapter, route.focusSentenceId, repository,
             com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore(
                 applicationContext, sessionRuntime, route.chapter.chapterId, route.focusSentenceId, "LR-06",
             ),
+            plannedRounds = count,
         )
     }
     fun patternSpeakingSession(route: HomeDiaryRoute.PatternSpeaking) =
@@ -1354,6 +1366,7 @@ class ProductionAppGraph(
         route: HomeDiaryRoute.PatternSpeaking,
         repository: AndroidPatternSpeakingRepository,
         lockedPatterns: List<com.reallanguage.app.feature.learning.domain.LockedSpeakingPattern>,
+        count: Int? = null,
     ) = viewModelFactory {
         val removedReader = AndroidLockedPatternReader(applicationContext, sessionRuntime)
         PatternSpeakingViewModel(
@@ -1369,6 +1382,7 @@ class ProductionAppGraph(
                     checkNotNull(removedReader.readRemoved(route.chapter.chapterId, route.focusSentenceId))
                 }
             },
+            plannedScenes = count,
         )
     }
     fun completeWritingSession() = AndroidCompleteWritingRepository(
@@ -2434,7 +2448,7 @@ internal fun HomeProductionFlow(
                     originalReminder = originalReminder, proposedReminder = proposedReminder,
                     returnRoute = current)
             },
-            onHome = { route = HomeDiaryRoute.Home },
+            onHome = { route = current.practiceReturn ?: HomeDiaryRoute.Home },
         )
         is HomeDiaryRoute.SettingsEffect -> SettingsEffectRoute(
             graph = graph,
@@ -2442,7 +2456,7 @@ internal fun HomeProductionFlow(
             homeRequestId = matchingReminderHomeRequest?.requestId,
             onHomeRequestHandled = onReminderHomeConsumed,
             onReturn = { route = current.returnRoute ?: HomeDiaryRoute.Settings() },
-            onHome = { route = HomeDiaryRoute.Home },
+            onHome = { route = (current.returnRoute as? HomeDiaryRoute.Settings)?.practiceReturn ?: HomeDiaryRoute.Home },
         )
         is HomeDiaryRoute.Billing -> BillingRoute(
             graph = graph,
@@ -2621,6 +2635,7 @@ internal fun HomeProductionFlow(
                 route = HomeDiaryRoute.ResumeLearning(chapter.chapterId, "LR-01", "start")
             },
             onReturn = { route = current.returnRoute },
+            onPracticeSettings = { returnToChapter -> route = HomeDiaryRoute.Settings(practiceReturn = returnToChapter) },
         )
         is HomeDiaryRoute.ChapterExplanation -> ExplanationPreparationRoute(
             graph, current,
@@ -2637,6 +2652,7 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.ReadSpeak -> ReadSpeakRoute(
             graph,
             current,
+            count = studySelection.count("LR-03") ?: 1,
             onReturn = { route = returnFromStudy(current) },
             onHandwriting = {
                 advanceStudy(current.chapter, current.focusSentenceId, "LR-03")
@@ -2645,6 +2661,7 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.Handwriting -> HandwritingRoute(
             graph,
             current,
+            count = studySelection.count("LR-04") ?: 2,
             onReturn = { route = returnFromStudy(current) },
             onDictation = {
                 advanceStudy(current.chapter, current.focusSentenceId, "LR-04")
@@ -2653,6 +2670,7 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.AudioDictation -> AudioDictationRoute(
             graph,
             current,
+            count = studySelection.count("LR-05") ?: 2,
             onReturn = { route = returnFromStudy(current) },
             onCorrection = { input ->
                 route = HomeDiaryRoute.ReadWriteCorrection(
@@ -2678,6 +2696,7 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.FullSentenceSpeaking -> FullSentenceSpeakingRoute(
             graph,
             current,
+            count = studySelection.count("LR-06") ?: 5,
             onReturn = { route = returnFromStudy(current) },
             onPatternSpeaking = {
                 advanceStudy(current.chapter, current.focusSentenceId, "LR-06")
@@ -2686,6 +2705,7 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.PatternSpeaking -> PatternSpeakingRoute(
             graph,
             current,
+            count = studySelection.count("LR-07"),
             onReturn = { if (!advancing) route = returnFromStudy(current) },
             onAdvanceRetry = retryPatternAdvance,
             requireManualAdvance = revisitedPattern === current,
@@ -3463,6 +3483,22 @@ private fun SubsequentSettingsRoute(
     onHomeRequestHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val chapterPlans = remember(graph) { graph.studyPlans() }
+    var savedPractice by remember(route.entryId) { mutableStateOf<Map<String, Int>?>(null) }
+    var draftPractice by remember(route.entryId) { mutableStateOf<Map<String, Int>?>(null) }
+    var practiceSaving by remember(route.entryId) { mutableStateOf(false) }
+    LaunchedEffect(chapterPlans, route.entryId) {
+        try {
+            val counts = chapterPlans.loadPracticeDefaults()
+            savedPractice = counts
+            draftPractice = counts
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(context, "无法读取练习设置。", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val settings: SubsequentSettingsViewModel = viewModel(
         key = "settings-${route.entryId}",
         factory = graph.subsequentSettingsFactory(route),
@@ -3481,8 +3517,8 @@ private fun SubsequentSettingsRoute(
                 com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReminderEnabledChanged(true))
         }
     }
-    LaunchedEffect(homeRequestId, state.saving, state.loading) {
-        if (homeRequestId != null && !state.saving && !state.loading) {
+    LaunchedEffect(homeRequestId, state.saving, state.loading, practiceSaving) {
+        if (homeRequestId != null && !state.saving && !state.loading && !practiceSaving) {
             settings.onAction(com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReturnRequested)
             onHomeRequestHandled()
         }
@@ -3497,9 +3533,31 @@ private fun SubsequentSettingsRoute(
             }
         }
     }
-    BackHandler { settings.onAction(com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReturnRequested) }
+    BackHandler {
+        if (!practiceSaving) settings.onAction(com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReturnRequested)
+    }
     ReminderSchedulingEntry(owner, graph::reminderOwner, graph::reconcileReminder) { schedulingMessage ->
-    SubsequentSettingsScreen(state, reminderSchedulingMessage = schedulingMessage, onAction = { action ->
+    SubsequentSettingsScreen(state.copy(saving = state.saving || practiceSaving), reminderSchedulingMessage = schedulingMessage, onAction = { action ->
+        val counts = draftPractice
+        if (action == com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.SaveRequested &&
+            counts != null && counts != savedPractice && !practiceSaving) {
+            practiceSaving = true
+            scope.launch {
+                try {
+                    chapterPlans.savePracticeDefaults(counts)
+                    savedPractice = counts
+                    if (state.changed) settings.onAction(action)
+                    else settings.onAction(com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReturnRequested)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(context, "练习设置未保存，请重试。", android.widget.Toast.LENGTH_SHORT).show()
+                } finally {
+                    practiceSaving = false
+                }
+            }
+            return@SubsequentSettingsScreen
+        }
         if (action is com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReminderEnabledChanged && !action.enabled)
             awaitingReminderPermission = false
         settings.onAction(action)
@@ -3512,7 +3570,12 @@ private fun SubsequentSettingsRoute(
                 reminderPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else android.widget.Toast.makeText(context, "请在系统设置中允许 RealLanguage 发送通知。", android.widget.Toast.LENGTH_SHORT).show()
         }
-    })
+    }, practiceCounts = draftPractice, onPracticeCountChange = { module, count ->
+        val option = chapterPracticeRepetitions[module]
+        if (!practiceSaving && option != null && count in 0..option.maximum) {
+            draftPractice = draftPractice?.plus(module to count)
+        }
+    }, practiceChanged = draftPractice != savedPractice, openPracticeSettings = route.practiceReturn != null)
     }
 }
 
@@ -4666,6 +4729,7 @@ private fun CompleteWritingReadyRoute(
 private fun PatternSpeakingRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.PatternSpeaking,
+    count: Int?,
     onReturn: () -> Unit,
     onAdvanceRetry: (() -> Unit)?,
     requireManualAdvance: Boolean,
@@ -4674,7 +4738,7 @@ private fun PatternSpeakingRoute(
     LearningContentLoader(route,
         load = { graph.loadSpeakingPatterns(route.chapter.chapterId, route.focusSentenceId) }, onReturn = onReturn,
     ) { targets ->
-        PatternSpeakingReadyRoute(graph, route, targets, onReturn, onAdvanceRetry, requireManualAdvance, onCompleteWriting)
+        PatternSpeakingReadyRoute(graph, route, targets, count, onReturn, onAdvanceRetry, requireManualAdvance, onCompleteWriting)
     }
 }
 
@@ -4683,6 +4747,7 @@ private fun PatternSpeakingReadyRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.PatternSpeaking,
     targets: List<com.reallanguage.app.feature.learning.domain.LockedSpeakingPattern>,
+    count: Int?,
     onReturn: () -> Unit,
     onAdvanceRetry: (() -> Unit)?,
     requireManualAdvance: Boolean,
@@ -4694,7 +4759,7 @@ private fun PatternSpeakingReadyRoute(
     }
     val patterns: PatternSpeakingViewModel = rememberSpeakingEntryViewModel(
         key = "pattern-speaking:${route.chapter.chapterId}:${route.focusSentenceId}",
-        factory = graph.patternSpeakingFactory(route, repository, targets),
+        factory = graph.patternSpeakingFactory(route, repository, targets, count),
         repositoryIdentity = repository,
     )
     val state by patterns.uiState.collectAsState()
@@ -4780,6 +4845,7 @@ private fun PatternSpeakingReadyRoute(
 private fun FullSentenceSpeakingRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.FullSentenceSpeaking,
+    count: Int,
     onReturn: () -> Unit,
     onPatternSpeaking: () -> Unit,
 ) {
@@ -4789,7 +4855,7 @@ private fun FullSentenceSpeakingRoute(
     }
     val speaking: FullSentenceSpeakingViewModel = rememberSpeakingEntryViewModel(
         key = "full-sentence-speaking:${route.chapter.chapterId}:${route.focusSentenceId}",
-        factory = graph.fullSentenceSpeakingFactory(route, repository),
+        factory = graph.fullSentenceSpeakingFactory(route, repository, count),
         repositoryIdentity = repository,
     )
     val state by speaking.uiState.collectAsState()
@@ -5315,13 +5381,17 @@ private fun ChapterEntryRoute(
     route: HomeDiaryRoute.ChapterLearning,
     onStart: (com.reallanguage.app.feature.learning.domain.FixedLearningChapter, String) -> Unit,
     onReturn: () -> Unit,
+    onPracticeSettings: (HomeDiaryRoute.ChapterLearning) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val plans = remember(graph) { graph.studyPlans() }
     var available by remember(route.chapterId) { mutableStateOf(emptySet<String>()) }
     var patternUnavailable by remember(route.chapterId) { mutableStateOf(false) }
-    var selected by remember(route.chapterId) { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(route.chapterId) {
+    var selected by remember(route) { mutableStateOf<ChapterStudySelection?>(null) }
+    var overrides by remember(route) { mutableStateOf(route.practiceOverrides) }
+    var starting by remember(route) { mutableStateOf(false) }
+    LaunchedEffect(route) {
         val hasPatterns = graph.loadWritingTargets(route.chapterId)?.any {
             it.type == com.reallanguage.app.feature.learning.domain.WritingTargetType.PATTERN
         } ?: true
@@ -5329,17 +5399,65 @@ private fun ChapterEntryRoute(
         val saved = plans.load(route.chapterId)
         patternUnavailable = !hasPatterns
         available = if (saved == null) applicable else emptySet()
-        selected = saved?.modules ?: applicable
-    }
-    ChapterEntryContent(route.chapterId, graph.chapterEntryFactory(route.chapterId), { chapter, focus ->
-        scope.launch {
-            val modules = selected ?: return@launch
-            plans.save(chapter.chapterId, modules, groupedOrder = true)
-            onStart(chapter, focus)
+        selected = saved ?: run {
+            val repetitions = plans.loadPracticeDefaults() + overrides
+            val enabled = applicable - route.excludedAdditionalModules -
+                repetitions.filterValues { it == 0 }.keys
+            ChapterStudySelection(enabled, groupedOrder = true, repetitions = repetitions)
         }
-    }, onReturn, selected, available, planReady = selected != null, patternUnavailable = patternUnavailable) { module ->
-        selected = selected?.let { if (module in it) it - module else it + module }
     }
+    ChapterEntryContent(
+        route.chapterId, graph.chapterEntryFactory(route.chapterId),
+        onStart = start@{ chapter, focus ->
+            val plan = selected ?: return@start
+            if (starting) return@start
+            starting = true
+            scope.launch {
+                try {
+                    plans.save(chapter.chapterId, plan)
+                    onStart(chapter, focus)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(context, "练习安排保存失败，请重试。", android.widget.Toast.LENGTH_SHORT).show()
+                } finally {
+                    starting = false
+                }
+            }
+        },
+        onReturn = onReturn,
+        selectedModules = selected?.modules,
+        availableModules = available,
+        planReady = selected != null && !starting,
+        patternUnavailable = patternUnavailable,
+        onModuleToggle = { module ->
+            if (module in available && !starting) selected = selected?.let { plan ->
+                val modules = if (module in plan.modules) plan.modules - module else plan.modules + module
+                plan.copy(modules = modules)
+            }
+        },
+        repetitionCounts = selected?.repetitions?.takeIf { it.isNotEmpty() },
+        onRepetitionChange = { module, count ->
+            val range = chapterPracticeRepetitions[module]?.maximum
+            if (!starting && module in available && range != null && count in 0..range) {
+                overrides = overrides + (module to count)
+                selected = selected?.let { plan ->
+                    val modules = if (count > 0) plan.modules + module else plan.modules - module
+                    plan.copy(modules = modules, repetitions = plan.repetitions + (module to count))
+                }
+            }
+        },
+        onPracticeSettings = {
+            if (!starting) {
+                val disabledAdditional = selected?.let { plan ->
+                    available - plan.modules - chapterPracticeRepetitions.keys
+                }.orEmpty()
+                onPracticeSettings(route.copy(
+                    practiceOverrides = overrides, excludedAdditionalModules = disabledAdditional,
+                ))
+            }
+        },
+    )
 }
 
 @Composable
@@ -5353,6 +5471,9 @@ internal fun ChapterEntryContent(
     planReady: Boolean = true,
     patternUnavailable: Boolean = false,
     onModuleToggle: (String) -> Unit = {},
+    repetitionCounts: Map<String, Int>? = null,
+    onRepetitionChange: (String, Int) -> Unit = { _, _ -> },
+    onPracticeSettings: (() -> Unit)? = null,
 ) {
     val owner = rememberEntryViewModelStoreOwner("chapter-entry:$chapterId")
     val entry: ChapterEntryViewModel = viewModel(viewModelStoreOwner = owner, key = "chapter-entry:$chapterId", factory = factory)
@@ -5361,7 +5482,10 @@ internal fun ChapterEntryContent(
         is ChapterEntryEffect.OpenExplanation -> onStart(effect.chapter, effect.focusSentenceId)
         ChapterEntryEffect.ReturnToPrevious -> onReturn()
     } } }
-    ChapterEntryScreen(state, entry::onAction, selectedModules, availableModules, onModuleToggle, planReady, patternUnavailable)
+    ChapterEntryScreen(
+        state, entry::onAction, selectedModules, availableModules, onModuleToggle, planReady, patternUnavailable,
+        repetitionCounts, onRepetitionChange, onPracticeSettings,
+    )
 }
 
 @Composable
@@ -5463,6 +5587,7 @@ internal fun rememberReadSpeakViewModel(
 private fun ReadSpeakRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.ReadSpeak,
+    count: Int,
     onReturn: () -> Unit,
     onHandwriting: () -> Unit,
 ) {
@@ -5471,7 +5596,7 @@ private fun ReadSpeakRoute(
         graph.readSpeakSession(route)
     }
     val readSpeak = rememberReadSpeakViewModel(
-        route.chapter.chapterId, route.focusSentenceId, graph.readSpeakFactory(route, repository),
+        route.chapter.chapterId, route.focusSentenceId, graph.readSpeakFactory(route, repository, count),
         repositoryIdentity = repository,
     )
     val state by readSpeak.uiState.collectAsState()
@@ -5587,23 +5712,25 @@ private fun ReadSpeakRoute(
 private fun HandwritingRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.Handwriting,
+    count: Int,
     onReturn: () -> Unit,
     onDictation: () -> Unit,
 ) {
-    HandwritingCopyEntry(graph.handwritingFactory(route), route, onReturn, onDictation)
+    HandwritingCopyEntry(graph.handwritingFactory(route, count), route, onReturn, onDictation)
 }
 
 @Composable
 private fun AudioDictationRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.AudioDictation,
+    count: Int,
     onReturn: () -> Unit,
     onCorrection: (String) -> Unit,
     onSpeaking: () -> Unit,
 ) {
     LearningContentLoader(route,
         load = { graph.loadLockedHints(route.chapter.chapterId, route.focusSentenceId) }, onReturn = onReturn,
-    ) { hints -> AudioDictationReadyRoute(graph, route, hints, onReturn, onCorrection, onSpeaking) }
+    ) { hints -> AudioDictationReadyRoute(graph, route, hints, count, onReturn, onCorrection, onSpeaking) }
 }
 
 @Composable
@@ -5611,27 +5738,28 @@ private fun AudioDictationReadyRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.AudioDictation,
     hints: List<String>,
+    count: Int,
     onReturn: () -> Unit,
     onCorrection: (String) -> Unit,
     onSpeaking: () -> Unit,
 ) {
-    AudioDictationEntry(graph.audioDictationFactory(route, hints), route, onReturn, onSpeaking, onCorrection) { state, onAction ->
+    AudioDictationEntry(graph.audioDictationFactory(route, hints, count), route, onReturn, onSpeaking, onCorrection) { state, onAction ->
     val context = LocalContext.current
     val speaker = rememberConnectionAwareSentenceSpeaker(route) { _, allowed -> graph.remoteSentenceSpeaker(allowed) }
     val sentenceText = remember(route.chapter, route.focusSentenceId) {
         route.chapter.sentences.first { it.sentenceId == route.focusSentenceId }.textEn.normalizedEnglishTypography()
     }
     DisposableEffect(speaker) { onDispose { speaker.close() } }
-    LaunchedEffect(state.audioLooping) {
+    LaunchedEffect(state.audioLooping, state.playbackCount) {
         if (!state.audioLooping) {
             speaker.stop()
         } else {
-            for (pass in 0 until 2) {
+            for (pass in 1..state.playbackCount) {
                 if (!speaker.play(sentenceText, speechRate = 0.72f)) {
                     onAction(AudioDictationAction.AudioPlaybackFailed)
                     return@LaunchedEffect
                 }
-                if (pass == 0) kotlinx.coroutines.delay(900L)
+                if (pass < state.playbackCount) kotlinx.coroutines.delay(900L)
             }
             onAction(AudioDictationAction.AudioPlaybackCompleted)
         }

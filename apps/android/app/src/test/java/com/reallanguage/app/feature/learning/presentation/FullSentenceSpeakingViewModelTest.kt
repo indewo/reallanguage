@@ -46,6 +46,47 @@ class FullSentenceSpeakingViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun shortenedPlanKeepsItsLastRoundIndependent() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val model = FullSentenceSpeakingViewModel(chapter, "s1", repository, plannedRounds = 4)
+        repeat(3) { index ->
+            assertEquals(index, model.uiState.value.currentRoundIndex)
+            model.onAction(FullSentenceSpeakingAction.StartRequested)
+            model.onAction(FullSentenceSpeakingAction.FinishedRequested)
+            advanceUntilIdle()
+            model.onAction(FullSentenceSpeakingAction.ContinueTrainingRequested)
+            advanceUntilIdle()
+        }
+        val finalRound = model.uiState.value
+        assertTrue(finalRound.isIndependentRetelling)
+        assertFalse(finalRound.showEnglish)
+        assertEquals(3, finalRound.currentRoundIndex)
+        assertEquals(4, finalRound.attemptIndex)
+        assertEquals(
+            listOf(SpeakingTrainingMode.BILINGUAL_FOLLOW, SpeakingTrainingMode.BILINGUAL_FOLLOW, SpeakingTrainingMode.ENGLISH_READING),
+            repository.trainingModes,
+        )
+    }
+
+    @Test fun assessmentOnlyPlanWritesTheAuthorizedRoundBeforeOpeningTheRecoveryJournal() = runTest(dispatcher) {
+        val store = MemoryProgress()
+        var restoredRound: Int? = null
+        val repository = object : FullSentenceSpeakingRepository by FakeRepository() {
+            override val requiresAttemptRecovery = true
+            override suspend fun restoreAttempt(sentenceId: String, attemptIndex: Int): com.reallanguage.app.feature.learning.domain.FullSpeakingRecovery {
+                assertEquals(attemptIndex.toString(), store.payload?.get("attemptIndex"))
+                restoredRound = attemptIndex
+                return com.reallanguage.app.feature.learning.domain.FullSpeakingRecovery.None
+            }
+        }
+        val model = FullSentenceSpeakingViewModel(chapter, "s1", repository, store, plannedRounds = 1)
+        advanceUntilIdle()
+        assertEquals(4, restoredRound)
+        assertTrue(model.uiState.value.isIndependentRetelling)
+        assertFalse(model.uiState.value.progressFailed)
+        assertEquals(0, model.uiState.value.currentRoundIndex)
+    }
+
     @Test fun recognitionAdviceCannotBlockAnyOfTheFourPracticeRoundsOrPassTheFinalAssessment() = runTest(dispatcher) {
         val repository = FakeRepository(trainingAction = ReadingFeedbackAction.REPEAT_FOR_CLARITY, trainingTranscript = "嗯。")
         val model = createViewModel(repository)

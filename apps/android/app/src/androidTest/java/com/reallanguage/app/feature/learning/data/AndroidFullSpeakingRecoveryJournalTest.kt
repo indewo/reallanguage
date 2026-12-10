@@ -54,6 +54,18 @@ class AndroidFullSpeakingRecoveryJournalTest {
         assertArrayEquals(encrypted, payloads().single().readBytes())
     }
 
+    @Test fun independentOnlyPlanCanOpenItsJournalAfterPersistingTheFirstRound() = isolated {
+        val assessment = journal(4)
+        assertEquals(FullSpeakingRecoveryLoad.Unavailable, assessment.load())
+        val progress = AndroidLearningProgressStore(context, runtime, chapter, sentence, "LR-06")
+        assertTrue(progress.write(mapOf("version" to "1", "attemptIndex" to "4")))
+        assertEquals(FullSpeakingRecoveryLoad.Missing, assessment.load())
+        assertEquals(FullSpeakingRecoveryLoad.Unavailable, journal(0).load())
+        val transcription = pending.copy(phase = FullSpeakingRecoveryPhase.TranscriptionPending)
+        assertEquals(0L, assessment.save(null, transcription))
+        assertEquals(FullSpeakingRecoveryLoad.Loaded(0, transcription), journal(4).load())
+    }
+
     @Test fun changedCheckpointFixedTextAndSessionRejectOldRequestsWithoutOverwritingFiles() {
         listOf("module", "text", "context", "completed", "session", "bad-progress").forEach { change -> isolated {
             val original = journal(0)

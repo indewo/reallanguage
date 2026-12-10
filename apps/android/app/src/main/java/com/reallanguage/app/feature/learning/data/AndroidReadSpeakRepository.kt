@@ -37,10 +37,15 @@ class AndroidReadSpeakRepository(
     private val stepStore: LearningStepStore,
     private val codec: ReadSpeakWireCodec = JsonReadSpeakWireCodec(),
     private val isCaptureAllowed: () -> Boolean = { true },
-    private val recoveryJournal: ReadSpeakRecoveryJournal? = null,
+    recoveryJournal: ReadSpeakRecoveryJournal? = null,
     private val recoverySentenceId: String? = null,
+    private val repetitionJournal: ((Int) -> ReadSpeakRecoveryJournal)? = null,
 ) : ReadSpeakRepository {
-    init { require(recoveryJournal == null || !recoverySentenceId.isNullOrBlank()) }
+    init { require((recoveryJournal == null && repetitionJournal == null) || !recoverySentenceId.isNullOrBlank()) }
+    private val firstRecoveryJournal = recoveryJournal
+    private var recoveryJournal = recoveryJournal
+    private var readingRound = 1
+    private var requiredReadingCount = 1
     override val requiresFeedbackRecovery: Boolean get() = recoveryJournal != null
     private var recoveryLoaded = recoveryJournal == null
     private var recoveryUnavailable = false
@@ -69,6 +74,30 @@ class AndroidReadSpeakRepository(
 
     private fun ownerIsActive(): Boolean = ownerAccountId != null &&
         runtime.accountId == ownerAccountId && runtime.accountEpoch == ownerAccountEpoch && runtime.accessToken != null
+
+    override suspend fun configureReadingRound(round: Int, requiredCount: Int): Boolean = feedbackMutex.withLock {
+        require(requiredCount in 1..5 && round in 1..requiredCount)
+        synchronized(this) {
+            if (!ownerIsActive() || capturing) return@synchronized false
+            if (round != readingRound) {
+                val journal = if (round == 1) firstRecoveryJournal else repetitionJournal?.invoke(round)
+                if (journal == null && firstRecoveryJournal != null) return@synchronized false
+                generation++
+                pending?.audio?.file?.delete()
+                pending = null
+                recoveryJournal = journal
+                recoveryLoaded = journal == null
+                recoveryUnavailable = false
+                recoveryRevision = null
+                savedRecovery = null
+                unacknowledgedRecovery = null
+                capturePrepared = journal == null
+                readingRound = round
+            }
+            requiredReadingCount = requiredCount
+            true
+        }
+    }
 
     /** Durable recovery is local only. A pending result requires a separate explicit retry. */
     override suspend fun restoreFeedback(): ReadSpeakFeedbackRecovery {
@@ -344,6 +373,7 @@ class AndroidReadSpeakRepository(
     private suspend fun saveTraining(accountId: String, sentenceId: String, epoch: Long, attemptCommandId: String): Boolean = withContext(Dispatchers.IO) {
         synchronized(this@AndroidReadSpeakRepository) {
             if (!ownerIsActive() || generation != epoch) return@synchronized false
+            if (readingRound < requiredReadingCount) return@synchronized true
             runCatching { stepStore.completeWhileAuthorized(accountId, chapterId, sentenceId, "READ_SPEAK", attemptCommandId) {
                 ownerIsActive() && generation == epoch
             } }.getOrDefault(false)

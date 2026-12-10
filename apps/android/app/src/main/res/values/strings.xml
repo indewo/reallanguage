@@ -194,6 +194,8 @@
     <string name="read_speak_manual_finished">录完了</string>
     <string name="read_speak_retry">重试</string>
     <string name="read_speak_continue">进入手写抄写</string>
+    <string name="read_speak_round_status">第 %1$d / %2$d 遍 · %3$s</string>
+    <string name="read_speak_next_round">再读一遍</string>
     <string name="dev_preview_read_speak">读＋说</string>
     <string name="handwriting_title">手写抄写</string>
     <string name="handwriting_explanation">请看着当前英文句子用手指抄写。系统不识别、比对或保存笔迹。</string>

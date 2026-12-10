@@ -57,12 +57,16 @@ class AndroidReadSpeakRecoveryJournal(
     private val sentenceId: String,
     private val targetTextEn: String,
     keys: FormationPayloadKeys = AndroidReadSpeakPayloadKeys(),
+    readingRound: Int = 1,
 ) : ReadSpeakRecoveryJournal {
+    init { require(readingRound in 1..5) }
     private val context = context.applicationContext
     private val accountId = runtime.accountId
     private val accountEpoch = runtime.accountEpoch
     private val hash = fixedSourceAccountHash(accountId.orEmpty())
-    private val owner = FormationPayloadOwner(hash, "LR03:" + digest(listOf(chapterId, sentenceId, targetTextEn)
+    private val ownerParts = listOf(chapterId, sentenceId, targetTextEn) +
+        listOfNotNull(readingRound.takeIf { it > 1 }?.toString())
+    private val owner = FormationPayloadOwner(hash, "LR03:" + digest(ownerParts
         .joinToString("") { "${it.length}:$it" }))
     private val delegate = EncryptedReadSpeakRecoveryJournal(FormationRecoveryFileStore(
         File(accountLearningAttemptsDirectory(this.context.filesDir, accountId.orEmpty()), "feedback-recovery"),

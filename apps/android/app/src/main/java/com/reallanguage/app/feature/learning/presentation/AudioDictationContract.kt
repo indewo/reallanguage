@@ -15,6 +15,7 @@ data class AudioDictationUiState(
     val submitting: Boolean = false,
     val saveFailed: Boolean = false,
     val audioFailed: Boolean = false,
+    val playbackCount: Int = 2,
 )
 
 sealed interface AudioDictationAction {

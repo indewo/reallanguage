@@ -31,6 +31,7 @@ sealed interface ReadSpeakFeedbackRecovery {
 
 fun interface ReadSpeakRepository {
     val requiresFeedbackRecovery: Boolean get() = false
+    suspend fun configureReadingRound(round: Int, requiredCount: Int): Boolean = true
     suspend fun restoreFeedback(): ReadSpeakFeedbackRecovery = ReadSpeakFeedbackRecovery.None
     suspend fun retryFeedback(sentenceId: String, completionSignal: ReadSpeakCompletionSignal): ReadSpeakFeedbackResult =
         feedback(sentenceId, completionSignal)

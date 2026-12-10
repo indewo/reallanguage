@@ -92,8 +92,8 @@ fun HandwritingCopyScreen(
                 shape = RlShape.Small,
             ) {
                 Text(
-                    if (state.copyInProgress) "第${state.confirmedCopyCount + state.skippedCopyCount + 1}次\n至少2次"
-                    else "已完成${state.confirmedCopyCount}次\n至少2次",
+                    if (state.copyInProgress) "第${state.confirmedCopyCount + state.skippedCopyCount + 1}次\n至少${state.requiredCopyCount}次"
+                    else "已完成${state.confirmedCopyCount}次\n至少${state.requiredCopyCount}次",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)
                         .testTag("handwriting-attempt-status"),
                     color = RlColor.OnPrimary,

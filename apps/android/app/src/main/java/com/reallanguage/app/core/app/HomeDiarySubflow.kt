@@ -34,7 +34,10 @@ sealed interface HomeDiaryRoute {
     data class Messages(val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute
     data class ManualReviewResult(val reviewRequestId: String, val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute
     data class Account(val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute
-    data class Settings(val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute
+    data class Settings(
+        val entryId: String = java.util.UUID.randomUUID().toString(),
+        val practiceReturn: ChapterLearning? = null,
+    ) : HomeDiaryRoute
     data class SettingsEffect(
         val original: InitialSettingsDraft,
         val proposed: InitialSettingsDraft,
@@ -145,6 +148,8 @@ sealed interface HomeDiaryRoute {
         val chapterId: String,
         /** The visible node that opened this chapter entry. */
         val returnRoute: HomeDiaryRoute = Home,
+        val practiceOverrides: Map<String, Int> = emptyMap(),
+        val excludedAdditionalModules: Set<String> = emptySet(),
     ) : HomeDiaryRoute
     data class ChapterExplanation(val chapter: FixedLearningChapter, val focusSentenceId: String, val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute
     data class ExplanationReading(val chapter: FixedLearningChapter, val focusSentenceId: String, val baseExplanationZh: String, val expressions: List<SelectableExpression>, val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute

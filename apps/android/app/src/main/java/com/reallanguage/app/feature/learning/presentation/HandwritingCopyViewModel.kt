@@ -19,10 +19,12 @@ class HandwritingCopyViewModel(
     currentFocusSentenceId: String,
     private val repository: HandwritingCompletionRepository,
     private val progressStore: com.reallanguage.app.feature.learning.domain.LearningProgressStore? = null,
+    requiredCopyCount: Int = 2,
 ) : ViewModel() {
+    init { require(requiredCopyCount in 1..5) }
     private val sentenceId = currentFocusSentenceId
     private val mutableUiState = MutableStateFlow(
-        HandwritingCopyUiState(chapter, currentFocusSentenceId),
+        HandwritingCopyUiState(chapter, currentFocusSentenceId, requiredCopyCount = requiredCopyCount),
     )
     val uiState: StateFlow<HandwritingCopyUiState> = mutableUiState.asStateFlow()
     private val effectChannel = Channel<HandwritingCopyEffect>(Channel.BUFFERED)
@@ -57,7 +59,7 @@ class HandwritingCopyViewModel(
         commit(current.copy(
                 confirmedCopyCount = count,
                 skippedCopyCount = skippedCount,
-                copyInProgress = count + skippedCount < 2,
+                copyInProgress = count + skippedCount < current.requiredCopyCount,
                 canvasRevision = current.canvasRevision + 1,
             ))
     }
@@ -108,8 +110,9 @@ class HandwritingCopyViewModel(
                     val count = saved.getValue("confirmedCopyCount").toInt()
                     val skipped = saved["skippedCopyCount"]?.toInt() ?: 0
                     val active = saved.getValue("copyInProgress").toBooleanStrict()
-                    require(count >= 0 && skipped >= 0 && (count + skipped >= 2 || active))
-                    restored = restored.copy(confirmedCopyCount = count, skippedCopyCount = skipped, copyInProgress = active)
+                    require(count >= 0 && skipped >= 0)
+                    restored = restored.copy(confirmedCopyCount = count, skippedCopyCount = skipped,
+                        copyInProgress = active || count.toLong() + skipped < restored.requiredCopyCount)
                 }
                 progressReady = true
                 mutableUiState.value = restored.copy(saving = false, saveFailed = false)

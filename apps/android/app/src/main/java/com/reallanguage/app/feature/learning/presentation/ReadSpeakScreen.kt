@@ -82,8 +82,7 @@ private fun ReadSpeakStatus(state: ReadSpeakUiState) {
                         tint = if (state.captureFailed) RlColor.Error else RlColor.Secondary,
                     )
                     Column {
-                        Text(
-                            stringResource(
+                        val status = stringResource(
                                 when {
                                     state.submitting -> R.string.read_speak_processing
                                     state.pendingFeedbackRetry -> R.string.learning_audio_retry_pending
@@ -96,7 +95,10 @@ private fun ReadSpeakStatus(state: ReadSpeakUiState) {
                                     state.feedbackZh != null -> R.string.read_speak_incomplete
                                     else -> R.string.read_speak_ready
                                 },
-                            ),
+                            )
+                        Text(
+                            if (state.requiredReadingCount == 1) status else stringResource(
+                                R.string.read_speak_round_status, state.readingRound, state.requiredReadingCount, status),
                             color = if (state.captureFailed) RlColor.Error else RlColor.Ink,
                             style = MaterialTheme.typography.titleMedium,
                         )
@@ -150,6 +152,7 @@ private fun ReadSpeakControls(state: ReadSpeakUiState, onAction: (ReadSpeakActio
         } else if (state.completed) {
             LearningAction(
                 text = if (state.progressFailed) stringResource(R.string.full_sentence_speaking_retry_save)
+                    else if (state.readingRound < state.requiredReadingCount) stringResource(R.string.read_speak_next_round)
                     else LocalStudyNextLabel.current ?: stringResource(R.string.read_speak_continue),
                 enabled = !state.submitting,
                 onClick = { onAction(ReadSpeakAction.ContinueRequested) },

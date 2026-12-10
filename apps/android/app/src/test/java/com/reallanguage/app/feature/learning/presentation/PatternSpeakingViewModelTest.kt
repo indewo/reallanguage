@@ -38,6 +38,25 @@ class PatternSpeakingViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun plannedSceneCountFiltersThePracticeSetBeforePersistingOrBindingIt() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val store = MemoryProgress()
+        val model = PatternSpeakingViewModel(chapter, "s1", listOf(pattern), repository, store, plannedScenes = 1)
+        advanceUntilIdle()
+        val plannedSet = PatternPracticeSet(pattern.patternId, examples.take(1))
+        assertEquals(plannedSet.examples, model.uiState.value.examples)
+        assertEquals(listOf(plannedSet), repository.restoredPractices)
+        assertEquals("1", store.values?.get("exampleCount"))
+
+        val reopened = FakeRepository()
+        val restored = PatternSpeakingViewModel(chapter, "s1", listOf(pattern), reopened, store, plannedScenes = 1)
+        advanceUntilIdle()
+        assertFalse(restored.uiState.value.progressFailed)
+        assertEquals(plannedSet.examples, restored.uiState.value.examples)
+        assertEquals(listOf(plannedSet), reopened.restoredPractices)
+        assertEquals(0, reopened.generationCalls)
+    }
+
     @Test fun recordingReadingCannotUnmuteItsExampleOrProduceResponseFeedback() = runTest(dispatcher) {
         val repository = FakeRepository()
         val model = createViewModel(listOf(pattern), repository)

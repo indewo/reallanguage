@@ -11,8 +11,9 @@ data class HandwritingCopyUiState(
     val saving: Boolean = false,
     val saveFailed: Boolean = false,
     val skippedCopyCount: Int = 0,
+    val requiredCopyCount: Int = 2,
 ) {
-    val minimumCompleted: Boolean get() = confirmedCopyCount >= 2
+    val minimumCompleted: Boolean get() = confirmedCopyCount >= requiredCopyCount
 }
 
 sealed interface HandwritingCopyAction {

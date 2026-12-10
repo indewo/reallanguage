@@ -58,9 +58,9 @@ fun FullSentenceSpeakingScreen(
 ) {
     val retryCompletedCheckpoint = state.finalDecision == SpeakingEvaluationDecision.PASS && state.progressFailed
     val attemptTitle = when (state.trainingMode) {
-        SpeakingTrainingMode.BILINGUAL_FOLLOW -> "中英跟读 · 第 ${state.attemptIndex + 1} 次"
-        SpeakingTrainingMode.ENGLISH_READING -> "英文朗读 · 第 ${state.attemptIndex + 1} 次"
-        null -> "独立复述 · 第 ${state.attemptIndex + 1} 次"
+        SpeakingTrainingMode.BILINGUAL_FOLLOW -> "中英跟读 · 第 ${state.currentRoundIndex + 1} 次"
+        SpeakingTrainingMode.ENGLISH_READING -> "英文朗读 · 第 ${state.currentRoundIndex + 1} 次"
+        null -> "独立复述 · 第 ${state.currentRoundIndex + 1} 次"
     }
     ChapterLearningFrame(
         chapter = state.chapter,
@@ -226,17 +226,17 @@ fun FullSentenceSpeakingScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(RlSpace.Space8),
             ) {
-                repeat(5) { index ->
+                repeat(state.plannedRounds) { index ->
                     Surface(
                         modifier = Modifier.weight(1f),
-                        color = if (index == state.attemptIndex) RlColor.ActionVivid
+                        color = if (index == state.currentRoundIndex) RlColor.ActionVivid
                         else RlColor.NoteContainer,
                         shape = RlShape.Small,
                     ) {
                         Text(
                             "第 ${index + 1} 次",
                             modifier = Modifier.padding(vertical = 4.dp),
-                            color = if (index == state.attemptIndex) RlColor.OnPrimary else RlColor.Ink,
+                            color = if (index == state.currentRoundIndex) RlColor.OnPrimary else RlColor.Ink,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,

@@ -24,6 +24,8 @@ data class ReadSpeakUiState(
     val feedbackRetryBlocked: Boolean = false,
     val recognitionUncertain: Boolean = false,
     val recognizedText: String? = null,
+    val readingRound: Int = 1,
+    val requiredReadingCount: Int = 1,
 )
 
 sealed interface ReadSpeakAction {

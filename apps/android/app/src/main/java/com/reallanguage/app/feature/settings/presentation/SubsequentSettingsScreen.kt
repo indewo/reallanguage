@@ -5,13 +5,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,14 +21,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Eco
@@ -65,6 +66,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,11 +78,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import com.reallanguage.app.R
+import com.reallanguage.app.core.app.chapterModuleLabels
+import com.reallanguage.app.core.app.chapterPracticeRepetitions
 import com.reallanguage.app.core.designsystem.RlColor
 import com.reallanguage.app.core.designsystem.RlPrimaryButton
 import com.reallanguage.app.core.designsystem.RlShape
@@ -88,6 +93,7 @@ import com.reallanguage.app.core.designsystem.RlSpace
 import java.time.LocalTime
 import java.util.Locale
 import com.reallanguage.app.feature.settings.domain.SettingsSaveProgress
+import com.reallanguage.app.feature.learning.presentation.PracticeCountMenu
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -98,11 +104,15 @@ fun SubsequentSettingsScreen(
     modifier: Modifier = Modifier,
     onReminderEnableRequested: (() -> Unit)? = null,
     reminderSchedulingMessage: String? = null,
+    practiceCounts: Map<String, Int>? = null,
+    onPracticeCountChange: (String, Int) -> Unit = { _, _ -> },
+    practiceChanged: Boolean = false,
+    openPracticeSettings: Boolean = false,
 ) {
     var showUnsaved by remember { mutableStateOf(false) }
     val requestReturn: () -> Unit = {
         if (!state.saving) {
-            if (state.changed) showUnsaved = true else onAction(SubsequentSettingsAction.ReturnRequested)
+            if (state.changed || practiceChanged) showUnsaved = true else onAction(SubsequentSettingsAction.ReturnRequested)
         }
     }
     BackHandler(onBack = requestReturn)
@@ -113,7 +123,8 @@ fun SubsequentSettingsScreen(
         dismissButton = { Row { TextButton(onClick = { showUnsaved = false }) { Text("继续编辑") }; TextButton(onClick = { showUnsaved = false; onAction(SubsequentSettingsAction.ReturnRequested) }) { Text("放弃修改") } } },
     )
     val scrollState = rememberScrollState()
-    var selectedGroup by remember { mutableStateOf(0) }
+    var selectedGroup by rememberSaveable(openPracticeSettings) { mutableStateOf(if (openPracticeSettings) 3 else 0) }
+    LaunchedEffect(selectedGroup) { scrollState.scrollTo(0) }
     val navigationEnabled = !state.loading && state.draft != null && !state.saving
     SubsequentSettingsFrame(
         modifier = modifier,
@@ -122,7 +133,6 @@ fun SubsequentSettingsScreen(
         navigation = { horizontal ->
             SubsequentSettingsNavigation(selectedGroup, navigationEnabled, horizontal) { index ->
                 selectedGroup = index
-
             }
         },
         note = {},
@@ -133,7 +143,8 @@ fun SubsequentSettingsScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
                     Button(
-                        enabled = state.changed && !state.saving && !state.loading && state.error != SubsequentSettingsError.VERSION_CONFLICT,
+                        enabled = (state.changed || practiceChanged) && !state.saving && !state.loading &&
+                            state.error != SubsequentSettingsError.VERSION_CONFLICT,
                         onClick = { onAction(SubsequentSettingsAction.SaveRequested) },
                         modifier = Modifier.width(156.dp).heightIn(min = 36.dp).testTag("subsequent-settings-save"), shape = RlShape.Small,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFAD583A)),
@@ -182,6 +193,7 @@ fun SubsequentSettingsScreen(
                                 }
                                 1 -> EditorialVoiceSettings(initial, bridge)
                                 2 -> ReminderPreferences(state, onAction, onReminderEnableRequested, reminderSchedulingMessage)
+                                3 -> PracticePreferences(practiceCounts, onPracticeCountChange, enabled = !initial.submitting)
                             }
 
                         }
@@ -193,25 +205,119 @@ fun SubsequentSettingsScreen(
 
 @Composable
 private fun SubsequentSettingsNavigation(selectedGroup: Int, enabled: Boolean, horizontal: Boolean, onSelected: (Int) -> Unit) {
-    val labels = listOf("表达偏好", "朗读声音", "学习提醒")
-    val itemHeight = maxOf(42.dp, (22 * LocalDensity.current.fontScale + 20).dp)
+    val labels = listOf("表达偏好", "朗读声音", "学习提醒", "练习设置")
+    val fontScale = LocalDensity.current.fontScale
+    val itemHeight = maxOf(42.dp, (22 * fontScale + 20).dp)
     @Composable fun Item(index: Int, label: String, modifier: Modifier) {
             Box(modifier.heightIn(min = itemHeight).settingsPaper(if (selectedGroup == index) SettingsOlive else SettingsPaper).testTag("subsequent-settings-navigation-$index")
                 .selectable(selected = selectedGroup == index, enabled = enabled, role = Role.Tab, onClick = { onSelected(index) })) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(when (index) { 0 -> Icons.Outlined.Edit; 1 -> Icons.Outlined.Headphones; else -> Icons.Outlined.NotificationsNone }, null,
+                    Icon(when (index) {
+                        0 -> Icons.Outlined.Edit
+                        1 -> Icons.Outlined.Headphones
+                        2 -> Icons.Outlined.NotificationsNone
+                        else -> Icons.Outlined.Tune
+                    }, null,
                         Modifier.size(20.dp), tint = if (selectedGroup == index) RlColor.OnPrimary else RlColor.Ink)
                     Text(label, color = if (selectedGroup == index) RlColor.OnPrimary else RlColor.Ink,
                         fontFamily = EditorialFont.Serif, fontSize = 16.sp, lineHeight = 22.sp)
                 }
             }
     }
-    if (horizontal) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("subsequent-settings-navigation"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        labels.forEachIndexed { index, label -> Item(index, label, Modifier.widthIn(min = 150.dp)) }
-    } else Column(Modifier.fillMaxWidth().testTag("subsequent-settings-navigation"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        labels.forEachIndexed { index, label -> Item(index, label, Modifier.fillMaxWidth()) }
+    val navigationModifier = Modifier.fillMaxWidth().testTag("subsequent-settings-navigation")
+    if (horizontal) {
+        BoxWithConstraints(navigationModifier) {
+            val fourTabWidth = (54 + 64 * fontScale).dp * 4 + 18.dp
+            val tabsPerRow = if (maxWidth >= fourTabWidth) 4 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                labels.withIndex().chunked(tabsPerRow).forEach { tabs ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tabs.forEach { (index, label) -> Item(index, label, Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    } else {
+        Column(navigationModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            labels.forEachIndexed { index, label -> Item(index, label, Modifier.fillMaxWidth()) }
+        }
     }
 }
+
+@Composable
+private fun PracticePreferences(
+    counts: Map<String, Int>?,
+    onCountChanged: (String, Int) -> Unit,
+    enabled: Boolean,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("settings-practice-counts")) {
+        val twoColumns = maxWidth >= 460.dp * LocalDensity.current.fontScale
+        val columns = if (twoColumns) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("默认练习次数", color = RlColor.Ink, style = MaterialTheme.typography.titleMedium)
+            Text(
+                "新章节使用这里的次数，进入学习准备后可以单独调整本章。",
+                color = RlColor.TextSecondary, style = MaterialTheme.typography.bodySmall,
+            )
+            chapterPracticeRepetitions.keys.chunked(columns).forEachIndexed { index, modules ->
+                if (index > 0) HorizontalDivider(color = RlColor.Border.copy(alpha = .55f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    modules.forEach { module ->
+                        PracticePreferenceCount(
+                            module = module, count = counts?.get(module), enabled = enabled && counts != null,
+                            compact = twoColumns, modifier = Modifier.weight(1f),
+                            onCountChanged = { onCountChanged(module, it) },
+                        )
+                    }
+                    if (modules.size < columns) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PracticePreferenceCount(
+    module: String,
+    count: Int?,
+    enabled: Boolean,
+    compact: Boolean,
+    modifier: Modifier,
+    onCountChanged: (Int) -> Unit,
+) {
+    val specification = chapterPracticeRepetitions.getValue(module)
+    val label = if (module == "LR-05") "听写播放遍数" else chapterModuleLabels.getValue(module)
+    val selectedCount = count ?: specification.defaultCount
+    val amount = "$selectedCount ${specification.unit}"
+    var expanded by remember(module) { mutableStateOf(false) }
+    Row(
+        modifier.heightIn(min = if (compact) 42.dp else 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, Modifier.weight(1f), color = RlColor.Ink, style = MaterialTheme.typography.bodyLarge)
+        Box {
+            TextButton(
+                onClick = { expanded = true },
+                enabled = enabled,
+                modifier = (if (compact) Modifier.height(42.dp) else Modifier)
+                    .testTag("settings-practice-count-$module").semantics {
+                        contentDescription = label
+                        stateDescription = if (selectedCount == 0) "跳过" else amount
+                    },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
+                Text(
+                    if (selectedCount == 0) "$amount · 跳过" else amount,
+                    color = RlColor.Ink, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                )
+                Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp), tint = RlColor.Ink)
+            }
+            PracticeCountMenu(module, expanded, { expanded = false }, "settings_practice_repeat", onCountChanged)
+        }
+    }
+}
+
 @Composable
 private fun ReminderPreferences(
     state: SubsequentSettingsUiState,

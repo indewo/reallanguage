@@ -270,6 +270,35 @@ class AndroidReadSpeakRepositoryTest {
         } finally { repository.cancelCapture(); files.forEach(File::delete) }
     }
 
+    @Test fun `only the final planned reading marks the step complete`() = runTest {
+        val files = listOf("first", "second").map { recording ->
+            File.createTempFile("read-speak-round", ".m4a").apply { writeText(recording) }
+        }
+        val codec = AttemptCodec(ReadSpeakFeedbackResult.Ready("清晰。"))
+        val store = RecordingLearningStepStore()
+        val repository = repository(
+            RecordingReadSpeakTransport(HttpResponse(200, "response")),
+            AttemptCapture(files),
+            codec,
+            store,
+        )
+        try {
+            assertTrue(repository.configureReadingRound(round = 1, requiredCount = 2))
+            assertTrue(repository.startCapture())
+            assertEquals(codec.output, repository.feedback("s1", ReadSpeakCompletionSignal.RECOGNITION_COMPLETE))
+            assertEquals(null, store.step)
+
+            assertTrue(repository.configureReadingRound(round = 2, requiredCount = 2))
+            assertTrue(repository.startCapture())
+            assertEquals(codec.output, repository.feedback("s1", ReadSpeakCompletionSignal.RECOGNITION_COMPLETE))
+            assertEquals("READ_SPEAK", store.step)
+            assertEquals(2, codec.commands.distinct().size)
+        } finally {
+            repository.cancelCapture()
+            files.forEach(File::delete)
+        }
+    }
+
     @Test fun `same account token refresh preserves the original request identity`() = runTest {
         val runtime = SessionRuntime().apply { update("token", "account") }
         val file = File.createTempFile("read-speak-attempt", ".m4a").apply { writeText("original") }

@@ -33,6 +33,45 @@ class ReadSpeakViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun resumeKeepsTheSelectedReadingRoundAndContinuesOnlyAfterTheLastOne() = runTest(dispatcher) {
+        val store = MemoryProgress()
+        val feedbackRounds = mutableListOf<Int>()
+        var currentRound = 0
+        val repository = object : ReadSpeakRepository {
+            override suspend fun configureReadingRound(round: Int, requiredCount: Int): Boolean {
+                assertEquals(2, requiredCount)
+                currentRound = round
+                return true
+            }
+
+            override suspend fun feedback(sentenceId: String, completionSignal: ReadSpeakCompletionSignal): ReadSpeakFeedbackResult {
+                feedbackRounds += currentRound
+                return ReadSpeakFeedbackResult.CompletedWithoutAudio
+            }
+        }
+        val first = ReadSpeakViewModel(chapter, "s1", repository, store, requiredReadingCount = 2)
+        advanceUntilIdle()
+        first.onAction(ReadSpeakAction.StartRequested)
+        first.onAction(ReadSpeakAction.ManualFinished)
+        advanceUntilIdle()
+        first.onAction(ReadSpeakAction.ContinueRequested)
+        advanceUntilIdle()
+        assertEquals(2, first.uiState.value.readingRound)
+        assertFalse(first.uiState.value.completed)
+
+        val resumed = ReadSpeakViewModel(chapter, "s1", repository, store, requiredReadingCount = 2)
+        advanceUntilIdle()
+        assertEquals(2, resumed.uiState.value.readingRound)
+        assertFalse(resumed.uiState.value.completed)
+        resumed.onAction(ReadSpeakAction.StartRequested)
+        resumed.onAction(ReadSpeakAction.ManualFinished)
+        advanceUntilIdle()
+        val next = async { resumed.effects.first() }
+        resumed.onAction(ReadSpeakAction.ContinueRequested)
+        assertEquals(ReadSpeakEffect.OpenHandwriting, next.await())
+        assertEquals(listOf(1, 2), feedbackRounds)
+    }
+
     @Test fun failedOriginalRequestRetriesItsSignalWithoutStartingAnotherRecording() = runTest(dispatcher) {
         val signals = mutableListOf<ReadSpeakCompletionSignal>()
         val repository = object : ReadSpeakRepository {

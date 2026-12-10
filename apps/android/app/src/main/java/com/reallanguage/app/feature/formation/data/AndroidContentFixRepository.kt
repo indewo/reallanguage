@@ -269,7 +269,7 @@ internal class FormationDatabase(context: Context) : SQLiteOpenHelper(
     context,
     "real-language-learning.db",
     null,
-    28,
+    29,
 ) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("create table formation_flows(account_id text not null, flow_id text not null, status text not null check(status='FIXED'), source_type text not null check(source_type in ('DIARY','QUICK_RECORDING','AI_SCENE')), source_title text not null, primary key(account_id,flow_id))")
@@ -291,11 +291,14 @@ internal class FormationDatabase(context: Context) : SQLiteOpenHelper(
         createFixedSourcePayloads(db)
         createSceneRecommendationCache(db)
         createPersonalVocabulary(db)
+        createPracticeDefaults(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 27) createPersonalVocabulary(db)
         // Older versions create the current table above; v27 keeps its existing journey order.
         if (oldVersion == 27) db.execSQL("alter table chapter_study_plans add column grouped_order integer not null default 0")
+        if (oldVersion in 27..28) db.execSQL("alter table chapter_study_plans add column repetition_counts text not null default ''")
+        if (oldVersion < 29) createPracticeDefaults(db)
         if (oldVersion < 26) createSceneRecommendationCache(db)
         if (oldVersion < 24) createFixedSourcePayloads(db)
         if (oldVersion < 23) {
@@ -358,7 +361,11 @@ internal class FormationDatabase(context: Context) : SQLiteOpenHelper(
 
     private fun createPersonalVocabulary(db: SQLiteDatabase) {
         db.execSQL("create table if not exists personal_vocabulary(account_id text not null, item_id text not null, kind text not null, removed integer not null default 0, primary key(account_id,item_id))")
-        db.execSQL("create table if not exists chapter_study_plans(account_id text not null, chapter_id text not null, modules text not null, skipped integer not null default 0, grouped_order integer not null default 0, primary key(account_id,chapter_id))")
+        db.execSQL("create table if not exists chapter_study_plans(account_id text not null, chapter_id text not null, modules text not null, skipped integer not null default 0, grouped_order integer not null default 0, repetition_counts text not null default '', primary key(account_id,chapter_id))")
+    }
+
+    private fun createPracticeDefaults(db: SQLiteDatabase) {
+        db.execSQL("create table if not exists chapter_practice_defaults(account_id text not null primary key,repetition_counts text not null)")
     }
 
     private fun createFixedSourcePayloads(db: SQLiteDatabase) {

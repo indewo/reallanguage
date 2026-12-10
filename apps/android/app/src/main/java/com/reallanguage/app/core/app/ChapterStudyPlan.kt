@@ -47,7 +47,25 @@ internal fun crossesStudyPhase(chapter: FixedLearningChapter, focus: String, mod
         chapter.sentences.lastOrNull { it.isFocus }?.sentenceId == focus
 }
 
-internal data class ChapterStudySelection(val modules: Set<String>, val groupedOrder: Boolean)
+internal data class ChapterPracticeRepetition(val defaultCount: Int, val unit: String, val maximum: Int = 5)
+
+internal val chapterPracticeRepetitions = mapOf(
+    "LR-03" to ChapterPracticeRepetition(1, "遍"),
+    "LR-04" to ChapterPracticeRepetition(2, "次"),
+    "LR-05" to ChapterPracticeRepetition(2, "遍"),
+    "LR-06" to ChapterPracticeRepetition(5, "轮"),
+    "LR-07" to ChapterPracticeRepetition(2, "个场景"),
+)
+
+internal val defaultPracticeCounts = chapterPracticeRepetitions.mapValues { it.value.defaultCount }
+
+internal data class ChapterStudySelection(
+    val modules: Set<String>,
+    val groupedOrder: Boolean,
+    val repetitions: Map<String, Int> = emptyMap(),
+) {
+    fun count(module: String): Int? = repetitions[module]?.takeIf { it > 0 }
+}
 
 internal val defaultChapterStudySelection = ChapterStudySelection(chapterModules.toSet(), groupedOrder = false)
 
@@ -116,21 +134,44 @@ internal class ChapterStudyPlans(context: Context, private val runtime: SessionR
         val account = owner()
         FormationDatabase(context).use { helper ->
             helper.readableDatabase.rawQuery(
-                "select modules,grouped_order from chapter_study_plans where account_id=? and chapter_id=?",
+                "select modules,grouped_order,repetition_counts from chapter_study_plans where account_id=? and chapter_id=?",
                 arrayOf(account, chapterId),
             ).use {
-                if (it.moveToFirst()) ChapterStudySelection(it.getString(0).split(',').toSet(), it.getInt(1) != 0)
+                if (it.moveToFirst()) ChapterStudySelection(
+                    it.getString(0).split(',').toSet(), it.getInt(1) != 0, decodePracticeCounts(it.getString(2)),
+                )
                 else null
             }
         }
     }
 
-    suspend fun save(chapterId: String, modules: Set<String>, groupedOrder: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun save(chapterId: String, plan: ChapterStudySelection) = withContext(Dispatchers.IO) {
         val account = owner()
         FormationDatabase(context).use { helper ->
             helper.writableDatabase.execSQL(
-                "insert or ignore into chapter_study_plans(account_id,chapter_id,modules,grouped_order) values(?,?,?,?)",
-                arrayOf<Any>(account, chapterId, chapterModules.filter { it in modules }.joinToString(","), if (groupedOrder) 1 else 0),
+                "insert or ignore into chapter_study_plans(account_id,chapter_id,modules,grouped_order,repetition_counts) values(?,?,?,?,?)",
+                arrayOf<Any>(account, chapterId, chapterModules.filter { it in plan.modules }.joinToString(","),
+                    if (plan.groupedOrder) 1 else 0, encodePracticeCounts(plan.repetitions)),
+            )
+        }
+    }
+
+    suspend fun loadPracticeDefaults(): Map<String, Int> = withContext(Dispatchers.IO) {
+        FormationDatabase(context).use { helper ->
+            helper.readableDatabase.rawQuery(
+                "select repetition_counts from chapter_practice_defaults where account_id=?", arrayOf(owner()),
+            ).use { cursor ->
+                if (cursor.moveToFirst()) defaultPracticeCounts + decodePracticeCounts(cursor.getString(0))
+                else defaultPracticeCounts
+            }
+        }
+    }
+
+    suspend fun savePracticeDefaults(counts: Map<String, Int>) = withContext(Dispatchers.IO) {
+        FormationDatabase(context).use { helper ->
+            helper.writableDatabase.execSQL(
+                "insert or replace into chapter_practice_defaults(account_id,repetition_counts) values(?,?)",
+                arrayOf(owner(), encodePracticeCounts(counts)),
             )
         }
     }
@@ -156,6 +197,23 @@ internal class ChapterStudyPlans(context: Context, private val runtime: SessionR
                 arrayOf(owner(), chapterId),
             ).use { it.moveToFirst() && it.getInt(0) != 0 }
         }
+    }
+}
+
+private fun encodePracticeCounts(counts: Map<String, Int>): String =
+    chapterPracticeRepetitions.keys.mapNotNull { module ->
+        counts[module]?.let { count ->
+            require(count in 0..chapterPracticeRepetitions.getValue(module).maximum)
+            "$module:$count"
+        }
+    }.joinToString(",")
+
+private fun decodePracticeCounts(stored: String): Map<String, Int> = buildMap {
+    stored.split(',').forEach { entry ->
+        val module = entry.substringBefore(':')
+        val count = entry.substringAfter(':', "").toIntOrNull()
+        val maximum = chapterPracticeRepetitions[module]?.maximum
+        if (count != null && maximum != null && count in 0..maximum) put(module, count)
     }
 }
 

@@ -11,7 +11,9 @@ class AndroidHandwritingCompletionRepository(
     private val chapterId: String,
     private val commandId: String,
     private val stepStore: LearningStepStore,
+    private val requiredCopyCount: Int = 2,
 ) : HandwritingCompletionRepository {
+    init { require(requiredCopyCount in 1..5) }
     private val ownerAccountId = runtime.accountId
     private val ownerAccountEpoch = runtime.accountEpoch
     private fun ownerIsActive() = ownerAccountId != null && runtime.accountId == ownerAccountId &&
@@ -22,7 +24,7 @@ class AndroidHandwritingCompletionRepository(
         confirmedCopyCount: Int,
     ): HandwritingCompletionResult {
         val accountId = ownerAccountId ?: return HandwritingCompletionResult.Failed
-        if (!ownerIsActive() || confirmedCopyCount < 2) return HandwritingCompletionResult.Failed
+        if (!ownerIsActive() || confirmedCopyCount < requiredCopyCount) return HandwritingCompletionResult.Failed
         return if (
             withContext(Dispatchers.IO) { ownerIsActive() && stepStore.completeWhileAuthorized(
                 accountId,

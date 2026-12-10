@@ -314,7 +314,7 @@ class ProductionSceneResponseArchiveJourneyTest {
         compose.onNodeWithText("这份日记还有 1 个未开始章节").assertIsDisplayed()
         captureJourneyFrame("33-next-chapter", "chapter-selection-start-$nextChapterId")
         compose.onNodeWithTag("chapter-selection-start-$nextChapterId").assertIsDisplayed().performClick()
-        waitText("共同学习")
+        waitText("学习准备")
         compose.onNodeWithTag("chapter_entry_sentences").assertIsDisplayed()
         compose.onNodeWithText(nextChinese, substring = true).assertExists()
         compose.onNodeWithTag("chapter_entry_start").assertIsDisplayed().assertIsEnabled().performClick()
