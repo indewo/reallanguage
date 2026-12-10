@@ -62,7 +62,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ? existing.data
         : errorForStatus(status, requestId);
 
-    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR || classified?.code === "SCENE_DRAFT_NOT_DELIVERED") {
       this.errorLogger?.({
         method: request.method,
         path: request.url.split("?", 1)[0] ?? request.url,

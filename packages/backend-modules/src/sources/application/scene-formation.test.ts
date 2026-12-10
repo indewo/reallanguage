@@ -21,6 +21,12 @@ const generationWithIsolatedFidelityPass = (
     settings,
   );
 
+const structuralPass = (units: readonly { unitId: string }[]) => ({
+  decision: "PASS",
+  issues: [],
+  unitChecks: units.map(({ unitId }) => ({ unitId, kind: "CONVERSATIONAL", evidenceIds: [] })),
+});
+
 describe("scene draft factual gate", () => {
   const units = [
     {
@@ -75,7 +81,7 @@ describe("scene draft factual gate", () => {
     const execute = vi.fn()
       .mockResolvedValueOnce({ draftId: "first", contentType: "DIALOGUE", units: oneSided })
       .mockResolvedValueOnce({ draftId: "second", contentType: "DIALOGUE", units: valid })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+      .mockResolvedValueOnce(structuralPass(valid));
     await expect(new GenerateSceneDraft({ execute }).execute({ ...command, draftVersion: 2 }))
       .resolves.toMatchObject({ units: valid });
     expect(execute.mock.calls[1]?.[1]).toMatchObject({
@@ -96,11 +102,11 @@ describe("scene draft factual gate", () => {
   });
   it("repairs a long dialogue turn before factual review", async () => {
     const valid = units.slice(0, 2);
-    const long = [{ ...valid[0], textZh: "请留意报告。".repeat(15) }, valid[1]];
+    const long = [{ ...valid[0], textZh: "请留意报告内容".repeat(15) }, valid[1]];
     const execute = vi.fn()
       .mockResolvedValueOnce({ draftId: "first", contentType: "DIALOGUE", units: long })
       .mockResolvedValueOnce({ draftId: "second", contentType: "DIALOGUE", units: valid })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+      .mockResolvedValueOnce(structuralPass(valid));
     await expect(new GenerateSceneDraft({ execute }).execute({ ...command, draftVersion: 2 }))
       .resolves.toMatchObject({ units: valid });
     expect(execute.mock.calls[1]?.[1]).toMatchObject({
@@ -110,33 +116,11 @@ describe("scene draft factual gate", () => {
     });
     expect(execute.mock.calls[2]?.[0]).toBe("SCENE_DRAFT_FIDELITY_V1");
   });
-  it("rechecks a gift added to a greeting even if the fidelity reviewer passes it", async () => {
-    const greeting = { ...units[0]!, textZh: "奶奶，我来看您啦！" };
-    const reply = { ...units[1]!, textZh: "快进来坐。" };
-    const invented = { ...greeting, textZh: "奶奶，我给您带了点水果和糕点。" };
-    const execute = vi.fn()
-      .mockResolvedValueOnce({ draftId: "draft", contentType: "DIALOGUE", units: [invented, reply] })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
-      .mockResolvedValueOnce({ draftId: "repair", contentType: "DIALOGUE", units: [greeting] })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
-    const result = await new GenerateSceneDraft({ execute }).execute({
-      ...command, draftVersion: 2,
-      session: {
-        ...command.session,
-        start: { kind: "DIRECT_DESCRIPTION", description: "探望祖母时问好" },
-        answers: [{ questionId: "greeting", answerZh: greeting.textZh }],
-      },
-    });
-    expect(result.units).toEqual([greeting, reply]);
-    expect(execute.mock.calls[2]?.[1].fidelityIssues).toMatchObject([
-      { unitId: greeting.unitId, reason: "UNSUPPORTED_FACT", explanationZh: expect.stringContaining("水果、糕点") },
-    ]);
-  });
   it("passes the selected goal to drafting and review of a two-turn scene", async () => {
     const short = units.slice(0, 2).map((unit) => ({ ...unit, factReferences: ["answer:q1"] }));
     const execute = vi.fn()
       .mockResolvedValueOnce({ draftId: "model", contentType: "DIALOGUE", units: short })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+      .mockResolvedValueOnce(structuralPass(short));
     const result = await new GenerateSceneDraft({ execute }).execute({
       ...command, draftVersion: 2, session: { ...command.session, practiceGoalRef: "answer:q1" },
     });
@@ -145,32 +129,6 @@ describe("scene draft factual gate", () => {
     expect(execute.mock.calls[0]?.[1]).toMatchObject({ minimumOutputUnits: 2, generationMode: "INITIAL", practiceGoal: goal });
     expect(execute.mock.calls[1]?.[1]).toMatchObject({ practiceGoal: goal });
   });
-  it.each([
-    ["有的，我姓李，预订了一间大床房。", "姓李、大床"],
-    ["有的，我预订了房间，姓名是李明。", "李明"],
-  ])("repairs invented booking details even when the model reviewer accepts %s", async (textZh, unsupported) => {
-    const other = { unitId: "a", speaker: "OTHER" as const, textZh: "您好，请问您有预订吗？", factReferences: [] };
-    const invented = { unitId: "b", speaker: "USER" as const, textZh, factReferences: [] };
-    const corrected = { ...invented, textZh: "有的，麻烦您帮我核对一下预订信息。" };
-    const execute = vi.fn()
-      .mockResolvedValueOnce({ draftId: "draft", contentType: "DIALOGUE", units: [other, invented] })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
-      .mockResolvedValueOnce({ draftId: "patch", contentType: "DIALOGUE", units: [corrected] })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
-    await expect(new GenerateSceneDraft({ execute }).execute({
-      ...command,
-      draftVersion: 2,
-      previousUnits: [other, { ...invented, textZh: "我想核对一下预订信息。" }],
-      session: { ...command.session,
-        start: { kind: "TEMPLATE", templateId: "travel", titleZh: "旅行、交通与住宿", scopeZh: "旅行" },
-        answers: [{ questionId: "check-in", answerZh: "办理入住，核对预订信息" }],
-      },
-    })).resolves.toMatchObject({ units: [other, corrected] });
-    expect(execute.mock.calls[2]?.[1].fidelityIssues).toEqual([
-      { unitId: "b", reason: "UNSUPPORTED_FACT", explanationZh: expect.stringContaining(unsupported) },
-    ]);
-  });
-
   it("rejects references outside the current scene", async () => {
     const execute = vi.fn().mockResolvedValue({ draftId: "model", contentType: "DIALOGUE",
       units: [{ ...units[0], factReferences: ["answer:unknown"] }, ...units.slice(1)] });
@@ -182,7 +140,9 @@ describe("scene draft factual gate", () => {
     const short = [{ unitId: "p1", speaker: null, textZh: "我想请酒店前台换一间安静的房间。", factReferences: ["description"] }];
     const draft = { draftId: "model", contentType: "ARTICLE", units: short };
     const execute = vi.fn().mockResolvedValueOnce(draft)
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+      .mockResolvedValueOnce({ decision: "PASS", issues: [], unitChecks: [{
+        unitId: "p1", kind: "GROUNDED", evidenceIds: ["e1"],
+      }] });
     const request = {
       ...command, task: "SCENE_ARTICLE_DRAFT_V1" as const,
       session: { ...command.session, contentType: "ARTICLE" as const, answers: [],
@@ -203,7 +163,7 @@ describe("scene draft factual gate", () => {
         { ...units[0], textZh: "我星期五完成报告。" }, units[1],
         corrected,
       ] })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+      .mockResolvedValueOnce(structuralPass(units));
     await expect(new GenerateSceneDraft({ execute }).execute({ ...command, draftVersion: 2 }))
       .resolves.toMatchObject({ units: [units[0], units[1], corrected] });
     expect(execute.mock.calls[2]?.[1]).toMatchObject({ generationMode: "FACT_REPAIR" });
@@ -215,7 +175,7 @@ describe("scene draft factual gate", () => {
       .mockResolvedValueOnce({ draftId: "model", contentType: "DIALOGUE", units })
       .mockResolvedValueOnce(fail)
       .mockResolvedValueOnce({ draftId: "repair", contentType: "DIALOGUE", units: [fixed] })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+      .mockResolvedValueOnce(structuralPass(units));
     const result = await new GenerateSceneDraft({ execute }).execute({ ...command, draftVersion: 2 });
     expect(result.units).toEqual([units[0], units[1], fixed]);
     expect(execute.mock.calls[3]?.[1]).toMatchObject({ units: result.units });
@@ -279,63 +239,60 @@ describe("scene draft factual gate", () => {
     ).rejects.toThrow("failed factual fidelity");
     expect(execute).toHaveBeenCalledTimes(4);
   });
-  it("rebuilds once and independently checks it when v2 correction leaves invented details", async () => {
-    const initial = [units[0]!, { ...units[1]!, textZh: "王经理，报告今天上午已经寄出。" }] as const;
-    const corrected = { ...units[1]!, textZh: "好的，完成后请同步项目组。" };
-    const fullDraft = (draftUnits: readonly (typeof units)[number][]) => ({ draftId: "model", contentType: "DIALOGUE", units: draftUnits });
+  it("rebuilds once and rechecks an unfamiliar scene when a patch leaves an unsupported claim", async () => {
+    const learner = { ...units[0]!, textZh: "这个终端支持立体声输出吗？" };
+    const invented = { ...units[1]!, textZh: "支持，已接通立体声输出。" };
+    const issue = { unitId: invented.unitId, reason: "UNSUPPORTED_FACT", explanationZh: "没有确认是否支持，不能写成已接通。" };
+    const refused = { decision: "FAIL", issues: [issue], unitChecks: [] };
+    const draft = (units: readonly { unitId: string; speaker: string; textZh: string; factReferences: string[] }[]) =>
+      ({ draftId: "model", contentType: "DIALOGUE", units });
     const execute = vi.fn()
-      .mockResolvedValueOnce(fullDraft(initial))
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
-      .mockResolvedValueOnce(fullDraft([initial[1]]))
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
-      .mockResolvedValueOnce(fullDraft([initial[0], corrected]))
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
+      .mockResolvedValueOnce(draft([learner, invented]))
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce(draft([invented]))
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce(draft([learner]))
+      .mockImplementationOnce(async (_task, input) => ({
+        decision: "PASS", issues: [], unitChecks: [
+          { unitId: learner.unitId, kind: "GROUNDED", evidenceIds: ["e2"] },
+          { unitId: input.units[1].unitId, kind: "CONVERSATIONAL", evidenceIds: [] },
+        ],
+      }));
 
-    await expect(new GenerateSceneDraft({ execute }).execute({ ...command, draftVersion: 2 }))
-      .resolves.toMatchObject({ units: [units[0], corrected] });
-    expect(execute.mock.calls[4]?.[1]).toMatchObject({
-      commandId: "root:compact-rebuild-v1", billingOperationId: "root",
-      callType: "AUTOMATIC_RETRY", compactRebuild: true,
-      fidelityIssues: [{ explanationZh: expect.stringContaining("王经理、今天上午") }],
-    });
-    expect(execute.mock.calls[5]?.[1]).toMatchObject({ commandId: "root:fidelity-v1:compact" });
-  });
-  it("checks precise future schedules against the answers even when the reviewer misses them", async () => {
-    const learner = { ...units[0]!, textZh: "下周还有活动吗？" };
-    const invented = { ...units[1]!, textZh: "下周三晚上七点还有一次活动。" };
-    const neutral = { ...units[1]!, textZh: "请稍等，我确认一下。" };
-    const execute = vi.fn()
-      .mockResolvedValueOnce({ draftId: "model", contentType: "DIALOGUE", units: [learner, invented] })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] })
-      .mockResolvedValueOnce({ draftId: "repair", contentType: "DIALOGUE", units: [neutral] })
-      .mockResolvedValueOnce({ decision: "PASS", issues: [] });
     await expect(new GenerateSceneDraft({ execute }).execute({
-      ...command, draftVersion: 2,
-      session: { ...command.session, answers: [{ questionId: "q1", answerZh: "我想问下周是否还有活动。" }] },
-    })).resolves.toMatchObject({ units: [learner, neutral] });
-    expect(execute.mock.calls[2]?.[1]).toMatchObject({
-      fidelityIssues: [{ explanationZh: expect.stringContaining("下周三晚上七点") }],
+      ...command, draftVersion: 2, session: {
+        ...command.session,
+        answers: [{ questionId: "q1", answerZh: "我想问这个终端是否支持立体声输出。" }],
+      },
+    })).resolves.toMatchObject({ units: [learner, { speaker: "OTHER", factReferences: [] }] });
+    expect(execute.mock.calls[4]?.[1]).toMatchObject({
+      commandId: "root:compact-rebuild-v4", billingOperationId: "root",
+      callType: "AUTOMATIC_RETRY", compactRebuild: true, fidelityIssues: [issue],
     });
+    expect(execute.mock.calls[5]?.[1]).toMatchObject({ commandId: "root:fidelity-v3:compact-2" });
   });
-  it("reviews a neutral counterpart turn when the compact draft still invents an answer", async () => {
-    const learner = { ...units[0]!, textZh: "我喜欢推理小说。下周还有活动吗？" };
-    const counterpart = { ...units[1]!, textZh: "下周三晚上七点还有一次活动。" };
-    const initial = { draftId: "model", contentType: "DIALOGUE", units: [learner, counterpart] };
-    const pass = { decision: "PASS", issues: [] };
-    const execute = vi.fn()
-      .mockResolvedValueOnce(initial)
-      .mockResolvedValueOnce(pass)
-      .mockResolvedValueOnce({ ...initial, units: [counterpart] })
-      .mockResolvedValueOnce(pass)
-      .mockResolvedValueOnce(initial)
-      .mockResolvedValueOnce(pass);
-    const result = await new GenerateSceneDraft({ execute }).execute({
-      ...command, draftVersion: 2,
-      session: { ...command.session, answers: [{ questionId: "q1", answerZh: "我喜欢推理小说，想问下周有没有活动。" }] },
-    });
-    expect(result.units).toEqual([learner, { ...counterpart, textZh: "请稍等，我确认一下。" }]);
-    expect(execute.mock.calls[5]?.[1]).toMatchObject({ units: result.units });
-  });
+
+  it.each(["reference only from question", "unreviewed unit"] as const)(
+    "rejects a review that passes with a %s",
+    async (reason) => {
+      const candidate = { draftId: "model", contentType: "DIALOGUE", units: units.slice(0, 2) };
+      const execute = vi.fn((task: string) => Promise.resolve(
+        task === "SCENE_DRAFT_FIDELITY_V1"
+          ? { decision: "PASS", issues: [], unitChecks: reason === "unreviewed unit" ? [] : [
+              { unitId: "u1", kind: "GROUNDED", evidenceIds: ["e3"] },
+              { unitId: "u2", kind: "CONVERSATIONAL", evidenceIds: [] },
+            ] }
+          : candidate,
+      ));
+      await expect(new GenerateSceneDraft({ execute }).execute({
+        ...command, draftVersion: 2,
+        session: { ...command.session, answers: [{
+          questionId: "q1", questionZh: "每小时执行七次吗？", answerZh: "频率还不知道。",
+        }] },
+      })).rejects.toThrow(reason === "unreviewed unit" ? "must cover every unit" : "outside the confirmed answers");
+    },
+  );
+
   it("rejects a contradictory PASS with issues instead of trusting the label", async () => {
     const execute = vi
       .fn()
@@ -989,17 +946,17 @@ describe("scene formation application boundary", () => {
     ).rejects.toThrow("Invalid next-question output");
   });
 
-  it("advances a confirmed goal when the next question repeats an optional detail", async () => {
-    const question = { action: "ASK", questionId: "name-again", questionZh: "邻居的名字是？（例如：李薇）", options: [] };
+  it("uses a short confirmed goal when the next question repeats an optional detail", async () => {
+    const question = { action: "ASK", questionId: "color-again", questionZh: "借用的幕布是什么颜色？（例如：红色）", options: [] };
     const app = new GetNextSceneQuestion({ execute: vi.fn().mockResolvedValue(question) });
-    const answer = "我想记录第一次见邻居。我邀请她周六一起去二手书市，但我自己周日上午有钢琴课。";
+    const answer = "想通知剧组周六归还借用的幕布";
     const command = {
       accountId: "a", commandId: "c", operationId: "o",
-      start: { kind: "TEMPLATE" as const, templateId: "social", titleZh: "社交", scopeZh: "见面、闲聊、邀请" },
+      start: { kind: "TEMPLATE" as const, templateId: "planning", titleZh: "安排与变更计划", scopeZh: "安排、通知" },
       contentType: "ARTICLE" as const,
       confirmedAnswers: [
         { questionId: "goal", questionZh: "你想记录什么？", answerZh: answer },
-        { questionId: "name", questionZh: "邻居的名字是？", answerZh: "不知道" },
+        { questionId: "color", questionZh: "借用的幕布是什么颜色？", answerZh: "不知道" },
       ],
       remainingQuestions: 8, remainingContentBudget: 6, stepIndex: 2,
       allowEarlyGeneration: true as const, practiceGoalRef: "answer:goal",
@@ -1015,6 +972,24 @@ describe("scene formation application boundary", () => {
       action: "ASK", questionId: "clarify-scene-2", questionZh: "这段内容里，你最想写清楚哪一件事？",
       options: [],
     });
+  });
+
+  it("keeps asking when a long answer supplies context without confirming the goal", async () => {
+    const question = {
+      action: "ASK", questionId: "target", questionZh: "你想和工作人员确认什么？", options: [],
+    };
+    const execute = vi.fn().mockResolvedValue(question);
+    await expect(new GetNextSceneQuestion({ execute }).execute({
+      accountId: "a", commandId: "c", operationId: "o",
+      start: { kind: "DIRECT_DESCRIPTION", description: "有个事情想跟工作人员沟通" },
+      contentType: "DIALOGUE",
+      confirmedAnswers: [
+        { questionId: "context", questionZh: "当时看见了什么？", answerZh: "门口人很多，左边还有两个没有标记的箱子，上面堆着几张打印纸。" },
+        { questionId: "more", questionZh: "还需要补充哪些背景？", answerZh: "其他细节暂未确定。" },
+      ],
+      remainingQuestions: 8, remainingContentBudget: 6, stepIndex: 2, allowEarlyGeneration: true,
+    })).resolves.toEqual(question);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it("enforces article/dialogue shape and bounded edit reasons", async () => {

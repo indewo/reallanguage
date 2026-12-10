@@ -167,22 +167,6 @@ export class GetNextSceneQuestion {
     const facts = sceneFactSources(command.start, command.confirmedAnswers);
     const lockedGoal = facts.find((fact) => fact.id === command.practiceGoalRef);
     if (command.practiceGoalRef && !lockedGoal) throw new Error("Unknown scene practice goal reference");
-    const substantialAnswers = command.confirmedAnswers.filter((answer) => {
-      const text = answer.answerZh.trim();
-      return normalizeQuestion(text).length >= 20 && /[,，。；;、]/u.test(text) && !declinesExtraDetails(text);
-    });
-    const lastAnswer = command.confirmedAnswers.at(-1);
-    if (command.allowEarlyGeneration && lastAnswer && declinesExtraDetails(lastAnswer.answerZh)) {
-      const confirmed = substantialAnswers.length ? substantialAnswers.map((answer) => answer.answerZh)
-        : recoverableSceneFacts(command);
-      if (confirmed) return {
-        action: "GENERATE" as const,
-        collectedFacts: confirmed,
-        missingNonBlockingFacts: [],
-        ...(lockedGoal ? { practiceGoalRef: lockedGoal.id }
-          : substantialAnswers[0] ? { practiceGoalRef: `answer:${substantialAnswers[0].questionId}` } : {}),
-      };
-    }
     const value = record(
       await this.provider.execute("SCENE_NEXT_QUESTION_V1", {
         ...command,
@@ -197,17 +181,13 @@ export class GetNextSceneQuestion {
         missingOutsideChosenMomentIsNonBlocking: true,
       }),
     );
-    const repeatedQuestion = typeof value.questionZh === "string" &&
-      command.confirmedAnswers.some((answer) =>
-        answer.questionId === value.questionId ||
-        (answer.questionZh !== undefined &&
-          questionKey(answer.questionZh) === questionKey(value.questionZh as string)),
-      );
-    const proposedGoal = lockedGoal ??
-      facts.find((fact) => fact.id === value.practiceGoalRef) ??
-      (substantialAnswers[0]
-        ? facts.find((fact) => fact.id === `answer:${substantialAnswers[0]!.questionId}`)
-        : undefined);
+    const proposedQuestion = typeof value.questionZh === "string" ? value.questionZh : undefined;
+    const repeatedQuestion = command.confirmedAnswers.some((answer) =>
+      answer.questionId === value.questionId ||
+      (answer.questionZh !== undefined && proposedQuestion !== undefined &&
+        questionKey(answer.questionZh) === questionKey(proposedQuestion)),
+    );
+    const proposedGoal = lockedGoal ?? facts.find((fact) => fact.id === value.practiceGoalRef);
     // An unavailable or repeated clarification must not send a usable scene
     // back around the question loop. Leave vague starts open for clarification.
     if (command.allowEarlyGeneration && (
@@ -215,18 +195,13 @@ export class GetNextSceneQuestion {
       (value.action === "ASK" && (repeatedQuestion || command.remainingQuestions === 0 ||
         (command.stepIndex >= 3 && proposedGoal !== undefined)))
     )) {
-      const recoveredFacts = recoverableSceneFacts(command);
-      const goalAnswer = command.confirmedAnswers.find(
-        (answer) => `answer:${answer.questionId}` === proposedGoal?.id,
-      );
-      const confirmedGoal = goalAnswer?.answerZh.trim();
-      const fallbackFacts = recoveredFacts ?? (confirmedGoal && normalizeQuestion(confirmedGoal).length >= 20
-        ? [confirmedGoal]
-        : null);
-      if (fallbackFacts !== null) {
+      const confirmedGoal = proposedGoal?.id === "description" && command.start.kind === "DIRECT_DESCRIPTION"
+        ? command.start.description
+        : command.confirmedAnswers.find((answer) => `answer:${answer.questionId}` === proposedGoal?.id)?.answerZh;
+      if (confirmedGoal?.trim()) {
         return {
           action: "GENERATE" as const,
-          collectedFacts: fallbackFacts,
+          collectedFacts: [confirmedGoal.trim()],
           missingNonBlockingFacts: [],
           ...(proposedGoal ? { practiceGoalRef: proposedGoal.id } : {}),
         };
@@ -294,9 +269,7 @@ export class GetNextSceneQuestion {
       questionId: value.questionId,
       questionZh: value.questionZh,
       options: uniqueSceneOptions(value.options),
-      ...(lockedGoal ? { practiceGoalRef: lockedGoal.id } :
-        typeof value.practiceGoalRef === "string" && facts.some((source) => source.id === value.practiceGoalRef)
-          ? { practiceGoalRef: value.practiceGoalRef } : {}),
+      ...(proposedGoal ? { practiceGoalRef: proposedGoal.id } : {}),
     };
   }
 }
@@ -350,10 +323,14 @@ export class GenerateSceneDraft {
       confirmedAnswerFacts.push(command.session.start.description);
     }
     const factSources = sceneFactSources(command.session.start, command.session.answers);
-    const confirmedText = [
+    // Only the user's own text supplies evidence. The structured question and
+    // answer pairs are also available to interpret a short or referential answer.
+    const confirmedSources = command.draftVersion === 2 ? [
       ...(command.session.start.kind === "DIRECT_DESCRIPTION" ? [command.session.start.description] : []),
-      ...command.session.answers.map((answer) => answer.answerZh),
-    ].join("\n");
+      ...command.session.answers.map(({ answerZh }) => answerZh),
+    ].flatMap((text) => Array.from(sceneEvidenceSentences.segment(text), ({ segment }) => segment.trim()))
+      .filter(Boolean)
+      .map((textZh, index) => ({ id: `e${index + 1}`, textZh })) : undefined;
     const goal = factSources.find((source) => source.id === command.session.practiceGoalRef);
     if (command.session.practiceGoalRef && !goal) throw new Error("Unknown scene practice goal reference");
     const minimumOutputUnits = command.draftVersion === 2
@@ -370,7 +347,7 @@ export class GenerateSceneDraft {
           ...command,
           ...(compactRebuild
             ? {
-                commandId: `${command.commandId}:compact-rebuild-v1`,
+                commandId: `${command.commandId}:compact-rebuild-v4`,
                 billingOperationId: command.commandId,
                 callType: "AUTOMATIC_RETRY",
                 fidelityIssues,
@@ -390,7 +367,7 @@ export class GenerateSceneDraft {
             : attempt === 0
             ? {}
             : {
-                commandId: `${command.commandId}:fidelity-repair-v1`,
+                commandId: `${command.commandId}:fidelity-repair-v${confirmedSources ? "3" : "1"}`,
                 billingOperationId: command.commandId,
                 callType: "AUTOMATIC_RETRY",
                 previousUnits,
@@ -421,6 +398,15 @@ export class GenerateSceneDraft {
       const originalUnits = patchOnly && previousUnits
         ? previousUnits.map((unit) => replacements.find((replacement) => replacement.unitId === unit.unitId) ?? unit)
         : outputUnits;
+      // A fact-free acknowledgement can satisfy the dialogue shape when a
+      // rebuild contains only learner turns. The whole draft still gets the
+      // same source audit, including any required reply from the other speaker.
+      if (compactRebuild && command.session.contentType === "DIALOGUE" && originalUnits.length > 0 &&
+        originalUnits.every(({ speaker }) => speaker === "USER") &&
+        originalUnits.length < command.remainingContentBudget) {
+        const id = createHash("sha256").update(command.commandId).digest("hex").slice(0, 16);
+        originalUnits.push({ unitId: `reply:${id}`, speaker: "OTHER", textZh: "嗯，我听明白了。", factReferences: [] });
+      }
       if (
         !strings(value, ["draftId", "contentType"]) ||
         value.contentType !== command.session.contentType ||
@@ -435,12 +421,12 @@ export class GenerateSceneDraft {
         throw new SceneDraftOutputError("Duplicate scene unit identity");
       const maximumUnitCodePoints =
         command.session.contentType === "DIALOGUE" ? 48 : 80;
-      // Preserve every character and its source references. Never split a
-      // dialogue turn or cut a sentence in the middle to satisfy the limit.
-      let units = originalUnits.flatMap((unit, index) => {
-        if (command.session.contentType !== "ARTICLE" ||
-            Array.from(unit.textZh.trim()).length <= maximumUnitCodePoints) return [unit];
-        const sentences = unit.textZh.split(/(?<=[。！？；!?;])(?![”’」』）】])/u);
+      // Split only at complete sentence boundaries while preserving speaker,
+      // meaning, and evidence references on each piece.
+      const units = originalUnits.flatMap((unit, index) => {
+        if (Array.from(unit.textZh.trim()).length <= maximumUnitCodePoints ||
+            (command.draftVersion !== 2 && command.session.contentType === "DIALOGUE")) return [unit];
+        const sentences = Array.from(sceneEvidenceSentences.segment(unit.textZh), ({ segment }) => segment);
         const segments: string[] = [];
         for (const sentence of sentences) {
           const previous = segments.at(-1);
@@ -452,7 +438,7 @@ export class GenerateSceneDraft {
         return segments.map((textZh, part) => ({
           ...unit,
           textZh,
-          unitId: `article-part:${index}:${part}:${createHash("sha256").update(unit.unitId).digest("hex").slice(0, 16)}`,
+          unitId: `${unit.speaker === null ? "article" : "dialogue"}-part:${index}:${part}:${createHash("sha256").update(unit.unitId).digest("hex").slice(0, 16)}`,
         }));
       });
       if (
@@ -468,19 +454,6 @@ export class GenerateSceneDraft {
           : units.some((unit) => unit.speaker === null)
       )
         throw new SceneDraftOutputError("Invalid scene generation output");
-      if (compactRebuild && value.contentType === "DIALOGUE" &&
-        !hasConfirmedCounterpartReply(command.session.answers, confirmedText)) {
-        const otherIds = new Set(units.filter((unit) => unit.speaker === "OTHER").map((unit) => unit.unitId));
-        // A forecast or approval is unneeded when only the learner's request was supplied.
-        // The independently reviewed fallback can still preserve all of the learner's lines.
-        if (otherIds.size > 0 && units.some((unit) => unit.speaker === "OTHER" &&
-          unconfirmedSceneFacts([unit], confirmedText, command.session.answers).length > 0)) {
-          const firstOtherId = units.find((unit) => unit.speaker === "OTHER")!.unitId;
-          units = units.flatMap((unit) => unit.unitId === firstOtherId
-            ? [{ ...unit, textZh: "请稍等，我确认一下。", factReferences: [] }]
-            : otherIds.has(unit.unitId) ? [] : [unit]);
-        }
-      }
       if (value.contentType === "DIALOGUE" &&
         (!units.some((unit) => unit.speaker === "USER") ||
           !units.some((unit) => unit.speaker === "OTHER")))
@@ -517,21 +490,22 @@ export class GenerateSceneDraft {
       candidate: Awaited<ReturnType<typeof generateCandidate>>,
       attempt: string,
     ) => {
-      const review = parseSceneFidelityReview(
+      return parseSceneFidelityReview(
         await this.provider.execute("SCENE_DRAFT_FIDELITY_V1", {
           accountId: command.accountId,
-          commandId: `${command.commandId}:fidelity-v1:${attempt}`,
+          commandId: `${command.commandId}:fidelity-v${confirmedSources ? "3" : "1"}:${attempt}`,
           billingOperationId: command.commandId,
           session: { ...providerSession, collectedFacts: confirmedAnswerFacts },
           contentType: candidate.contentType,
           units: candidate.units,
-          ...(command.draftVersion === 2 ? { factSources, practiceGoal: goal ?? null } : {}),
+          ...(confirmedSources ? { confirmedSources, practiceGoal: goal ?? null } : {}),
         }),
         candidate.units,
+        confirmedSources,
       );
-      return [...review.issues, ...unconfirmedSceneFacts(candidate.units, confirmedText, command.session.answers)];
     };
     let issues: readonly SceneFidelityIssue[] = [];
+    let originalIssues: readonly SceneFidelityIssue[] = [];
     let candidate: Awaited<ReturnType<typeof generateCandidate>>;
     try {
       candidate = await generateCandidate(0).catch((error: unknown) => {
@@ -539,6 +513,7 @@ export class GenerateSceneDraft {
         return generateCandidate(0, [], command.previousUnits, error);
       });
       issues = await reviewCandidate(candidate, "0");
+      originalIssues = issues;
       if (issues.length > 0) {
         await new Promise((resolve) => setTimeout(resolve, 100 + randomInt(151)));
         candidate = await generateCandidate(1, issues, candidate.units);
@@ -548,8 +523,10 @@ export class GenerateSceneDraft {
       }
     } catch (error) {
       if (!(error instanceof SceneDraftOutputError) || command.draftVersion !== 2) throw error;
-      candidate = await generateCandidate(0, issues, command.previousUnits, undefined, true);
-      if ((await reviewCandidate(candidate, "compact")).length > 0)
+      const unresolved = [...new Map([...originalIssues, ...issues].map((issue) =>
+        [`${issue.reason}:${issue.explanationZh}`, issue])).values()];
+      candidate = await generateCandidate(0, unresolved, command.previousUnits, undefined, true);
+      if ((await reviewCandidate(candidate, "compact-2")).length > 0)
         throw new SceneDraftOutputError("Scene draft failed factual fidelity review");
     }
     const previous = command.previousUnits;
@@ -577,79 +554,15 @@ type SceneFidelityIssue = Readonly<{
   explanationZh: string;
 }>;
 
-const hasConfirmedCounterpartReply = (answers: readonly SceneAnswerPayload[], confirmedText: string) =>
-  answers.some(({ questionZh = "", answerZh }) =>
-    !declinesExtraDetails(answerZh) &&
-    /(?:对方|室友|朋友|同事|邻居|店员|前台|主管|老师|同桌|工作人员|成员|长辈).*(?:怎么(?:说|回复|答|回应)|(?:说|回复|回应)了什么|有没有回复|回复是|是否同意|答应吗)/u.test(questionZh) &&
-    !/^(?:不清楚|没有|未|没确认|不知道|不确定|暂未|还没)/u.test(answerZh.trim()),
-  ) || /(?:对方|室友|朋友|同事|邻居|店员|前台|主管|老师|同桌|工作人员|成员|长辈)(?:已经|直接|也|明确|只)?(?:说|答应|回复|同意)[：:，,\p{Script=Han}]/u.test(confirmedText);
-
-// A template or recommendation supplies a topic, not concrete identities, bookings or gifts.
-const unconfirmedSceneFacts = (
-  units: readonly SceneUnitPayload[],
-  confirmedText: string,
-  answers: readonly SceneAnswerPayload[],
-): SceneFidelityIssue[] => units.flatMap((unit, index) => {
-  const followsHealthQuestion = /身体.{0,8}(?:怎么样|如何|还好吗|好吗)/u.test(units[index - 1]?.textZh ?? "");
-  const healthClaim = followsHealthQuestion
-    ? /^(?:我身体)?(?:挺好|很好|好着呢|不太好|好多了|已经好了|没事了)/u.exec(unit.textZh)?.[0]
-    : undefined;
-  const claims = [
-    ...(healthClaim ? [healthClaim] : []),
-    ...[...unit.textZh.matchAll(/(?:^|[，。！？、：\s])([赵钱孙李周吴郑王冯陈蒋沈韩杨朱秦许何吕张刘黄林梁谢宋唐徐郭罗高马胡][\p{Script=Han}]?(?:经理|老师|医生|师傅|主管|先生|女士|同学|总监|主任))(?=[，。！？：,.!?：\s]|$)/gu)]
-      .map((match) => match[1]!),
-    ...[...unit.textZh.matchAll(/(?:(?:今天|昨天|前天|明天|后天|(?:这|上|下)?周[一二三四五六日天])(?:早上|上午|中午|下午|晚上)(?:[零〇一二三四五六七八九十两\d]{1,3}点)?|(?:从)?本周起|每周(?:[一二三四五六日天])?|(?:会议室|房间|教室|房号|门牌号)\s*(?:是|在)?\s*[\d零〇一二三四五六七八九]{2,5}|[\d零〇一二三四五六七八九]{2,5}\s*(?:室|号房间|号教室|号会议室))/gu)]
-      .map((match) => match[0]),
-    ...[...unit.textZh.matchAll(/(?:我姓|本人姓)([\p{Script=Han}]{1,2})(?=[，。！、；,.!;\s]|$)/gu)].map((match) => `姓${match[1]}`),
-    ...[...unit.textZh.matchAll(/(?:姓名是|我叫|本人叫)[“"「]?([\p{Script=Han}]{2,5})[”"」]?(?=[，。！、；,.!;\s]|$)/gu)]
-      .map((match) => match[1]!)
-      .filter((claim) => !/^(什么|谁|本人|我本人|本人姓名|我的名字|我的姓名|你的名字|您的名字)$/u.test(claim)),
-    ...[...unit.textZh.matchAll(/(?:我|已经|有的[，,])[^。！？!?；;]{0,12}(?:预订|订了)(?:了|一间|两间|一套|两套|的)*(大床|双床|单人|双人|标准|豪华|家庭)(?:房|间)/gu)].map((match) => match[1]!),
-    ...[...unit.textZh.matchAll(/(?:我(?:给(?:您|你))?|给(?:您|你))(?:特意)?(?:带了|买了|准备了)(?:一[些点份盒袋]|点|些)?([^，。！？!?；;,.]{1,20})/gu)]
-      .flatMap((match) => match[1]!.split(/和|及|还有|、/u))
-      .map((claim) => claim.trim())
-      .filter((claim) => claim.length >= 2),
-  ];
-  const evidence = normalizeQuestion(confirmedText);
-  const normalizeDigits = (value: string) =>
-    value.normalize("NFKC").replace(/[零〇一二三四五六七八九]/gu,
-      (character) => String("〇一二三四五六七八九".indexOf(character === "零" ? "〇" : character)));
-  const unsupported = [...new Set(claims.filter((claim) => {
-    const room = /室|房间|房号|门牌号/u.test(claim)
-      ? /\d{2,5}/u.exec(normalizeDigits(claim))?.[0]
-      : undefined;
-    return room ? !new RegExp(`(?:^|\\D)${room}(?:\\D|$)`, "u").test(normalizeDigits(confirmedText))
-      : !evidence.includes(normalizeQuestion(claim));
-  }))];
-  const proceduralText = /(?:不需要|不用|没必要).{0,12}(?:写入|加入|练习里|练习中)|(?:按|仅用|以)(?:前面|现有|已有).{0,12}(?:即可|就好|为准)/u;
-  const replyEvidence = hasConfirmedCounterpartReply(answers, confirmedText);
-  if (proceduralText.test(unit.textZh)) unsupported.push("关于如何生成或写入练习的说明");
-  const reportedAction = /(?:已(?:经)?|刚刚)(?:向[^，。！？]{1,10})?(?:提交(?:了)?(?:报修|申请|报告)|报修(?:了)?|预约(?:了)?|登记(?:了)?|预订(?:了)?)/u.exec(unit.textZh)?.[0];
-  if (reportedAction && !/(?:已(?:经)?|刚刚).{0,12}(?:提交|报修|预约|登记|预订)/u.test(confirmedText)) {
-    unsupported.push(reportedAction);
-  }
-  if (unit.speaker === "OTHER" && !replyEvidence &&
-    /(?:有的[，,]|还有(?:一次|一场|一班)|(?:每周|每晚|每天)(?:[一二三四五六日天]|都有)|(?:免费|不收费)|没问题|(?:确定|已经)(?:有|预订|预约|安排)|(?:^|[。！，,])\s*是\s*[0-9零〇一二三四五六七八九]{2,5}\s*室)/u.test(unit.textZh)) {
-    unsupported.push("对方的具体答复或承诺");
-  }
-  const approval = /^(?:(?:好[的啊呀]?)[，、,]\s*)?(当然可以|可以|没问题)(?=\s*(?:[，。！、；,.!;]|$))/u.exec(unit.textZh.trim())?.[1];
-  if (unit.speaker === "OTHER" && approval &&
-    !answers.some(({ questionZh, answerZh }) => /(?:对方|朋友|同事|店员|前台|主管|老师|同桌).*(?:怎么(?:说|回复|答|回应)|说了什么|是否同意|接受吗|答应吗)/u.test(questionZh ?? "") &&
-      /(?:同意|答应|接受|可以|没问题)/u.test(answerZh) && !/(?:不同意|没同意|不能|不接受|没有答应)/u.test(answerZh)) &&
-    !/(?:对方|朋友|同事|店员|前台|主管|老师|同桌)(?:已经|也|明确)?(?:同意|答应|接受|说可以|说没问题)/u.test(confirmedText)) {
-    unsupported.push(approval);
-  }
-  return unsupported.length ? [{
-    unitId: unit.unitId,
-    reason: "UNSUPPORTED_FACT",
-    explanationZh: `用户未确认“${unsupported.join("、")}”。保留沟通目的，移除未经确认的具体内容，必要时用自然问句承接。`,
-  }] : [];
-});
+const sceneEvidenceSentences = new Intl.Segmenter("zh", { granularity: "sentence" });
 
 const parseSceneFidelityReview = (
   raw: unknown,
   units: readonly SceneUnitPayload[],
+  confirmedSources?: readonly { id: string; textZh: string }[],
 ) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new SceneDraftOutputError("Invalid scene fidelity review");
   const value = record(raw);
   if (
     !Array.isArray(value.issues) ||
@@ -657,7 +570,7 @@ const parseSceneFidelityReview = (
   )
     throw new SceneDraftOutputError("Invalid scene fidelity review");
   const issues = value.issues.map((rawIssue): SceneFidelityIssue => {
-    const issue = record(rawIssue);
+    const issue = rawIssue && typeof rawIssue === "object" ? record(rawIssue) : {};
     if (
       !strings(issue, ["unitId", "reason", "explanationZh"]) ||
       !units.some((unit) => unit.unitId === issue.unitId) ||
@@ -675,7 +588,29 @@ const parseSceneFidelityReview = (
   });
   if ((value.decision === "PASS") !== (issues.length === 0))
     throw new SceneDraftOutputError("Inconsistent scene fidelity decision");
-  return { decision: value.decision as "PASS" | "FAIL", issues };
+  if (value.decision === "PASS" && confirmedSources) {
+    // The reviewer assesses meaning. The server verifies that every citation
+    // comes from what the learner actually provided, never a proposed option.
+    const checks = value.unitChecks;
+    if (!Array.isArray(checks) || checks.length !== units.length)
+      throw new SceneDraftOutputError("Scene review must cover every unit");
+    const reviewedUnitIds = new Set();
+    const evidenceIds = new Set(confirmedSources.map(({ id }) => id));
+    for (const rawCheck of checks) {
+      const check = rawCheck && typeof rawCheck === "object" ? record(rawCheck) : {};
+      const unit = units.find(({ unitId }) => unitId === check.unitId);
+      if (!unit || reviewedUnitIds.has(check.unitId) ||
+        !arrayOfStrings(check.evidenceIds) ||
+        (check.kind === "GROUNDED" ? check.evidenceIds.length === 0
+          : check.kind !== "CONVERSATIONAL" || unit.speaker === null || check.evidenceIds.length !== 0)) {
+        throw new SceneDraftOutputError("Invalid scene evidence coverage");
+      }
+      reviewedUnitIds.add(check.unitId);
+      if (check.evidenceIds.some((id) => !evidenceIds.has(id)))
+        throw new SceneDraftOutputError("Scene review cited text outside the confirmed answers");
+    }
+  }
+  return issues;
 };
 
 export class ReviewSceneEdit {
@@ -767,8 +702,6 @@ const normalizeQuestion = (value: string) =>
     .toLocaleLowerCase();
 const questionKey = (value: string) =>
   normalizeQuestion(value.replace(/([?？])\s*[（(][^()（）]*[）)]\s*$/u, "$1"));
-const declinesExtraDetails = (value: string) =>
-  /^(?:按前面(?:确认的情况)?(?:即可|就好)|(?:其他|其余)(?:细节)?(?:暂未确定|暂时不确定|不清楚|不用补充)|先按前面的(?:来|写|生成))(?:[，、；。\s].*)?$/u.test(value.trim());
 const sceneContentKey = (units: readonly SceneUnitPayload[]) =>
   units.map((unit) => unit.textZh.normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "")).join("");
 

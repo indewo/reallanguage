@@ -69,8 +69,26 @@ describe("LocalOpenAiMeteredProvider", () => {
       source: "用户：需求已对齐。对方：很好，下周同步排期结果。用户：收到，我会用邮件同步。",
     });
     const request = JSON.parse(String(fetcher.mock.calls[0]![1].body));
-    expect(request.instructions).toContain("commands or requests with an omitted subject");
-    expect(request.instructions).toContain("employee, not the leader");
+    expect(request.instructions).toContain("who speaks, who acts, and who is addressed");
+    expect(request.instructions).toContain("Resolve a missing subject from the surrounding requests and replies");
+    expect(request.instructions).toContain("If the actor is unresolved, use wording that leaves it open");
+  });
+  it("requests a translation for every server-owned sentence key", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ output_text: "{}" })));
+    await new OpenAiLocalClient("isolated-test", "test-model", fetcher)
+      .generateJson("BILINGUAL_PASSAGE_WORDING_V1", {
+        fixedSentences: true,
+        sentences: [
+          { key: "turn_0_sentence_0", speaker: "USER", textZh: "要等到潮水退了才能出发。" },
+          { key: "turn_1_sentence_0", speaker: "OTHER", textZh: "现在还不确定。" },
+        ],
+      });
+    const request = JSON.parse(String(fetcher.mock.calls[0]![1].body));
+    expect(request.text.format.schema.properties.translations).toMatchObject({
+      required: ["turn_0_sentence_0", "turn_1_sentence_0"],
+      additionalProperties: false,
+    });
+    expect(request.instructions).toContain("An event time and a deadline express different constraints");
   });
   it.each([
     ["https://dashscope.aliyuncs.com/compatible-mode/v1", "dashscope"],
@@ -103,16 +121,17 @@ describe("LocalOpenAiMeteredProvider", () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ output_text: JSON.stringify({ decision: "PASS", issues: [] }) })));
     const client = new OpenAiLocalClient("isolated-test", "test-model", fetcher);
     const input = { session: { answers: [{ questionZh: "对方如何回应？", answerZh: "完成后同步项目组" }] },
+      confirmedSources: [{ id: "answer:response", textZh: "完成后同步项目组" }],
       units: [{ unitId: "u1", speaker: "USER", textZh: "提交前群发给所有人" }] };
     await client.generateJson("SCENE_DRAFT_FIDELITY_V1", input);
     const request = JSON.parse(String(fetcher.mock.calls[0]![1].body));
     expect(JSON.parse(request.input).input).toEqual(input);
     expect(request.text.format.schema.properties.decision.enum).toEqual(["PASS", "FAIL"]);
     expect(request.instructions).toContain("Independently audit");
-    expect(request.instructions).toContain("temporal order");
-    expect(request.instructions).toContain("Audit specificity as well as contradictions");
-    expect(request.instructions).toContain("下周初");
-    expect(request.instructions).toContain("王经理");
+    expect(request.instructions).toContain("time, quantity, condition and level of certainty");
+    expect(request.text.format.schema.properties.unitChecks.items.properties.evidenceIds.items.type).toBe("string");
+    expect(request.instructions).toContain("a more specific detail needs support");
+    expect(request.instructions).toContain("Use only those IDs");
   });
   it("uses a scoped scene model and reports that model without changing other text tasks", async () => {
     vi.stubEnv("OPENAI_SCENE_MODEL", "scene-quality-model");
@@ -121,8 +140,12 @@ describe("LocalOpenAiMeteredProvider", () => {
       const client = new OpenAiLocalClient("isolated-test", "ordinary-model", fetcher);
       await client.generateJson("SCENE_DIALOGUE_TURN_V1", {});
       await client.generateJson("SCENE_EDIT_REVIEW_V1", {});
+      await client.generateJson("BILINGUAL_PASSAGE_FIDELITY_V1", { fixedSentences: true });
+      await client.generateJson("BILINGUAL_PASSAGE_FIDELITY_V1", {});
       expect(JSON.parse(String(fetcher.mock.calls[0]![1].body)).model).toBe("scene-quality-model");
       expect(JSON.parse(String(fetcher.mock.calls[1]![1].body)).model).toBe("ordinary-model");
+      expect(JSON.parse(String(fetcher.mock.calls[2]![1].body)).model).toBe("scene-quality-model");
+      expect(JSON.parse(String(fetcher.mock.calls[3]![1].body)).model).toBe("ordinary-model");
       const provider = new LocalOpenAiMeteredProvider({ generateJson: vi.fn().mockResolvedValue({}), transcribe: vi.fn() });
       const request = command("SCENE_DIALOGUE_TURN_V1");
       const quote = await provider.quote(request);

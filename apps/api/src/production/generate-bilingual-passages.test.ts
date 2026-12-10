@@ -146,7 +146,7 @@ it("keeps explicitly labeled dialogue turns on the Chinese side and speaks only 
   const result = await generateBilingualPassages(
     { ...cmd, text: source, contentShape: "DIALOGUE" },
     safety,
-    async (task) => {
+    async (task, input) => {
       if (task.includes("WORDING")) {
         attempts++;
         return {
@@ -163,7 +163,12 @@ it("keeps explicitly labeled dialogue turns on the Chinese side and speaks only 
           ],
         };
       }
-      if (task.includes("FIDELITY")) return { faithful: true };
+      if (task.includes("FIDELITY")) {
+        expect(input.paragraphs).toMatchObject([
+          { textZh: source, textEn: attempts === 1 ? "Please help me pay with a credit card." : en },
+        ]);
+        return { faithful: attempts > 1 };
+      }
       return {
         paragraphs: [
           { id: 0, sentences: [{ textEn: en, textZh: "可以刷信用卡吗？" }] },
@@ -215,114 +220,77 @@ it("asks for correction when a short dialogue question is changed into an answer
 });
 
 describe("confirmed AI-scene dialogue", () => {
-  const source =
-    "用户：样品已经寄出。质检报告还差一份，周四下午能补交吗？\n对方：我先查一下时间安排。";
+  const source = "用户：打算重新测量这条河。能在雨季结束后开始吗？\n对方：我先查一下时间安排。";
   const scene = {
     ...cmd,
     text: source,
     sourceType: "AI_SCENE" as const,
     contentShape: "DIALOGUE" as const,
   };
-  const translations = (
-    question: string,
-    first = "The sample has been shipped.",
-  ) => ({
-    turns: [
-      {
-        id: 0,
-        sentences: [
-          { id: 0, textEn: first },
-          { id: 1, textEn: question },
-        ],
-      },
-      {
-        id: 1,
-        sentences: [{ id: 0, textEn: "Let me check the schedule first." }],
-      },
-    ],
-  });
-  const correctQuestion =
-    "We're still missing one inspection report. Could I submit it Thursday afternoon?";
-
-  it("uses fixed keys when a model reply merges or omits dialogue turns", async () => {
-    let attempts = 0;
-    const result = await generateBilingualPassages(scene, safety, async (task, input) => {
-      if (task.includes("FIDELITY")) return { faithful: true };
-      if (++attempts === 1) return { turns: [] };
-      expect(input.sentenceKeys).toEqual(["turn_0_sentence_0", "turn_0_sentence_1", "turn_1_sentence_0"]);
-      return { translations: {
-        turn_0_sentence_0: "The sample has been shipped.",
-        turn_0_sentence_1: correctQuestion,
-        turn_1_sentence_0: "Let me check the schedule first.",
-      }};
-    });
-    expect(result.paragraphs.map((p) => p.textZh)).toEqual(source.split("\n"));
-    expect(result.paragraphs[0]?.textEn).toContain(correctQuestion);
-  });
+  const question = "Could I start after the rainy season ends?";
+  const translations = {
+    turn_0_sentence_0: "I plan to survey this river again.",
+    turn_0_sentence_1: question,
+    turn_1_sentence_0: "Let me check the schedule first.",
+  };
+  const mismatch = { key: "turn_0_sentence_1", problem: "把说话人换成听者，也把雨季结束后改成了之前。" };
 
   it.each([
-    [
-      "reports speech",
-      translations(
-        correctQuestion,
-        "The user said: The sample has been shipped.",
-      ),
-      "旁白",
-    ],
-    [
-      "reverses a request's actor",
-      translations(
-        "We're still missing one inspection report. Could you submit it Thursday afternoon?",
-      ),
-      "行为主体",
-    ],
-  ])(
-    "corrects output that %s, then delivers exact Chinese, separated turns and direct English",
-    async (_issue, wrong, hint) => {
-      let attempts = 0;
-      const result = await generateBilingualPassages(
-        scene,
-        safety,
-        async (task, input, id) => {
-          expect(id).toMatch(/^bp-scene-dialogue-v1-/u);
-          if (task.includes("WORDING")) {
-            attempts++;
-            expect(input.sceneDialogue).toBe(true);
-            expect(JSON.stringify(input.turns)).not.toMatch(/用户：|对方：/u);
-            expect(input.turns).toMatchObject([
-              {
-                speaker: "USER",
-                sentences: [
-                  { textZh: "样品已经寄出。" },
-                  { textZh: "质检报告还差一份，周四下午能补交吗？" },
-                ],
-              },
-              { speaker: "OTHER" },
-            ]);
-            if (attempts === 1) return wrong;
-            expect(input.correction).toContain(hint);
-            return translations(correctQuestion);
-          }
-          expect(task).toContain("FIDELITY");
-          return { faithful: true };
-        },
-      );
-      expect(attempts).toBe(2);
-      expect(result.paragraphs.map((p) => p.textZh)).toEqual(
-        source.split("\n"),
-      );
-      expect(result.paragraphs[0]?.sentences).toEqual([
-        {
-          textEn: "The sample has been shipped.",
-          textZh: "用户：样品已经寄出。",
-        },
-        {
-          textEn: correctQuestion,
-          textZh: "质检报告还差一份，周四下午能补交吗？",
-        },
-      ]);
+    {
+      issue: "an omitted sentence",
+      wrong: { turn_0_sentence_0: translations.turn_0_sentence_0 },
+      hint: "每个原句",
+      reviews: 1,
     },
-  );
+    {
+      issue: "a narrative wrapper",
+      wrong: { ...translations, turn_0_sentence_0: "The user said: I plan to survey this river again." },
+      hint: "旁白",
+      reviews: 1,
+    },
+    {
+      issue: "a changed actor and timeline",
+      wrong: { ...translations, turn_0_sentence_1: "Could you start before the rainy season ends?" },
+      hint: "行为主体",
+      reviews: 2,
+    },
+  ])("corrects $issue while keeping source keys and speaker order", async ({ wrong, hint, reviews }) => {
+    let attempts = 0;
+    const reviewed: unknown[] = [];
+    const result = await generateBilingualPassages(scene, safety, async (task, input, id) => {
+      expect(id).toMatch(/^bp-scene-sentences-v3-/u);
+      expect(input.fixedSentences).toBe(true);
+      expect(input.sentences).toMatchObject([
+        { key: "turn_0_sentence_0", speaker: "USER", textZh: "打算重新测量这条河。" },
+        { key: "turn_0_sentence_1", speaker: "USER", textZh: "能在雨季结束后开始吗？" },
+        { key: "turn_1_sentence_0", speaker: "OTHER", textZh: "我先查一下时间安排。" },
+      ]);
+      if (task.includes("WORDING")) {
+        expect(JSON.stringify(input.sentences)).not.toMatch(/用户：|对方：/u);
+        if (++attempts === 1) return { translations: wrong };
+        expect(input.correction).toContain(hint);
+        expect(input.sentenceIssues).toEqual(reviews === 2 ? [mismatch] : []);
+        return { translations };
+      }
+      expect(task).toContain("FIDELITY");
+      reviewed.push(input.sentences);
+      expect(input.sentences).toMatchObject([
+        { textEn: attempts === 1 ? wrong.turn_0_sentence_0 : translations.turn_0_sentence_0 },
+        { textEn: attempts === 1 ? "Could you start before the rainy season ends?" : question },
+        { textEn: translations.turn_1_sentence_0 },
+      ]);
+      return attempts > 1
+        ? { faithful: true, issues: [] }
+        : { faithful: false, issues: [{ key: "unrecognized", problem: "无效编号" }, mismatch] };
+    });
+    expect(attempts).toBe(2);
+    expect(reviewed).toHaveLength(reviews);
+    expect(result.paragraphs.map(({ textZh }) => textZh)).toEqual(source.split("\n"));
+    expect(result.paragraphs[0]?.sentences).toEqual([
+      { textEn: translations.turn_0_sentence_0, textZh: "用户：打算重新测量这条河。" },
+      { textEn: question, textZh: "能在雨季结束后开始吗？" },
+    ]);
+  });
 });
 
 it("translates confirmed AI-scene articles without asking the model to reconstruct the Chinese", async () => {
@@ -330,9 +298,12 @@ it("translates confirmed AI-scene articles without asking the model to reconstru
   const result = await generateBilingualPassages({
     ...cmd, text, sourceType: "AI_SCENE", contentShape: "ARTICLE",
   }, safety, async (task, input) => {
-    expect(input.sceneArticle).toBe(true);
-    if (task.includes("FIDELITY")) return { faithful: true };
-    expect(input.sentenceKeys).toEqual(["turn_0_sentence_0", "turn_1_sentence_0"]);
+    expect(input.fixedSentences).toBe(true);
+    expect(input.sentences).toMatchObject([
+      { key: "turn_0_sentence_0", speaker: null },
+      { key: "turn_1_sentence_0", speaker: null },
+    ]);
+    if (task.includes("FIDELITY")) return { faithful: true, issues: [] };
     return { translations: {
       turn_0_sentence_0: "I met my neighbor for the first time.",
       turn_1_sentence_0: "I invited her to go to the secondhand book market on Saturday.",

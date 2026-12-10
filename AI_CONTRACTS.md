@@ -453,11 +453,13 @@ issues[]:
 
 2026-11-21真实场景测试发现新增准备事实、角色颠倒、建议变接受及完成后变提交前。生成草稿须独立审核，不能以生成器自称保真代替。
 
-- 输入为原始确认问答及起点、内容类型和本次候选units；派生摘要、旧草稿及factReferences不得作为额外事实。
-- 输出decision为PASS或FAIL，issues含unitId、reason、explanationZh；reason限定UNSUPPORTED_FACT、ROLE_CHANGED、TEMPORAL_CHANGED、INTENT_CHANGED、CONTRADICTION。PASS必须无issues，FAIL必须有指向本草稿的具体问题；不合法输出按失败处理。
+- 输入为原始确认问答及起点、内容类型和本次候选 units。题目可说明回答的含义。只从用户直接描述和已确认回答切分、分配证据编号。选项、模板和推荐标题、派生摘要、旧草稿及 factReferences 都不提供既定事实。
+- 输出 decision 和 issues。issues 含 unitId、reason、explanationZh。reason 限定 UNSUPPORTED_FACT、ROLE_CHANGED、TEMPORAL_CHANGED、INTENT_CHANGED、PRACTICE_GOAL_MISSING、CONTRADICTION。PASS 的 issues 为空。FAIL 要提供当前草稿中的具体问题。
+- 现行 v2 草稿的 PASS 还需要 unitChecks 覆盖每个单元恰好一次。kind 为 GROUNDED 时，evidenceIds 必须指向本请求的已确认证据。CONVERSATIONAL 只适用于不添加事实或承诺的对话衔接，证据列表为空。服务端校验证据 ID 和覆盖范围，模型独立判断原意、角色、条件和语气是否一致。
 - 审核只输出问题，不直接修改正文、不确认用户事实、不更新学习状态。无新增事实的寒暄、致谢与围绕既定目的的开放问题可保留；不为漏掉非必要背景而失败。
-- 业务允许最多一次根据审核问题修复模型候选，修复仍须通过结构和独立事实复审；再次失败明确停止。不是对用户修改稿的自动改写，6.5保持不变。
+- 结构失败时可纠正一次。现行 v2 草稿在事实修补后仍不符合要求时，可用同一份已确认材料重写一次并独立复审。所有交付结果必须通过结构和事实检查，重写失败则保留用户回答并返回可重试状态。用户修改稿仍按 6.5 处理。
 - 每次生成、审核、修复、复审分别计量，固定尝试身份关联同一业务操作；相同输入技术重放复用已有结果，不隐形再调用供应商。
+- 所有题材共用上述契约。禁止根据模板 ID、示例词汇、具体人名地名或固定句式决定如何审核内容。对话与短文确认后，翻译使用服务端固定的原句编号和角色。模型给每句提供英文并独立复核主体、时间、条件和意图。
 
 ### 6.7 `LEARNING_TARGET_QUALITY_V1`
 
