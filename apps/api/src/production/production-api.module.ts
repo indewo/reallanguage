@@ -224,6 +224,12 @@ import {
 } from "../presentation/vocabulary-detail.controller.js";
 import { vocabularyDetailTask } from "../vocabulary-detail.js";
 import {
+  GENERATE_TRANSLATION_INSIGHT,
+  TranslationInsightController,
+  type TranslationInsightApplication,
+} from "../presentation/translation-insight.controller.js";
+import { translationGrammarTask, translationTermTask } from "../translation-insight.js";
+import {
   AGREEMENT_DOCUMENT_READER,
   AgreementDocumentController,
 } from "../presentation/agreement-document.controller.js";
@@ -641,6 +647,7 @@ export const createProductionApiModule = (
       LearningTargetController,
       KnowledgeExampleController,
       VocabularyDetailController,
+      TranslationInsightController,
       LearningExplanationController,
       LearningExplanationRecoveryController,
       ReadingFeedbackController,
@@ -1057,6 +1064,24 @@ export const createProductionApiModule = (
         ),
       },
       {
+        provide: GENERATE_TRANSLATION_INSIGHT,
+        useValue: (async (accountId, commandId, input) => {
+          const task = input.kind === "GRAMMAR" ? translationGrammarTask : translationTermTask;
+          const response = await contentMeteredFetch(config.contentFormation.providerEndpoint, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${config.contentFormation.providerApiKey}`,
+              "Content-Type": "application/json",
+              "Idempotency-Key": commandId,
+              "X-RealLanguage-Account-Id": accountId,
+            },
+            body: JSON.stringify({ task, input }),
+          });
+          if (!response.ok) throw new Error("Translation insight generation failed");
+          return response.json() as Promise<unknown>;
+        }) satisfies TranslationInsightApplication,
+      },
+      {
         provide: GENERATE_VOCABULARY_DETAIL,
         useValue: (async (accountId, commandId, input) => {
           const response = await contentMeteredFetch(config.contentFormation.providerEndpoint, {
@@ -1186,6 +1211,8 @@ const aiOperationLabelsZh: Readonly<Record<string, string>> = {
   LEARNING_TARGET_QUALITY_V1: "核对学习目标质量",
   KNOWLEDGE_EXAMPLE_GENERATION_V1: "生成知识例句",
   [vocabularyDetailTask]: "生成词汇讲解",
+  [translationTermTask]: "翻译词语讲解",
+  [translationGrammarTask]: "翻译句式讲解",
   SENTENCE_EXPLANATION_V1: "生成句子讲解",
   WORD_EXPLANATION_V1: "生成表达讲解",
   READING_FEEDBACK_V1: "生成朗读反馈",

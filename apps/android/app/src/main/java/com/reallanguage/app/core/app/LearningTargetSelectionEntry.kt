@@ -26,6 +26,7 @@ internal fun LearningTargetSelectionEntry(
     onContinue: (Set<String>, List<LearningTarget>) -> Unit,
     onReturn: () -> Unit,
     onStateChanged: (LearningTargetUiState) -> Unit = {},
+    fromTranslation: Boolean = false,
 ) {
     val owner = rememberEntryViewModelStoreOwner("learning-target-selection:$entryId")
     val targets: LearningTargetViewModel = viewModel(viewModelStoreOwner = owner, key = "learning-target-selection:$entryId", factory = factory)
@@ -67,6 +68,8 @@ internal fun LearningTargetSelectionEntry(
         ) { action ->
             if (action == ExplanationPreparationAction.BackRequested) targets.onAction(LearningTargetAction.BackRequested)
         }
+    } else if (fromTranslation && state.focusSentences.size == 1) {
+        TranslationTargets(state, targets::onAction)
     } else {
         LearningTargetScreen(state, targets::onAction)
     }

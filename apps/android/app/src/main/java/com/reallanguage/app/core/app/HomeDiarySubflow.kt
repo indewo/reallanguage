@@ -27,7 +27,10 @@ sealed interface HomeDiaryRoute {
     data object TodayReview : HomeDiaryRoute
     data object VocabularyBook : HomeDiaryRoute
     data object PatternBook : HomeDiaryRoute
-    data class QuickTranslation(val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute
+    data class QuickTranslation(
+        val entryId: String = java.util.UUID.randomUUID().toString(),
+        val restoredStudy: LearningTargets? = null,
+    ) : HomeDiaryRoute
     data class IncompleteLearning(
         val entryId: String = java.util.UUID.randomUUID().toString(),
     ) : HomeDiaryRoute
@@ -149,7 +152,6 @@ sealed interface HomeDiaryRoute {
         /** The visible node that opened this chapter entry. */
         val returnRoute: HomeDiaryRoute = Home,
         val practiceOverrides: Map<String, Int> = emptyMap(),
-        val excludedAdditionalModules: Set<String> = emptySet(),
     ) : HomeDiaryRoute
     data class ChapterExplanation(val chapter: FixedLearningChapter, val focusSentenceId: String, val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute
     data class ExplanationReading(val chapter: FixedLearningChapter, val focusSentenceId: String, val baseExplanationZh: String, val expressions: List<SelectableExpression>, val entryId: String = java.util.UUID.randomUUID().toString()) : HomeDiaryRoute

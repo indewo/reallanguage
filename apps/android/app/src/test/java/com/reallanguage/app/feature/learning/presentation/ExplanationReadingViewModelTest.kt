@@ -106,6 +106,32 @@ class ExplanationReadingViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun chapterWithAutoDemonstrationOffStaysSilentEvenWithVoiceAndAutoPlayEnabled() = runTest(dispatcher) {
+        val preferences = com.reallanguage.app.feature.learning.domain.LearningVoicePreferencesProvider {
+            com.reallanguage.app.feature.learning.domain.LearningVoicePreferences(true, true, 2)
+        }
+        val model = ExplanationReadingViewModel(chapter, "s1", "原句", emptyList(), provider(),
+            voicePreferencesProvider = preferences, demonstrationCount = 0)
+        assertEquals(emptyList<ReadingSpeechPart>(), explanationSpeechParts(model.uiState.value))
+        advanceUntilIdle()
+        assertFalse(model.uiState.value.audioFailed)
+        assertFalse(model.uiState.value.audioPlaying)
+        assertFalse(model.uiState.value.loading)
+        assertEquals(emptyList<ReadingSpeechPart>(), explanationSpeechParts(model.uiState.value))
+        model.onAction(ExplanationReadingAction.AudioToggled)
+        advanceUntilIdle()
+        assertEquals(listOf(sentence.textEn), explanationSpeechParts(model.uiState.value)?.map { it.text })
+    }
+
+    @Test fun zeroAndCustomAutomaticDemonstrationsKeepManualReplayAtOne() {
+        for (count in 0..5) {
+            val state = ExplanationReadingUiState(chapter, "s1", "原句", expressions = emptyList(),
+                demonstrationCount = count)
+            assertEquals(List(count) { sentence.textEn }, explanationSpeechParts(state)?.map { it.text })
+            assertEquals(1, explanationSpeechParts(state.copy(pronunciationText = sentence.textEn))?.size)
+        }
+    }
+
     @Test fun selectedNaturalExampleSurvivesProgressRestoreWithoutNewRequest() = runTest(dispatcher) {
         var saved: Map<String, String>? = null
         val store = object : com.reallanguage.app.feature.learning.domain.LearningProgressStore {

@@ -19,6 +19,7 @@ internal fun FinalFixEntry(
     entryId: String,
     onFixed: suspend (String) -> Unit,
     onReturn: () -> Unit,
+    fromTranslation: Boolean = false,
 ) {
     val owner = rememberEntryViewModelStoreOwner("final-fix:$entryId")
     val fix: FinalFixViewModel = viewModel(viewModelStoreOwner = owner, key = "final-fix:$entryId", factory = factory)
@@ -38,5 +39,7 @@ internal fun FinalFixEntry(
             }
         }
     }
-    FinalFixScreen(state, fix::onAction)
+    if (fromTranslation && state.chapters.sumOf { chapter -> chapter.sentences.count { it.isFocus } } == 1) {
+        TranslationConfirmationPage(state, fix::onAction)
+    } else FinalFixScreen(state, fix::onAction)
 }

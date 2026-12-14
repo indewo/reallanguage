@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -143,14 +144,13 @@ private fun IncompleteLearningStatus(
 @Composable
 private fun IncompleteLearningRow(entry: IncompleteLearningEntry, onAction: (IncompleteLearningAction) -> Unit) {
     val forming = entry.kind == ResumeLearningKind.FORMATION
-    val legacyStep = entry.savedStepId.takeIf { !forming && it.matches(Regex("LR-0[1-9]")) }
-        ?.substringAfterLast('-')?.toIntOrNull()
-    val totalSteps = entry.plannedModules.size.takeIf { it > 0 } ?: 9
-    val currentStep = if (entry.plannedModules.isEmpty()) legacyStep
-        else (entry.plannedModules.indexOf(entry.savedStepId) + 1).takeIf { it > 0 }
+    val steps = entry.plannedModules.ifEmpty { com.reallanguage.app.core.app.chapterModules }
+    val totalSteps = steps.size
+    val currentStep = (steps.indexOf(entry.savedStepId) + 1).takeIf { !forming && it > 0 }
     val chapter = if (!forming && entry.chapterNumber != null) " · 第 ${entry.chapterNumber} 章" else ""
     val position = when {
         forming -> "${entry.savedStepLabelZh} · 尚未确认"
+        entry.savedStepId == "LR-01" -> "学习准备"
         currentStep != null -> "${entry.savedStepLabelZh} · 第 $currentStep / $totalSteps 步"
         else -> "${entry.savedStepLabelZh} · 进度待确认"
     }
@@ -186,22 +186,6 @@ private fun IncompleteSourceSummary(entry: IncompleteLearningEntry, modifier: Mo
         Text(entry.sourceLabelZh, Modifier.fillMaxWidth(), color = RlColor.Ink,
             style = MaterialTheme.typography.titleSmall.copy(fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp))
         Text(entry.sourceType.label(), color = RlColor.TextSecondary, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 16.sp))
-    }
-}
-
-@Composable
-private fun IncompleteChapterSummary(entry: IncompleteLearningEntry, forming: Boolean, currentStep: Int?, accent: Color, modifier: Modifier, showLabel: Boolean = true) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (showLabel) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Book, null, tint = RlColor.TextSecondary, modifier = Modifier.width(18.dp))
-            Text(if (forming) " 当前步骤" else " 章节", Modifier.weight(1f), color = RlColor.TextSecondary,
-                style = MaterialTheme.typography.labelSmall)
-        }
-        Text(if (forming || entry.chapterNumber == null) entry.savedStepLabelZh else "第 ${entry.chapterNumber} 章 · ${entry.savedStepLabelZh}",
-            Modifier.fillMaxWidth(), color = RlColor.Ink, style = MaterialTheme.typography.bodyMedium)
-        if (currentStep != null) LinearProgressIndicator(progress = { currentStep / 9f },
-            modifier = Modifier.fillMaxWidth().height(4.dp).testTag("incomplete-learning-progress"), color = accent,
-            trackColor = RlColor.Border.copy(alpha = .55f))
     }
 }
 
@@ -248,6 +232,7 @@ private fun incompleteRibbonTint(color: Color): ColorFilter {
 
 @Composable
 private fun OrdinarySourceType.visual(): IncompleteVisual = when (this) {
+    OrdinarySourceType.TRANSLATION -> IncompleteVisual(RlColor.NoteAccent, Icons.Outlined.Translate)
     OrdinarySourceType.DIARY -> IncompleteVisual(RlColor.ActionVivid, Icons.Outlined.CalendarMonth)
     OrdinarySourceType.QUICK_RECORDING -> IncompleteVisual(RlColor.Secondary, Icons.Outlined.GraphicEq)
     OrdinarySourceType.AI_SCENE -> IncompleteVisual(RlColor.NoteAccent, Icons.Outlined.AutoAwesome)
@@ -257,6 +242,7 @@ private fun OrdinarySourceType.visual(): IncompleteVisual = when (this) {
 
 @Composable
 private fun OrdinarySourceType.label(): String = stringResource(when (this) {
+    OrdinarySourceType.TRANSLATION -> R.string.incomplete_source_translation
     OrdinarySourceType.DIARY -> R.string.today_review_source_diary
     OrdinarySourceType.QUICK_RECORDING -> R.string.today_review_source_recording
     OrdinarySourceType.AI_SCENE -> R.string.today_review_source_ai_scene

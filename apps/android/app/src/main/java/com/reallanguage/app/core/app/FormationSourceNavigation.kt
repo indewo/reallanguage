@@ -66,7 +66,16 @@ internal fun formationPreviousRoute(
         HomeDiaryRoute.EnglishConfirmation(current.text, current.units, current.chapters, current.sourceType, current.contentShape))
     is HomeDiaryRoute.LearningTargetSelection -> current.sourceReturnRoute?.takeIf { it is HomeDiaryRoute.Bilingual || it is HomeDiaryRoute.QuickTranslation } ?: preserveFormationOrigin(current,
         HomeDiaryRoute.EnglishConfirmation(current.text, current.units, current.chapters, current.sourceType, current.contentShape))
-    is HomeDiaryRoute.FinalFix -> snapshot
+    is HomeDiaryRoute.FinalFix -> if (current.sourceReturnRoute is HomeDiaryRoute.QuickTranslation) {
+        // The translation already supplied the confirmed bilingual sentence.
+        // Adjust its existing targets without running English generation again.
+        val saved = snapshot?.takeIf { it.sourceEntryId == current.sourceEntryId }
+        HomeDiaryRoute.LearningTargetSelection(
+            current.text, current.units, current.chapters, current.selections, current.targets,
+            saved?.queryableExpressions.orEmpty(), current.selectedTargetIds, current.sourceType, current.contentShape,
+            sourceReturnRoute = current.sourceReturnRoute, sourceEntryId = current.sourceEntryId,
+        )
+    } else snapshot
         ?.copy(phase = FormationRecoveryPhase.LEARNING_TARGET_SELECTION)
         ?.toFormationRecoveryRoute()
         ?.let { restored ->

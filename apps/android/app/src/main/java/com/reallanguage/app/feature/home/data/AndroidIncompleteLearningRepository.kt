@@ -8,6 +8,7 @@ import com.reallanguage.app.feature.home.domain.IncompleteLearningLoadResult
 import com.reallanguage.app.feature.home.domain.IncompleteLearningRepository
 import com.reallanguage.app.feature.home.domain.OrdinarySourceType
 import com.reallanguage.app.feature.home.domain.ResumeLearningKind
+import com.reallanguage.app.feature.home.domain.diarySourceType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -30,10 +31,11 @@ class AndroidIncompleteLearningRepository(
             readContext.ensureActive()
             val entries = database.readableDatabase.rawQuery(
                 """select c.chapter_id,f.source_type,f.source_title,c.chapter_order,
-                          coalesce(cp.module_id,'LR-01'),coalesce(cp.step_id,'entry'),p.modules
+                          coalesce(cp.module_id,'LR-01'),coalesce(cp.step_id,'entry'),p.modules,s.source_entry_id
                    from chapters c
                    left join learning_checkpoints cp on c.account_id=cp.account_id and c.chapter_id=cp.chapter_id
                    join formation_flows f on f.account_id=c.account_id and f.flow_id=c.flow_id
+                   left join fixed_source_payloads s on s.account_id=c.account_id and s.flow_id=c.flow_id
                    left join chapter_archives a on a.account_id=c.account_id and a.chapter_id=c.chapter_id
                    left join chapter_study_plans p on p.account_id=c.account_id and p.chapter_id=c.chapter_id
                    where c.account_id=? and a.chapter_id is null and c.status!='COMPLETED'
@@ -54,6 +56,7 @@ class AndroidIncompleteLearningRepository(
                         sourceType = when (cursor.getString(1)) {
                             "QUICK_RECORDING" -> OrdinarySourceType.QUICK_RECORDING
                             "AI_SCENE" -> OrdinarySourceType.AI_SCENE
+                            "DIARY" -> diarySourceType(cursor.getString(7))
                             else -> OrdinarySourceType.DIARY
                         },
                         sourceLabelZh = cursor.getString(2),
@@ -81,14 +84,6 @@ class AndroidIncompleteLearningRepository(
 }
 
 private fun String.labelZh(): String = when (this) {
-    "LR-01" -> "章节开始"
-    "LR-02" -> "基础讲解与三轮朗读"
-    "LR-03" -> "读＋说"
-    "LR-04" -> "手写抄写"
-    "LR-05" -> "音频听写"
-    "LR-06" -> "整句会说"
-    "LR-07" -> "句式会说"
-    "LR-08" -> "完整书写"
-    "LR-09" -> "场景回应"
-    else -> "继续学习"
+    "LR-01" -> "学习准备"
+    else -> com.reallanguage.app.core.app.chapterModuleLabels[this] ?: "继续学习"
 }

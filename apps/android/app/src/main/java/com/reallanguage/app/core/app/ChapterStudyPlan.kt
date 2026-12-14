@@ -22,6 +22,7 @@ import com.reallanguage.app.feature.formation.data.FormationDatabase
 import com.reallanguage.app.feature.learning.domain.FixedLearningChapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 internal val chapterModules = (2..9).map { "LR-0$it" }
 internal val chapterModuleLabels = chapterModules.zip(listOf("基础讲解", "朗读", "手写抄写", "音频听写",
@@ -30,31 +31,28 @@ internal val chapterModuleLabels = chapterModules.zip(listOf("基础讲解", "�
 internal data class ChapterStudyPhase(val label: String, val modules: List<String>)
 
 internal val chapterStudyPhases = listOf(
-    ChapterStudyPhase("理解原句", listOf("LR-02", "LR-03")),
-    ChapterStudyPhase("巩固原句", listOf("LR-04", "LR-05")),
-    ChapterStudyPhase("复述与运用", listOf("LR-06", "LR-07", "LR-08", "LR-09")),
+    ChapterStudyPhase("熟悉原句", listOf("LR-02", "LR-03", "LR-04", "LR-05")),
+    ChapterStudyPhase("开口表达", listOf("LR-06", "LR-07")),
+    ChapterStudyPhase("书写与应答", listOf("LR-08", "LR-09")),
 )
 
 internal fun chapterStudyPhase(module: String): ChapterStudyPhase =
     chapterStudyPhases.first { module in it.modules }
 
-internal fun crossesStudyPhase(chapter: FixedLearningChapter, focus: String, module: String, nextModule: String, grouped: Boolean): Boolean {
-    if (chapterStudyPhase(module) == chapterStudyPhase(nextModule)) return false
-    if (grouped) return true
-    // Previously started chapters still alternate reading and copying by sentence.
-    if (module == "LR-04" && nextModule == "LR-03") return false
-    return module != "LR-03" || nextModule != "LR-04" ||
-        chapter.sentences.lastOrNull { it.isFocus }?.sentenceId == focus
-}
+internal fun crossesStudyPhase(module: String, nextModule: String): Boolean =
+    chapterStudyPhase(module) != chapterStudyPhase(nextModule)
 
 internal data class ChapterPracticeRepetition(val defaultCount: Int, val unit: String, val maximum: Int = 5)
 
 internal val chapterPracticeRepetitions = mapOf(
+    "LR-02" to ChapterPracticeRepetition(2, "遍"),
     "LR-03" to ChapterPracticeRepetition(1, "遍"),
     "LR-04" to ChapterPracticeRepetition(2, "次"),
     "LR-05" to ChapterPracticeRepetition(2, "遍"),
     "LR-06" to ChapterPracticeRepetition(5, "轮"),
     "LR-07" to ChapterPracticeRepetition(2, "个场景"),
+    "LR-08" to ChapterPracticeRepetition(1, "", maximum = 1),
+    "LR-09" to ChapterPracticeRepetition(3, "轮", maximum = 3),
 )
 
 internal val defaultPracticeCounts = chapterPracticeRepetitions.mapValues { it.value.defaultCount }
@@ -65,6 +63,46 @@ internal data class ChapterStudySelection(
     val repetitions: Map<String, Int> = emptyMap(),
 ) {
     fun count(module: String): Int? = repetitions[module]?.takeIf { it > 0 }
+}
+
+// Zero disables the automatic demonstration, never the explanation itself.
+internal fun chapterPlanFor(counts: Map<String, Int>, hasPatterns: Boolean): ChapterStudySelection {
+    val values = defaultPracticeCounts + counts
+    val selected = chapterModules.filterTo(mutableSetOf()) { module ->
+        module == "LR-02" || (values.getValue(module) > 0 && (module != "LR-07" || hasPatterns))
+    }
+    return ChapterStudySelection(selected, groupedOrder = true, repetitions = values)
+}
+
+internal fun ChapterStudySelection.displayCounts(): Map<String, Int> =
+    defaultPracticeCounts.mapValues { (module, fallback) ->
+        if (module !in modules && module != "LR-02") 0 else repetitions[module] ?: fallback
+    }
+
+// Estimates in half-minutes. Sum rounded stage durations so the total always matches the cards.
+internal fun practiceDurations(chapter: FixedLearningChapter, patternCount: Int, counts: Map<String, Int>): List<Int> {
+    val words = chapter.sentences.filter { it.isFocus }.map { sentence ->
+        sentence.textEn.trim().split(Regex("\\s+")).size
+    }
+    fun duration(seconds: Double) = if (seconds <= 0) 0 else (seconds / 30).roundToInt().coerceAtLeast(1)
+    val demo = counts.getValue("LR-02")
+    val read = counts.getValue("LR-03")
+    val copy = counts.getValue("LR-04")
+    val dictate = counts.getValue("LR-05")
+    val speak = counts.getValue("LR-06")
+    val scenarios = counts.getValue("LR-07")
+    val write = counts.getValue("LR-08")
+    val reply = counts.getValue("LR-09")
+    return listOf(
+        duration(words.sumOf { w ->
+            14 + demo * (1 + w * .4) + read * (6 + w * .75) + copy * (3 + w * 3) +
+                if (dictate > 0) dictate * (1 + w * .55) + 7 + w * 1.6 else 0.0
+        }),
+        duration(words.sumOf { w ->
+            if (speak > 0) (speak - 1) * (7 + w * .65) + 11 + w * .75 else 0.0
+        } + patternCount * scenarios * 27),
+        duration(words.sumOf { w -> write * (3 * (7 + 1.6 * w) + w * .55) + reply * (12 + w * .8) }),
+    )
 }
 
 internal val defaultChapterStudySelection = ChapterStudySelection(chapterModules.toSet(), groupedOrder = false)
@@ -200,7 +238,7 @@ internal class ChapterStudyPlans(context: Context, private val runtime: SessionR
     }
 }
 
-private fun encodePracticeCounts(counts: Map<String, Int>): String =
+internal fun encodePracticeCounts(counts: Map<String, Int>): String =
     chapterPracticeRepetitions.keys.mapNotNull { module ->
         counts[module]?.let { count ->
             require(count in 0..chapterPracticeRepetitions.getValue(module).maximum)
@@ -208,7 +246,7 @@ private fun encodePracticeCounts(counts: Map<String, Int>): String =
         }
     }.joinToString(",")
 
-private fun decodePracticeCounts(stored: String): Map<String, Int> = buildMap {
+internal fun decodePracticeCounts(stored: String): Map<String, Int> = buildMap {
     stored.split(',').forEach { entry ->
         val module = entry.substringBefore(':')
         val count = entry.substringAfter(':', "").toIntOrNull()

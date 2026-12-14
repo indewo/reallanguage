@@ -177,7 +177,7 @@ class ProductionSceneResponseArchiveJourneyTest {
         assertEquals(2, observedRequests().size)
         awaitIo { assertSavedTasks() }
         if (verifyHeader) {
-            val round = compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 1))
+            val round = compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 1, 3))
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val exit = compose.onNodeWithText(base.getString(R.string.learning_exit_open))
                 .assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
@@ -200,7 +200,7 @@ class ProductionSceneResponseArchiveJourneyTest {
             repeat(3) { round ->
                 waitTag("scene-response-workspace")
                 awaitSceneProgress(runtime) { it["taskIndex"] == focusIndex.toString() && it["roundIndex"] == round.toString() }
-                compose.onNodeWithText(base.getString(R.string.scene_response_round_total, round + 1)).assertIsDisplayed()
+                compose.onNodeWithText(base.getString(R.string.scene_response_round_total, round + 1, 3)).assertIsDisplayed()
                 compose.onNodeWithTag("scene-dialogue-scroll").assertTextEquals(
                     focus.lines.joinToString("   ") { "${it.first}: ${it.second}" })
                 focus.background?.let { compose.onNodeWithTag("scene-background-scroll").assertTextEquals(it) }
@@ -418,7 +418,7 @@ class ProductionSceneResponseArchiveJourneyTest {
         assertFalse(reset.containsKey("candidateDecision"))
         assertEquals("false", reset["completed"])
         compose.onNodeWithTag("scene-transcript-scroll").assertTextEquals("")
-        compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 3)).assertIsDisplayed()
+        compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 3, 3)).assertIsDisplayed()
         assertFixtureBudget(inconclusiveRetryCompleted = false)
         assertEquals(6, captureStarts.get()); assertEquals(6, captureFinishes.get())
         assertEquals(mapOf(focuses.first().id to 1), awaitIo { sceneDecisions() })

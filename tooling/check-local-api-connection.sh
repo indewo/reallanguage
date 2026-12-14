@@ -1,6 +1,24 @@
 #!/bin/sh
 set -u
 
+# The desktop LAN checks below require macOS. The USB development route
+# validates both sides of an existing adb reverse without changing the device.
+if [ "${1:-}" = "--adb-reverse" ]; then
+  port="${2:-}"
+  case "$port" in ''|*[!0-9]*) echo 'Expected a numeric TCP port'; exit 2 ;; esac
+  adb_bin="${ADB:-adb}"
+  "$adb_bin" reverse --list | tr -d '\r' | grep -Eq " tcp:$port tcp:$port$" || { echo 'ADB_REVERSE=MISSING'; exit 1; }
+  check_identity() {
+    case "$2" in
+      *'"status":"ok"'*'"service":"api"'*) echo "$1=OK" ;;
+      *) echo "$1=FAILED"; exit 1 ;;
+    esac
+  }
+  check_identity USB_HOST "$(curl --noproxy '*' -fsS --max-time 5 "http://127.0.0.1:$port/api/v1/health")"
+  check_identity USB_DEVICE "$("$adb_bin" shell "(printf 'GET /api/v1/health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n'; sleep 1) | toybox nc -w 5 -W 5 127.0.0.1 $port")"
+  exit 0
+fi
+
 wifi_ip="$(ipconfig getifaddr en0 2>/dev/null || true)"
 local_name="$(scutil --get LocalHostName 2>/dev/null || true)"
 health_path="/api/v1/health"

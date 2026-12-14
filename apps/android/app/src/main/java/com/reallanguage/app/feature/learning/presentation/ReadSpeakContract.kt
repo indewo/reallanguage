@@ -26,7 +26,13 @@ data class ReadSpeakUiState(
     val recognizedText: String? = null,
     val readingRound: Int = 1,
     val requiredReadingCount: Int = 1,
-)
+    val microphoneDenied: Boolean = false,
+) {
+    // A real recording with failed feedback can still be self-confirmed. A denied
+    // permission, interrupted capture or failed recorder start cannot earn a read.
+    val canConfirmRecording: Boolean get() = !microphoneDenied && captureFailed &&
+        (recognitionUncertain || pendingFeedbackRetry || feedbackRetryBlocked || !feedbackZh.isNullOrBlank())
+}
 
 sealed interface ReadSpeakAction {
     data object BackRequested : ReadSpeakAction
@@ -35,6 +41,7 @@ sealed interface ReadSpeakAction {
     data object StartRequested : ReadSpeakAction
     data class WordReached(val wordIndex: Int) : ReadSpeakAction
     data object RecognitionCompleted : ReadSpeakAction
+    data object MicrophoneDenied : ReadSpeakAction
     data object PermissionOrRecognitionFailed : ReadSpeakAction
     data object ManualFinished : ReadSpeakAction
     data object RetryRequested : ReadSpeakAction

@@ -9,6 +9,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FormationIncompleteLearningRepositoryTest {
+    @Test fun translationStartsWithAStableLocalIdentityAndKeepsTheDiaryWireType() = runTest {
+        val route = HomeDiaryRoute.QuickTranslation("test-translation")
+        val sentence = com.reallanguage.app.feature.capture.domain.BilingualSentence(
+            "unit", "Are you free Friday morning?", "周五上午你方便吗？")
+        val passage = HomeDiaryRoute.Bilingual(sentence.textZh, CaptureOrigin.DIARY,
+            com.reallanguage.app.feature.safety.domain.SourceContentShape.ARTICLE, "command",
+            listOf(com.reallanguage.app.feature.capture.domain.BilingualParagraph(
+                sentence.textZh, sentence.textEn, listOf(sentence))), route)
+        val study = requireNotNull(passage.translationResult(route).study)
+        assertEquals(SourceType.DIARY, study.sourceType)
+        val snapshot = requireNotNull(study.toFormationRecoverySnapshot(1, sentence.textZh))
+        val reopened = requireNotNull(snapshot.toFormationRecoveryRoute()).route as HomeDiaryRoute.LearningTargets
+        assertEquals(study.sourceEntryId, reopened.sourceEntryId)
+        val items = listOf(item.copy(sourceEntryId = reopened.sourceEntryId),
+            item.copy(sourceEntryId = "bilingual-command"),
+            item.copy(sourceEntryId = "legacy"),
+            item.copy(sourceEntryId = reopened.sourceEntryId + "-scene", sourceType = SourceType.AI_SCENE))
+        val repo = FormationIncompleteLearningRepository({ IncompleteLearningLoadResult.Ready(emptyList()) },
+            formation { FormationRecoveryList.Listed(items) })
+        val rows = (repo.loadOrdinaryLearning() as IncompleteLearningLoadResult.Ready).entries
+        assertEquals(listOf(OrdinarySourceType.TRANSLATION, OrdinarySourceType.DIARY,
+            OrdinarySourceType.DIARY, OrdinarySourceType.AI_SCENE), rows.map { it.sourceType })
+    }
+
     @Test fun captureMetadataKeepsScreenshotAndAudioImportDistinctFromTheirLegacyTypes() = runTest {
         val items = listOf(
             item.copy(sourceEntryId = "screenshot", captureSourceKind = "SCREENSHOT"),

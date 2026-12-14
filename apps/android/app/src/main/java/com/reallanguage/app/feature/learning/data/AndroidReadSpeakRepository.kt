@@ -275,6 +275,9 @@ class AndroidReadSpeakRepository(
             return@locked ReadSpeakFeedbackResult.Failed
         }
         val attempt = synchronized(this) {
+            // A permission denial or failed start never creates an attempt. In particular,
+            // do not treat a late "finished" callback as a no-audio training confirmation.
+            if (!capturing && pending == null) return@locked ReadSpeakFeedbackResult.Failed
             pending?.takeIf { it.sentenceId == sentenceId && it.signal == completionSignal }
                 ?: run {
                     val audio = if (capturing || pending == null) {

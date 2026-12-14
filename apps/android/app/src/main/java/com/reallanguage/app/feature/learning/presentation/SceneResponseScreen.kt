@@ -45,6 +45,8 @@ import com.reallanguage.app.feature.learning.domain.SceneEvaluationDecision
 @Composable
 fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = null, onAction: (SceneResponseAction) -> Unit) {
     val task = state.currentTask
+    val checking = state.submitting || state.transcribing
+    val technical = state.technicalRetryBlocked || state.technicalRetryPending
     val mainAction = when {
         state.saveFailed || state.progressFailed -> SceneResponseAction.RetryRequested
         state.technicalRetryPending -> SceneResponseAction.RetryRequested
@@ -76,19 +78,25 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
         footer = {
             Row(Modifier.fillMaxWidth().testTag("scene-response-footer"), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(.25f)) {
-                    Text("第 ${state.roundIndex + 1} 轮 / 共 3 轮", color = RlColor.Secondary, fontSize = 13.sp)
-                    if (state.recording || state.submitting || state.transcribing)
-                        SceneRecordingStatus(state.recording, state.submitting || state.transcribing, Modifier.fillMaxWidth())
+                Column(Modifier.weight(.20f).padding(start = 10.dp)) {
+                    Text(stringResource(R.string.scene_response_round_total, state.displayRound, state.roundCount), color = RlColor.Secondary, fontSize = 13.sp)
+                    if (state.recording || checking && !technical)
+                        SceneRecordingStatus(state.recording, checking, Modifier.fillMaxWidth())
                 }
-                Row(Modifier.weight(.75f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.weight(.80f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.reallanguage.app.core.designsystem.NotebookAction(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) "播放" else stringResource(if (state.audioMuted) R.string.learning_pronounce else R.string.scene_response_play_previous),
-                        { onAction(SceneResponseAction.AudioToggled) }, Modifier.weight(1f),
+                        { onAction(SceneResponseAction.AudioToggled) }, Modifier.weight(1.18f),
                         enabled = task != null && !state.recording && !state.submitting && !state.transcribing && !state.technicalRetryPending && !state.technicalRetryBlocked,
                         leadingIcon = Icons.Outlined.PlayCircleOutline)
-                    com.reallanguage.app.core.designsystem.NotebookAction("重新回应", { onAction(SceneResponseAction.RetryRequested) }, Modifier.weight(1f),
-                        enabled = task != null && !state.loading && !state.recording && !state.submitting && !state.transcribing && !state.technicalRetryBlocked,
-                        leadingIcon = Icons.Outlined.Refresh)
+                    if (state.technicalRetryBlocked) {
+                        LearningAction(stringResource(R.string.read_speak_retry),
+                            { onAction(SceneResponseAction.RetryRequested) }, Modifier.weight(1f), enabled = false)
+                    } else if (!state.technicalRetryPending) {
+                        // A pending recording has exactly one action to retry that same request.
+                        com.reallanguage.app.core.designsystem.NotebookAction("重新回应", { onAction(SceneResponseAction.RetryRequested) }, Modifier.weight(1f),
+                            enabled = task != null && !state.loading && !state.recording && !checking,
+                            leadingIcon = Icons.Outlined.Refresh)
+                    }
                     if (state.taskPreparationFailed) {
                         StudySkipAction(Modifier.weight(1f))
                     } else if (!state.trainingRoundCompleted && state.finalDecision == null) {
@@ -97,7 +105,11 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                             onAction(SceneResponseAction.SkipRoundRequested)
                         }
                     }
-                    com.reallanguage.app.core.designsystem.NotebookAction(mainLabel, { onAction(mainAction) }, Modifier.weight(1.35f).testTag("scene-response-main-action"),
+                    val mainModifier = Modifier.weight(1.35f).testTag("scene-response-main-action")
+                    if (technical) {
+                        LearningAction(mainLabel, { onAction(mainAction) }, mainModifier, primary = true,
+                            enabled = !checking && !state.loading && !state.recording)
+                    } else com.reallanguage.app.core.designsystem.NotebookAction(mainLabel, { onAction(mainAction) }, mainModifier,
                         primary = true, leadingIcon = Icons.AutoMirrored.Outlined.ArrowForward, enabled = when {
                             state.submitting || state.transcribing || state.loading -> false
                             state.saveFailed || state.progressFailed -> true
@@ -110,6 +122,18 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                 }
             }
         }) {
+        // Keep a retained recording's actual status visible even if the conversation
+        // and transcript are long or the two panes stack at large system font sizes.
+        if (technical) {
+            if (checking) SceneRecordingStatus(false, true, Modifier.fillMaxWidth())
+            else Text(
+                stringResource(if (state.technicalRetryBlocked) R.string.full_sentence_speaking_retry_blocked
+                    else R.string.learning_audio_retry_pending),
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                color = RlColor.Error, fontSize = 14.sp, lineHeight = 19.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
         com.reallanguage.app.core.designsystem.NotebookTwoPane(Modifier.weight(1f).fillMaxWidth().testTag("scene-response-workspace"),
             left = { pane ->
                 com.reallanguage.app.core.designsystem.NotebookPanel(pane.fillMaxHeight(), scroll = rememberScrollState(), scrollTag = "scene-background-viewport") {
@@ -119,8 +143,8 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                         Modifier.fillMaxWidth().height(100.dp).testTag("scene-response-context-image"), contentScale = ContentScale.Fit)
                     if (!state.isFinalRound) Text(task?.targetSentenceEn.orEmpty(), fontSize = 13.sp, color = RlColor.TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        repeat(3) { index -> LearningRibbon("${index + 1}", Modifier.weight(1f),
-                            if (state.roundIndex == index) RlColor.Secondary else RlColor.NoteAccent) }
+                        repeat(state.roundCount) { index -> LearningRibbon("${index + 1}", Modifier.weight(1f),
+                            if (state.displayRound == index + 1) RlColor.Secondary else RlColor.NoteAccent) }
                     }
                     TextButton(onClick = { onAction(SceneResponseAction.BackRequested) }, enabled = !state.recording && !state.submitting) {
                         Text("返回上一步")
@@ -137,7 +161,8 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                     if (state.transcriptReady) {
                         RlKeyboardAwareOutlinedTextField(state.transcript,
                             { onAction(SceneResponseAction.TranscriptChanged(it)) }, Modifier.fillMaxWidth().heightIn(min = 72.dp),
-                            label = { Text("本次转写（可修改）") }, enabled = !state.submitting && !state.recording,
+                            label = { Text(if (technical) "本次转写" else "本次转写（可修改）") },
+                            enabled = !checking && !state.recording && !technical,
                             shape = RlShape.Input)
                     } else LearningPaper(Modifier.fillMaxWidth().heightIn(min = 72.dp), padding = PaddingValues(12.dp), ruled = true) {
                         Text("本次转写", color = RlColor.TextSecondary, fontSize = 12.sp)
@@ -147,9 +172,7 @@ fun SceneResponseScreen(state: SceneResponseUiState, onExit: (() -> Unit)? = nul
                     if (state.taskPreparationFailed) Text(stringResource(R.string.scene_response_preparation_failed), color = RlColor.Error)
                     if (state.progressFailed) Text(stringResource(R.string.full_sentence_speaking_progress_failed), color = RlColor.Error)
                     if (state.needsNewRecording) Text(stringResource(R.string.full_sentence_speaking_needs_recording), color = RlColor.Error)
-                    if (state.technicalRetryBlocked) Text(stringResource(R.string.full_sentence_speaking_retry_blocked), color = RlColor.Error)
-                    else if (state.technicalRetryPending) Text(stringResource(R.string.learning_audio_retry_pending), color = RlColor.Error)
-                    else if (state.captureFailed || state.finalDecision == SceneEvaluationDecision.INCONCLUSIVE)
+                    if (!technical && (state.captureFailed || state.finalDecision == SceneEvaluationDecision.INCONCLUSIVE))
                         Text(stringResource(R.string.scene_response_inconclusive), color = RlColor.Error)
                     if (state.finalDecision == SceneEvaluationDecision.FAIL) TextButton(onClick = { onAction(SceneResponseAction.StopPractisingRequested) }) {
                         Text(stringResource(R.string.full_sentence_speaking_stop))

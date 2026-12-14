@@ -27,9 +27,13 @@ data class SceneResponseUiState(
     val completed: Boolean = false,
     val needsNewRecording: Boolean = false,
     val taskPreparationFailed: Boolean = false,
+    val roundCount: Int = 3,
 ) {
     val currentTask get() = tasks.getOrNull(taskIndex)
     val currentFocusSentenceId get() = currentTask?.sentenceId.orEmpty()
+    // The API and the recording journal reserve index 2 for the hidden-target evaluation.
+    val firstRoundIndex get() = 3 - roundCount
+    val displayRound get() = roundIndex - firstRoundIndex + 1
     val isFinalRound get() = roundIndex == 2
 }
 

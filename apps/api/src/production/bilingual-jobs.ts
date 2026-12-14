@@ -50,7 +50,7 @@ export class BilingualJobs {
     this.sweep();
     const key = JSON.stringify([cmd.accountId, cmd.commandId]);
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify([cmd.text, cmd.contentShape, cmd.sourceType]))
+      .update(JSON.stringify([cmd.text, cmd.contentShape, cmd.sourceType, cmd.includeExpressions === true]))
       .digest("hex");
     const prior = this.jobs.get(key);
     if (prior && prior.fingerprint !== fingerprint)

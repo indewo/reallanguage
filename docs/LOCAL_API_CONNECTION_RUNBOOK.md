@@ -98,3 +98,11 @@ mDNS/DNS-SD、公共网络客户端隔离都在应用控制范围之外。当前
 
 ### 401身份验证与网络故障分型
 当前Windows公网联调环境，Mac专用bash检查器不适用，当前PowerShell未找到bash；公网健康正文实测status=ok/service=api。代码确认带Authorization请求返回401时被统一连接遮罩处理。新增incident身份验证原因，401显示需要验证登录状态及凭证失效/需验证说明；真实IOException仍显示连接不可用。未重放原业务请求，仍由用户显式验证账号后重试。回归验证401仅执行一次请求、后续networkLost不覆盖原认证原因；构建和ConnectionGuardedHttpTransport测试通过。真机新版认证提示尚待覆盖安装验证，不宣称反复中断已修复。
+
+### 2026-12-14 Windows USB 联调与耗时讲解
+
+独立测试包使用 USB 反向映射。先用 `adb reverse --list` 核对端口，PowerShell 中将 `$env:ADB` 设为本机 adb.exe 的完整路径，运行 `& 'C:/Program Files/Git/bin/bash.exe' tooling/check-local-api-connection.sh --adb-reverse 3197`。该模式只读取已建立的映射，分别从电脑、手机经 127.0.0.1 读取健康正文并核对服务身份。无参数时仍执行原有 macOS 局域网检查。不要把 macOS 的 Bonjour、launchd 检查结果套到 Windows。
+
+本轮在 OPPO 上点开语法讲解出现连接不可用。手机和电脑到 API 都正常，普通翻译成功，讲解仍有超过 8 秒的响应。Android 将 POST /api/v1/knowledge/translation-insight 当成普通请求，提前超时。现按 AI 请求使用 180 秒的读取时限，其他普通请求保持 8 秒，连接时限保持 3 秒。未引入自动重发。
+
+修正后 USB_HOST 和 USB_DEVICE 均为 OK。独立环境从翻译结果点开单词、搭配、语法，再返回选择目标成功。公网覆盖安装也在手机端打开三类讲解，并核对语法例句和两种回复。若再次遇到类似问题，分别核查健康正文、接口耗时、错误码及最后呈现的内容。独立环境未配置发音时音频路由会返回 404，需要单独核实语音服务。

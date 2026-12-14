@@ -36,6 +36,15 @@ class ReadWriteCorrectionViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun automaticStopIsIdempotentAndCanBeReplayedWithoutApprovingWriting() = runTest(dispatcher) {
+        val model = createViewModel(AudioDictationCompletionRepository { error("Must not approve writing") })
+        repeat(2) { model.onAction(ReadWriteCorrectionAction.PlaybackCompleted) }
+        assertFalse(model.uiState.value.audioLooping)
+        assertFalse(model.uiState.value.audioFailed)
+        model.onAction(ReadWriteCorrectionAction.AudioToggled)
+        assertTrue(model.uiState.value.audioLooping)
+    }
+
     @Test fun explicitAudioRegenerationDoesNotMarkCorrectionWritten() = runTest(dispatcher) {
         var completions = 0
         val model = createViewModel(AudioDictationCompletionRepository { completions++; AudioDictationCompletionResult.Saved })

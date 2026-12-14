@@ -1504,6 +1504,7 @@ export const bilingualPassagesRequestSchema = z.object({
   text: z.string().min(1).refine((value) => value.trim().length > 0),
   sourceType: z.enum(["DIARY", "RECORDING", "AI_SCENE", "SCREENSHOT", "AUDIO_IMPORT"]),
   contentShape: z.enum(["ARTICLE", "DIALOGUE"]),
+  includeExpressions: z.boolean().optional(),
 });
 export type BilingualPassagesRequest = z.infer<typeof bilingualPassagesRequestSchema>;
 
@@ -1512,7 +1513,14 @@ export const bilingualPassagesResponseSchema = z.object({
   paragraphs: z.array(z.object({
     textZh: nonblankPassageText,
     textEn: nonblankPassageText,
-    sentences: z.array(z.object({ textEn: nonblankPassageText, textZh: nonblankPassageText })).min(1),
+    sentences: z.array(z.object({
+      textEn: nonblankPassageText,
+      textZh: nonblankPassageText,
+      expressions: z.array(z.object({
+        textEn: z.string().min(1).max(150),
+        textZh: z.string().min(1).max(160),
+      })).max(3).optional(),
+    })).min(1),
   })).min(1),
 });
 
@@ -1532,6 +1540,56 @@ const vocabularyDetailLine = (max: number) => z.string().trim().min(1).max(max)
   .refine((value) => !/[\r\n]/u.test(value));
 const vocabularyDetailTerm = vocabularyDetailLine(150).refine((value) => /[a-z]/iu.test(value));
 const vocabularySourceText = z.string().trim().min(1).max(520);
+
+const insightContext = {
+  textEn: z.string().trim().min(1).max(1800).regex(/[a-z]/iu),
+  textZh: z.string().trim().min(1).max(1800),
+};
+const insightTermInput = z.object({
+  ...insightContext,
+  kind: z.enum(["WORD", "FIXED_EXPRESSION"]),
+  termEn: vocabularyDetailTerm,
+}).strict();
+const insightGrammarInput = z.object({ ...insightContext, kind: z.literal("GRAMMAR") }).strict();
+export const translationInsightInputSchema = z.discriminatedUnion("kind", [
+  insightTermInput, insightGrammarInput,
+]);
+export type TranslationInsightInput = z.infer<typeof translationInsightInputSchema>;
+export const translationInsightRequestSchema = z.discriminatedUnion("kind", [
+  insightTermInput.extend({ commandId: commandIdSchema }),
+  insightGrammarInput.extend({ commandId: commandIdSchema }),
+]);
+export type TranslationInsightRequest = z.infer<typeof translationInsightRequestSchema>;
+
+const insightChinese = (limit: number) => vocabularyDetailLine(limit).regex(/\p{Script=Han}/u);
+const insightEnglish = vocabularyDetailLine(600).regex(/[a-z]/iu).refine((value) => !/\p{Script=Han}/u.test(value));
+const insightPair = z.object({ textEn: insightEnglish, textZh: insightChinese(260) }).strict();
+export const translationInsightResultSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.enum(["WORD", "FIXED_EXPRESSION"]),
+    termEn: vocabularyDetailTerm,
+    meaningZh: insightChinese(160),
+    partOfSpeech: vocabularyDetailLine(36).nullable(),
+    phonetic: vocabularyDetailLine(96).regex(/^\/[^/]+\/$/u).nullable(),
+    usageZh: insightChinese(260),
+    exampleEn: insightEnglish,
+    exampleZh: insightChinese(260),
+    collocations: z.array(insightPair).max(3),
+    otherSenses: z.array(insightPair).max(2),
+  }).strict(),
+  z.object({
+    kind: z.literal("GRAMMAR"),
+    titleZh: insightChinese(48),
+    patternEn: vocabularyDetailLine(240).regex(/[a-z]/iu),
+    usageZh: insightChinese(260),
+    parts: z.array(insightPair.extend({
+      textEn: vocabularyDetailLine(600).regex(/[a-z0-9]/iu).refine((value) => !/\p{Script=Han}/u.test(value)),
+    })).min(1).max(12),
+    variations: z.array(insightPair).min(1).max(3),
+    replies: z.array(insightPair).max(3),
+  }).strict(),
+]);
+export type TranslationInsightResult = z.infer<typeof translationInsightResultSchema>;
 
 export const vocabularyDetailInputSchema = z.object({
   termEn: vocabularyDetailTerm,

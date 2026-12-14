@@ -35,11 +35,14 @@ class SceneResponseViewModel(
     tasks: List<FixedSceneResponseTask>?,
     private val repository: SceneResponseRepository,
     private val progressStore: LearningProgressStore? = null,
+    roundCount: Int = 3,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         SceneResponseUiState(
             chapter = chapter,
             tasks = tasks.orEmpty(),
+            roundCount = roundCount.also { require(it in 1..3) },
+            roundIndex = 3 - roundCount,
             loading = tasks == null,
         ),
     )
@@ -394,7 +397,7 @@ class SceneResponseViewModel(
             transition(
                 current.copy(
                     taskIndex = current.taskIndex + 1,
-                    roundIndex = 0,
+                    roundIndex = current.firstRoundIndex,
                     recording = false,
                     transcript = "",
                     feedbackZh = null,

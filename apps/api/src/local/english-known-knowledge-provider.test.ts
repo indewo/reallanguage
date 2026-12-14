@@ -58,7 +58,7 @@ describe("English generation known-knowledge provider contract", () => {
       "knownKnowledge is an ordered allowlist",
     );
     expect(body.instructions).toContain(
-      "Original meaning and natural expression take priority",
+      "Original meaning, scene fit and natural expression take priority",
     );
     expect(body.instructions).toContain("empty reusedKnowledgeRefs");
     expect(body.instructions).toContain("actually used in that candidate");

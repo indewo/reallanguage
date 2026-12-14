@@ -321,7 +321,7 @@ class ProductionCompleteWritingModuleTransitionTest {
             .assertTextEquals("AI: ${focuses.first().prompt}")
         compose.onNodeWithTag("scene-background-scroll").assertTextEquals(focuses.first().background)
         compose.onNodeWithTag("scene-transcript-scroll").assertTextEquals(focuses.first().en)
-        compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 1)).assertIsDisplayed()
+        compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 1, 3)).assertIsDisplayed()
         compose.onNodeWithText(base.getString(R.string.pattern_speaking_start_response)).assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText(focuses.last().prompt).assertDoesNotExist()
     }

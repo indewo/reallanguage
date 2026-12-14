@@ -356,14 +356,18 @@ class AndroidReadSpeakRepositoryTest {
         val repository = AndroidReadSpeakRepository(object : HttpTransport {
             override suspend fun execute(request: HttpRequest): HttpResponse { runtime.clear(); return HttpResponse(200, "test response") }
         }, runtime, "c1", "target", "cmd", FakeReadSpeakCapture(CapturedReadSpeakAudio(file)), store, RecordingReadSpeakCodec(ReadSpeakFeedbackResult.Ready("isolated feedback")))
+        assertTrue(repository.startCapture())
         assertEquals(ReadSpeakFeedbackResult.Failed, repository.feedback("s1", ReadSpeakCompletionSignal.RECOGNITION_COMPLETE))
         assertEquals(null, store.step)
         assertFalse(file.exists())
     }
-    @Test fun `manual completion without captured audio records only training and never calls AI`() = runTest {
+    @Test fun `no microphone start cannot grant training but feedback loss after a start keeps the manual fallback`() = runTest {
         val transport = RecordingReadSpeakTransport(HttpResponse(200, "unused"))
         val store = RecordingLearningStepStore()
         val repository = repository(transport, FakeReadSpeakCapture(null), RecordingReadSpeakCodec(ReadSpeakFeedbackResult.Failed), store)
+        assertEquals(ReadSpeakFeedbackResult.Failed, repository.feedback("s1", ReadSpeakCompletionSignal.MANUAL_CONFIRMATION))
+        assertEquals(null, store.step)
+        assertTrue(repository.startCapture())
         assertEquals(ReadSpeakFeedbackResult.CompletedWithoutAudio, repository.feedback("s1", ReadSpeakCompletionSignal.MANUAL_CONFIRMATION))
         assertEquals("READ_SPEAK", store.step)
         assertEquals(null, transport.request)
@@ -374,6 +378,7 @@ class AndroidReadSpeakRepositoryTest {
             val transport = RecordingReadSpeakTransport(HttpResponse(200, "unused"))
             val store = RecordingLearningStepStore()
             val repository = repository(transport, FakeReadSpeakCapture(null), RecordingReadSpeakCodec(ReadSpeakFeedbackResult.Failed), store)
+            assertTrue(repository.startCapture())
             assertEquals(ReadSpeakFeedbackResult.Failed, repository.feedback("s1", signal))
             assertEquals(null, store.step)
             assertEquals(null, transport.request)

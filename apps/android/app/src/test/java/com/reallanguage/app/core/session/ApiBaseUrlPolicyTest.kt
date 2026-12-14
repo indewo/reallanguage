@@ -41,6 +41,8 @@ class ApiBaseUrlPolicyTest {
     @Test fun `total request deadlines preserve the existing connect and read budgets`() {
         assertEquals(11_000L, SessionNetworkTimeouts.totalMilliseconds(HttpRequest("POST", "/api/v1/auth/sessions/refresh", "{}")))
         assertEquals(183_000L, SessionNetworkTimeouts.totalMilliseconds(HttpRequest("POST", "/api/v1/content-formation/learning-targets", "{}")))
+        assertEquals(183_000L, SessionNetworkTimeouts.totalMilliseconds(HttpRequest("POST", "/api/v1/knowledge/translation-insight", "{}")))
+        assertEquals(11_000L, SessionNetworkTimeouts.totalMilliseconds(HttpRequest("GET", "/api/v1/knowledge/translation-insight", "")))
         assertEquals(183_000L, SessionNetworkTimeouts.totalMilliseconds(HttpRequest("POST", "/api/v1/safety/cases/isolated-case/handling", "{}")))
         assertEquals(11_000L, SessionNetworkTimeouts.totalMilliseconds(HttpRequest("POST", "/api/v1/safety/cases/isolated-case/manual-reviews", "{}")))
     }

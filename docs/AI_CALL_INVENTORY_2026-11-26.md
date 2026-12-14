@@ -2,6 +2,16 @@
 
 核对基线为 Android 试用包对应的源码提交 `848a858`。根据 Android 正式入口、API 控制器、服务端编排及字段校验整理。服务端实际选用的模型可由环境配置覆盖。本轮未调用模型、未测线上返回样本、未核对线上运行版本及账单。
 
+## 2026-12-14 随手翻译增量
+
+| 用户操作 | 调用和触发条件 | 返回及用途 |
+| --- | --- | --- |
+| 输入中英文并翻译 | `POST /api/v1/content-formation/bilingual-passages`，传 `DIARY`、`ARTICLE` 和 `includeExpressions: true`。 | 双语段落及对齐原句。拆句时一并返回可选的 `sentences[].expressions`，每句最多 3 组原文搭配和已核验中文中对应的原话。没有合适搭配或无法定位中文时留空。 |
+| 查看单词或搭配 | `POST /api/v1/knowledge/translation-insight`，传 `WORD` 或 `FIXED_EXPRESSION`、中英原句及实际选中的 `termEn`。 | 语境释义、词性、音标、用法、双语例句、常用搭配及其他义项。固定搭配可无音标。 |
+| 查看语法和回应 | 同一讲解接口，传 `GRAMMAR` 和中英原句，省略 `termEn`。 | 句型、适用场合、逐段成分讲解、替换例句和适合当前表达的回应示例。不需要回应的内容允许空列表。 |
+
+原有学习材料未开启该选项时，沿用原处理路径。翻译讲解按需请求，复用本账户对同一对原句的安全检查结果。相同命令重放时复用已有交付。讲解未通过字段或原文核验时，供应商适配层最多更正一次。完整约定见 [API 合同](../packages/contracts/openapi/real-language-v1.yaml) 和 [本轮验证记录](TRANSLATION_INSIGHT_VERIFICATION_2026-12-14.md)。
+
 ## 采集和场景
 
 接口路径省略公共前缀 `/api/v1`。

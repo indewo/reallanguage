@@ -110,6 +110,7 @@ internal object SessionNetworkTimeouts {
         "/api/v1/content-formation/learning-targets",
         "/api/v1/knowledge/examples",
         "/api/v1/knowledge/vocabulary-detail",
+        "/api/v1/knowledge/translation-insight",
         "/api/v1/vocabulary/word-detail/image",
         "/api/v1/sources/scenes/recommendations",
         "/api/v1/sources/scenes/next-question",

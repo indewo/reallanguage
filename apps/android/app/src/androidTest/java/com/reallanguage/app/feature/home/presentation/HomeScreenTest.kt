@@ -72,6 +72,15 @@ class HomeScreenTest {
     }
 
     @Test
+    fun bothTabsShareOneHeaderAndTheActiveTabDoesNotRestart() {
+        val actions = mutableListOf<HomeAction>()
+        compose.setContent { RlTheme { HomeScreen(HomeUiState(), actions::add) } }
+        compose.onNodeWithTag("home-study").assertIsSelected().performClick()
+        compose.onNodeWithTag("home-translate").performClick()
+        assertEquals(listOf(HomeAction.TranslationRequested), actions)
+    }
+
+    @Test
     fun fiveCoversAndFourFooterModulesDispatchTheirOwnActions() {
         val events = mutableListOf<HomeAction>()
         compose.setContent {

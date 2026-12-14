@@ -46,7 +46,7 @@ class ReadSpeakProcessRecoveryTest {
             }
         }
         val capture = object : ReadSpeakAudioCapture {
-            override fun start() = false
+            override fun start() = true
             override fun finish(): CapturedReadSpeakAudio? = null
             override fun cancel() = Unit
         }
@@ -63,8 +63,11 @@ class ReadSpeakProcessRecoveryTest {
         }
         settled()
         if (phase == "write") {
-            act(ReadSpeakAction.StartRequested)
-            act(ReadSpeakAction.PermissionOrRecognitionFailed)
+            act(ReadSpeakAction.MicrophoneDenied)
+            act(ReadSpeakAction.ManualFinished)
+            assertFalse(model.uiState.value.completed)
+            assertTrue(repository.startCapture())
+            act(ReadSpeakAction.RetryRequested)
             act(ReadSpeakAction.ManualFinished)
             assertTrue(model.uiState.value.completed)
             act(ReadSpeakAction.BackRequested)

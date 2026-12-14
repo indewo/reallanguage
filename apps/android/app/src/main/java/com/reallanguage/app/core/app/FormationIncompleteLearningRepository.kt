@@ -41,7 +41,7 @@ class FormationIncompleteLearningRepository(
                     "SCREENSHOT" -> OrdinarySourceType.SCREENSHOT
                     "AUDIO_IMPORT" -> OrdinarySourceType.AUDIO_IMPORT
                     else -> when (source.sourceType) {
-                    SourceType.DIARY -> OrdinarySourceType.DIARY
+                    SourceType.DIARY -> diarySourceType(source.sourceEntryId)
                     SourceType.RECORDING -> OrdinarySourceType.QUICK_RECORDING
                     SourceType.AI_SCENE -> OrdinarySourceType.AI_SCENE
                     }

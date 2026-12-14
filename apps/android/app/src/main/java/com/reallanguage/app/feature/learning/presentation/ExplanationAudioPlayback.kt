@@ -16,10 +16,9 @@ internal fun explanationSpeechParts(state: ExplanationReadingUiState): List<Read
     }
     val focus = state.chapter.sentences.firstOrNull { it.sentenceId == state.currentFocusSentenceId && it.isFocus }
         ?: return null
-    // On entry (and after moving to the next sentence), demonstrate the complete
-    // English sentence exactly twice, then stop until the learner explicitly replays it.
+    // A zero count disables entry playback only.
     val sentence = focus.textEn.normalizedEnglishTypography()
-    return List(2) { ReadingSpeechPart(sentence, "en-US") }
+    return List(state.demonstrationCount) { ReadingSpeechPart(sentence, "en-US") }
 }
 
 /** Uses real completion callbacks; it never confirms a user read or creates a result. */

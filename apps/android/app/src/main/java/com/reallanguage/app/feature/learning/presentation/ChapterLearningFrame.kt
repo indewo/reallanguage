@@ -432,13 +432,21 @@ fun ChapterWritingFrame(
             verticalArrangement = Arrangement.spacedBy(if (fitWorkspaceToViewport) 4.dp else 8.dp)) {
             LearningHeading(stageTitle,
                 Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } }, onBack = onBack)
+            // The batch already repeats each prompt on its own editable line. Keep the
+            // full context scrollable without allowing it to bury the first answer.
+            val batchScroll = if (hideAllFocusEnglish) rememberScrollState() else null
             LearningSentenceLedger(chapter, currentFocusSentenceId, Modifier.fillMaxWidth().testTag("learning-context-paper")
+                .then(if (batchScroll != null) Modifier.heightIn(max = (this@LearningPage.maxHeight * .19f).coerceAtLeast(50.dp)) else Modifier)
                 .onSizeChanged { ledgerHeight = with(density) { it.height.toDp() } },
+                rowScrollState = batchScroll,
                 showCurrentFocusEnglish = !hideCurrentFocusEnglish, hideAllFocusEnglish = hideAllFocusEnglish,
                 compactRows = true, focusOnly = focusOnlyContext)
             LearningTwoPane(leftWeight = .18f,
                 left = { pane -> LearningOliveNote(
-                    modifier = if (centerLeftPanelContent) pane.height(workspaceHeight) else pane,
+                    // An expanded, scrollable writing desk must not push its prompt below the fold.
+                    modifier = if (centerLeftPanelContent) pane.height(
+                        minOf(workspaceHeight, availableWorkspaceHeight.coerceAtLeast(120.dp)),
+                    ) else pane,
                     contentVerticalArrangement = if (centerLeftPanelContent) Arrangement.Center else Arrangement.spacedBy(8.dp),
                 ) {
                         if (leftPanelContent != null) leftPanelContent() else Text(stageTitle, color = Color.White,

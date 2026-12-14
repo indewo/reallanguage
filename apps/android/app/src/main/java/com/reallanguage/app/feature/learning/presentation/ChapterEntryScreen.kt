@@ -1,182 +1,135 @@
 package com.reallanguage.app.feature.learning.presentation
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.reallanguage.app.R
 import com.reallanguage.app.core.app.chapterModuleLabels
-import com.reallanguage.app.core.app.chapterModules
-import com.reallanguage.app.core.app.chapterPracticeRepetitions
+import com.reallanguage.app.core.app.chapterPlanFor
 import com.reallanguage.app.core.app.chapterStudyPhases
-import com.reallanguage.app.core.designsystem.EditorialFont
+import com.reallanguage.app.core.app.defaultPracticeCounts
+import com.reallanguage.app.core.app.practiceDurations
 import com.reallanguage.app.core.designsystem.RlColor
+import com.reallanguage.app.feature.learning.domain.FixedLearningChapter
+import com.reallanguage.app.feature.learning.domain.normalizedEnglishTypography
 
 @Composable
 fun ChapterEntryScreen(
     state: ChapterEntryUiState,
     onAction: (ChapterEntryAction) -> Unit,
-    selectedModules: Set<String>? = null,
-    availableModules: Set<String> = emptySet(),
-    onModuleToggle: (String) -> Unit = {},
     planReady: Boolean = true,
-    patternUnavailable: Boolean = false,
-    repetitionCounts: Map<String, Int>? = null,
+    onRetryPlan: (() -> Unit)? = null,
+    patternCount: Int = 1,
+    counts: Map<String, Int> = defaultPracticeCounts,
+    editable: Boolean = true,
+    edited: Set<String> = emptySet(),
     onRepetitionChange: (String, Int) -> Unit = { _, _ -> },
     onPracticeSettings: (() -> Unit)? = null,
 ) {
     LearningPage {
         val fontScale = LocalDensity.current.fontScale
-        val wide = maxWidth >= 640.dp * fontScale.coerceAtMost(1.3f)
-        val compactHeight = maxHeight < 460.dp * fontScale.coerceAtMost(1.25f)
-        val keepAdditionalExercisesInFooter = wide && compactHeight
-        val scrollOverview = !wide || maxHeight < 300.dp * fontScale || (!compactHeight && maxHeight < 550.dp * fontScale)
-        val sectionSpacing = if (compactHeight) 4.dp else 7.dp
-        val settingsInHeader = maxWidth >= 600.dp * fontScale.coerceAtMost(1.25f)
+        val compact = maxHeight < 400.dp * fontScale
+        val narrow = maxWidth < 590.dp * fontScale
+        val headerSettings = maxWidth >= 520.dp * fontScale
         val settingsButton: (@Composable () -> Unit)? = onPracticeSettings?.let { open ->
             {
-                OutlinedButton(
-                    onClick = open,
-                    modifier = Modifier.heightIn(min = 40.dp).testTag("chapter_entry_practice_settings"),
-                    shape = RoundedCornerShape(5.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Icon(Icons.Outlined.Settings, null, Modifier.size(15.dp), tint = RlColor.Ink)
+                Row(Modifier.heightIn(min = 40.dp).border(1.dp, RlColor.Border, RoundedCornerShape(6.dp))
+                    .testTag("chapter_entry_practice_settings").clickable(role = Role.Button, onClick = open)
+                    .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Settings, null, Modifier.size(17.dp), tint = RlColor.Ink)
                     Spacer(Modifier.width(6.dp))
-                    Text("练习设置", color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 13.sp)
+                    PracticeText("练习设置")
                 }
             }
         }
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 6.dp)
-                .testTag("chapter_entry_fixed_page"),
-            verticalArrangement = Arrangement.spacedBy(sectionSpacing),
-        ) {
-            LearningHeading(
-                "学习准备", onBack = { onAction(ChapterEntryAction.BackRequested) },
-                trailing = settingsButton.takeIf { settingsInHeader },
-            )
+        Column(Modifier.fillMaxSize().padding(horizontal = maxWidth * .032f, vertical = if (compact) 2.dp else 6.dp)
+            .testTag("chapter_entry_fixed_page"), verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp)) {
+            LearningHeading("学习准备", onBack = { onAction(ChapterEntryAction.BackRequested) },
+                trailing = settingsButton.takeIf { headerSettings })
             when {
-                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(); Text("正在读取本机章节…")
-                    }
+                state.failed || onRetryPlan != null -> Column(
+                    Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    PracticeText(if (state.failed) "无法读取已确认章节" else "无法读取练习安排")
+                    LearningAction("重试", onRetryPlan ?: { onAction(ChapterEntryAction.RetryRequested) }, primary = true)
                 }
-                state.failed -> {
-                    Column(
-                        Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text("无法读取已确认章节")
-                        LearningAction("重试", { onAction(ChapterEntryAction.RetryRequested) }, primary = true)
-                        LearningAction("返回首页", { onAction(ChapterEntryAction.BackRequested) })
-                    }
-                }
-                state.chapter != null -> {
+                state.loading || state.chapter == null || !planReady -> Box(Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                else -> {
                     val chapter = state.chapter
-                    Column(
-                        Modifier.fillMaxWidth().weight(1f)
-                            .then(if (scrollOverview) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-                        verticalArrangement = Arrangement.spacedBy(sectionSpacing),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = if (compactHeight) 22.dp else 25.dp)
-                                .testTag("chapter_entry_focus_badge_row"),
-                            horizontalArrangement = Arrangement.Start,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            LearningRibbon(
-                                text = "重点句 ${chapter.sentences.count { it.isFocus }} / ${chapter.sentences.size}",
-                                modifier = Modifier.width(if (fontScale > 1.2f) 150.dp else 122.dp)
-                                    .heightIn(min = if (compactHeight) 22.dp else 25.dp)
-                                    .testTag("chapter_entry_focus_badge"),
-                                color = RlColor.Primary,
-                            )
-                            if (!settingsInHeader && settingsButton != null) {
-                                Spacer(Modifier.weight(1f))
-                                settingsButton()
-                            }
-                        }
-                        val sentenceSpace = if (scrollOverview) {
-                            Modifier.heightIn(min = 90.dp, max = 205.dp)
-                        } else Modifier.weight(1f)
-                        BoxWithConstraints(Modifier.fillMaxWidth().then(sentenceSpace).testTag("chapter_entry_sentence_space")) {
-                            // Leave room for the paper edges and a wrapped focus line within the
-                            // shorter viewport above the exercise plan.
-                            val rowHeight = ((maxHeight - 42.dp) / chapter.sentences.size.coerceAtLeast(1))
-                                .coerceIn(32.dp, 130.dp)
-                            LearningSentenceLedger(chapter, chapter.sentences.firstOrNull { it.isFocus }?.sentenceId.orEmpty(),
-                                Modifier.fillMaxWidth().align(Alignment.TopCenter)
-                                    .testTag("chapter_entry_sentences"),
-                                preserveHoleAspect = true, uniformColumnGrid = true, compactRows = compactHeight,
-                                overviewRowMinHeight = rowHeight, rowScrollState = rememberScrollState())
-                        }
-                        ChapterExercisePlan(
-                            wide = wide,
-                            compact = compactHeight,
-                            showAdditionalExercises = !keepAdditionalExercisesInFooter,
-                            selectedModules = selectedModules,
-                            availableModules = availableModules,
-                            patternUnavailable = patternUnavailable,
-                            repetitionCounts = repetitionCounts,
-                            onRepetitionChange = onRepetitionChange,
-                            onModuleToggle = onModuleToggle,
-                        )
+                    var detail by rememberSaveable(chapter.chapterId) { mutableStateOf(false) }
+                    val estimate = remember(chapter, patternCount) {
+                        { values: Map<String, Int> -> practiceDurations(chapter, patternCount, values) }
                     }
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = if (compactHeight) 0.dp else 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (keepAdditionalExercisesInFooter) {
-                            Box(Modifier.weight(1f)) {
-                                AdditionalExerciseCards(
-                                    selectedModules, availableModules, onModuleToggle,
-                                    Modifier.widthIn(max = 290.dp).fillMaxWidth(), compact = true,
-                                )
-                            }
+                    val steps = chapterPlanFor(counts, patternCount > 0).modules.size
+                    val time = durationText(estimate(counts).sum())
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        val focusHeight = (maxHeight * .22f).coerceIn(48.dp * fontScale, 95.dp * fontScale)
+                        val gap = if (compact) 4.dp else 10.dp
+                        val cardHeight = (maxHeight - focusHeight - gap)
+                            .coerceIn(145.dp * fontScale, 300.dp * fontScale)
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(gap)) {
+                            if (!headerSettings) settingsButton?.invoke()
+                            FocusStrip(chapter, Modifier.fillMaxWidth().height(focusHeight))
+                            val area = if (detail) Modifier.fillMaxWidth()
+                                .background(Color(0x88FCFAF6), RoundedCornerShape(8.dp))
+                                .border(1.dp, RlColor.Border, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                            else if (narrow) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(cardHeight)
+                            PracticeArrangement(counts, editable, onRepetitionChange, patternCount > 0, estimate,
+                                showCards = !detail, edited = edited, modifier = area.testTag("chapter_entry_stages"))
                         }
-                        selectedModules?.let { Text("本次共 ${it.size} 步", fontSize = 13.sp) }
-                        LearningAction(
-                            "开始学习",
-                            { onAction(ChapterEntryAction.StartRequested) },
-                            (if (wide) Modifier.width(204.dp) else Modifier.weight(1f, fill = false).widthIn(max = 204.dp))
-                                .height(48.dp)
-                                .testTag("chapter_entry_start"),
-                            enabled = planReady && chapter.sentences.any { it.isFocus },
-                            primary = true,
-                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (narrow) 6.dp else 16.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Row(Modifier.testTag("chapter_entry_detail").clickable(role = Role.Button) { detail = !detail }
+                                .heightIn(min = if (narrow) 32.dp else 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (detail) Icons.Outlined.ViewColumn else Icons.Outlined.Tune, null,
+                                    Modifier.size(18.dp), tint = practiceInks[1])
+                                Spacer(Modifier.width(6.dp))
+                                PracticeText(if (detail) "按阶段查看" else "查看全部次数", color = practiceInks[1], bold = true)
+                            }
+                            if (narrow) PracticeText("共 $steps 步 · $time", color = RlColor.TextSecondary, size = 13)
+                        }
+                        if (!narrow) PracticeText("共 $steps 步 · $time", color = RlColor.TextSecondary)
+                        LearningAction("开始学习", { onAction(ChapterEntryAction.StartRequested) },
+                            Modifier.width(if (narrow) 116.dp else 168.dp).testTag("chapter_entry_start"),
+                            enabled = chapter.sentences.any { it.isFocus }, primary = true)
                     }
                 }
             }
@@ -185,196 +138,98 @@ fun ChapterEntryScreen(
 }
 
 @Composable
-private fun ChapterExercisePlan(
-    wide: Boolean,
-    compact: Boolean,
-    showAdditionalExercises: Boolean,
-    selectedModules: Set<String>?,
-    availableModules: Set<String>,
-    patternUnavailable: Boolean,
-    repetitionCounts: Map<String, Int>?,
-    onRepetitionChange: (String, Int) -> Unit,
-    onModuleToggle: (String) -> Unit,
-) {
-    Column(
-        Modifier.fillMaxWidth().testTag("chapter_entry_stages"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            "练习安排", Modifier.semantics { heading() },
-            color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold,
-            fontSize = 14.sp, lineHeight = 18.sp,
-        )
-        val phaseCards: @Composable (Int, Modifier) -> Unit = { phaseIndex, modifier ->
-            val phase = chapterStudyPhases[phaseIndex]
-            Column(modifier.testTag("chapter_entry_phase_$phaseIndex"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.fillMaxWidth().height(2.dp).background(RlColor.Secondary.copy(alpha = .54f)))
-                Text(
-                    phase.label, Modifier.semantics { heading() },
-                    color = RlColor.Primary, fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp, lineHeight = 17.sp,
-                )
-                val modules = phase.modules.filter { it !in additionalPracticeModules }
-                modules.chunked(if (wide) 1 else 2).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        row.forEach { module ->
-                            StageCard(
-                                module = module,
-                                modifier = Modifier.weight(1f).testTag("chapter_entry_stage_$module"),
-                                selected = selectedModules?.contains(module),
-                                enabled = module != "LR-02" && module in availableModules,
-                                unavailable = module == "LR-07" && patternUnavailable,
-                                compact = compact,
-                                repetition = repetitionCounts?.let { counts ->
-                                    chapterPracticeRepetitions[module]?.let { counts[module] ?: it.defaultCount }
-                                },
-                                onRepetition = { onRepetitionChange(module, it) },
-                                onToggle = { onModuleToggle(module) },
-                            )
-                        }
+private fun FocusStrip(chapter: FixedLearningChapter, modifier: Modifier) {
+    val sentences = remember(chapter) { chapter.sentences.filter { it.isFocus } }
+    var index by rememberSaveable(chapter.chapterId) { mutableIntStateOf(0) }
+    val current = sentences.getOrNull(index) ?: sentences.firstOrNull() ?: return
+    BoxWithConstraints(modifier.testTag("chapter_entry_sentences")) {
+        val compact = maxWidth < 745.dp * LocalDensity.current.fontScale
+        val stacked = maxWidth < 525.dp * LocalDensity.current.fontScale
+        // Use only the ruled paper. Its baked-in holes would stretch in a single-row strip.
+        Image(BitmapPainter(ImageBitmap.imageResource(R.drawable.rl_v73_learning_context_paper),
+            srcOffset = IntOffset(96, 128), srcSize = IntSize(2048, 466)), null,
+            Modifier.matchParentSize().alpha(.55f), contentScale = ContentScale.FillBounds)
+        Image(painterResource(R.drawable.rl_focus_punch_holes_v2), null,
+            Modifier.fillMaxHeight().aspectRatio(320f / 1536f, matchHeightConstraintsFirst = true)
+                .align(Alignment.CenterStart).testTag("learning-round-hole-strip"), contentScale = ContentScale.Fit)
+        Row(Modifier.fillMaxSize().padding(start = 22.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 18.dp)) {
+            LearningRibbon(if (sentences.size == 1) "重点句" else "重点句 ${index + 1} / ${sentences.size}",
+                Modifier.testTag("chapter_entry_focus_badge"), practiceInks[1])
+            key(current.sentenceId) {
+                val en = current.textEn.normalizedEnglishTypography()
+                if (stacked) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        PracticeText(en, size = 16)
+                        PracticeText(current.textZh, size = 14)
                     }
-                }
-                if (showAdditionalExercises && phase.modules.any(additionalPracticeModules::contains)) {
-                    AdditionalExerciseCards(selectedModules, availableModules, onModuleToggle, compact = compact)
+                } else {
+                    PracticeText(en, Modifier.weight(1.4f).verticalScroll(rememberScrollState()),
+                        size = if (compact) 16 else 20)
+                    Box(Modifier.fillMaxHeight(.54f).width(1.dp).background(RlColor.Border))
+                    PracticeText(current.textZh, Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        size = if (compact) 14 else 16)
                 }
             }
+            if (sentences.size > 1) Box(Modifier.size(44.dp).testTag("chapter_entry_next_focus")
+                .clickable(role = Role.Button) { index = (index + 1) % sentences.size }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.ChevronRight, "下一重点句", tint = RlColor.Ink)
+            }
         }
-        if (wide) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                chapterStudyPhases.indices.forEach { phaseCards(it, Modifier.weight(1f)) }
+    }
+}
+
+private val stageArt = listOf(R.drawable.rl_practice_book, R.drawable.rl_practice_mic, R.drawable.rl_practice_write)
+private val stageSummary = chapterModuleLabels + mapOf("LR-02" to "讲解", "LR-04" to "抄写", "LR-05" to "听写")
+
+@Composable
+internal fun PracticeCards(
+    counts: Map<String, Int>, patternAvailable: Boolean, enabled: Boolean, times: List<Int>,
+    edited: Set<String>, modifier: Modifier, onEdit: (Int) -> Unit,
+) {
+    val active = chapterPlanFor(counts, patternAvailable).modules
+    val scale = LocalDensity.current.fontScale
+    val card: @Composable (Int, Modifier) -> Unit = { index, area ->
+        val phase = chapterStudyPhases[index]
+        val summary = phase.modules.filter { it in active }.joinToString(" · ") { stageSummary.getValue(it) }
+        val changed = phase.modules.any { it in edited && (it != "LR-07" || patternAvailable) }
+        BoxWithConstraints(area.testTag("chapter_entry_phase_$index").clickable(enabled, role = Role.Button) { onEdit(index) }) {
+            val small = maxHeight < 190.dp * scale || maxWidth < 228.dp * scale
+            Image(painterResource(R.drawable.rl_practice_paper), null, Modifier.matchParentSize(),
+                contentScale = ContentScale.FillBounds)
+            Image(painterResource(R.drawable.rl_practice_tape), null,
+                Modifier.align(Alignment.TopCenter).fillMaxWidth(.28f).height(maxHeight * .095f)
+                    .rotate(when (index) { 0 -> -3f; 1 -> 2f; else -> -1f }).alpha(.65f),
+                colorFilter = ColorFilter.tint(practiceInks[index], BlendMode.Modulate), contentScale = ContentScale.FillBounds)
+            Column(Modifier.fillMaxSize().padding(horizontal = maxWidth * .07f, vertical = maxHeight * .098f),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (small) 3.dp else 6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    PracticeText(durationText(times[index]), Modifier.weight(1f),
+                        if (changed) practiceInks.last() else RlColor.TextSecondary, if (small) 12 else 13, bold = changed)
+                    if (enabled) {
+                        PracticeText("调整", color = practiceInks[1], size = if (small) 13 else 15, bold = true)
+                        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = practiceInks[1])
+                    }
+                }
+                Image(painterResource(stageArt[index]), null,
+                    Modifier.weight(1f).fillMaxWidth(.85f).alpha(if (summary.isEmpty()) .55f else 1f),
+                    contentScale = ContentScale.Fit)
+                PracticeText(phase.label, color = if (summary.isEmpty()) RlColor.TextSecondary else RlColor.Ink,
+                    size = if (small) 18 else 22, bold = true)
+                PracticeText(summary.ifEmpty { if (enabled) "重新加入" else "已跳过" },
+                    color = RlColor.TextSecondary, size = if (small) 12 else 14, centered = true)
+            }
+        }
+    }
+    BoxWithConstraints(modifier) {
+        if (constraints.hasBoundedHeight) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(maxWidth * .014f)) {
+                chapterStudyPhases.indices.forEach { card(it, Modifier.weight(1f).fillMaxHeight()) }
             }
         } else {
-            chapterStudyPhases.indices.forEach { phaseCards(it, Modifier.fillMaxWidth()) }
-        }
-    }
-}
-
-private val additionalPracticeModules = listOf("LR-08", "LR-09")
-
-@Composable
-private fun AdditionalExerciseCards(
-    selectedModules: Set<String>?,
-    availableModules: Set<String>,
-    onModuleToggle: (String) -> Unit,
-    modifier: Modifier = Modifier.fillMaxWidth(),
-    compact: Boolean,
-) {
-    Row(modifier.testTag("chapter_entry_additional_practice"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        additionalPracticeModules.forEach { module ->
-            StageCard(
-                module = module,
-                modifier = Modifier.weight(1f).testTag("chapter_entry_stage_$module"),
-                selected = selectedModules?.contains(module),
-                enabled = module in availableModules,
-                unavailable = false,
-                compact = compact,
-                repetition = null,
-                onRepetition = {},
-                onToggle = { onModuleToggle(module) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun StageCard(
-    module: String,
-    modifier: Modifier,
-    selected: Boolean?,
-    enabled: Boolean,
-    unavailable: Boolean,
-    compact: Boolean,
-    repetition: Int?,
-    onRepetition: (Int) -> Unit,
-    onToggle: () -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val specification = chapterPracticeRepetitions[module]
-    val label = chapterModuleLabels.getValue(module)
-    val number = (chapterModules.indexOf(module) + 1).toString().padStart(2, '0')
-    val count = if (repetition != null && specification != null) "$repetition ${specification.unit}" else null
-    val marker = when {
-        unavailable -> "无句式"
-        count != null -> count
-        module == "LR-02" && selected != null -> "必练"
-        selected == true -> "✓"
-        selected == false -> "跳过"
-        else -> null
-    }
-    val shape = RoundedCornerShape(5.dp)
-    val active = selected != false && repetition != 0 && !unavailable
-    val foreground = if (active) RlColor.Secondary else RlColor.TextSecondary
-    val selection = when {
-        count != null -> Modifier
-            .semantics {
-                contentDescription = if (module == "LR-05") "听写播放遍数" else "${label}次数"
-                stateDescription = when {
-                    unavailable -> "无句式"
-                    repetition == 0 -> "${count}，跳过"
-                    else -> count
-                }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                chapterStudyPhases.indices.forEach { card(it, Modifier.widthIn(max = 370.dp * scale).fillMaxWidth().height(205.dp * scale)) }
             }
-            .clickable(enabled = enabled && !unavailable, role = Role.Button) { expanded = true }
-        selected != null -> Modifier.toggleable(
-            value = selected, enabled = enabled && !unavailable, role = Role.Checkbox,
-            onValueChange = { onToggle() },
-        )
-        else -> Modifier
-    }
-    Box(
-        modifier.heightIn(min = if (compact) 36.dp else 44.dp)
-            .clip(shape)
-            .background(RlColor.Surface.copy(alpha = if (active) .90f else .45f))
-            .border(1.dp, RlColor.Divider, shape)
-            .then(selection)
-            .padding(horizontal = if (compact) 6.dp else 9.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(number, color = foreground, fontSize = 10.sp, lineHeight = 13.sp)
-            Text(
-                label, Modifier.weight(1f),
-                color = if (active) RlColor.Ink else RlColor.TextSecondary,
-                fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Medium,
-                fontSize = 12.sp, lineHeight = 16.sp,
-            )
-            marker?.let {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(it, color = foreground, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1)
-                    if (count != null && !unavailable) {
-                        Icon(Icons.Default.ArrowDropDown, null, Modifier.size(12.dp), tint = foreground)
-                    }
-                }
-            }
-        }
-        if (count != null && enabled && !unavailable) {
-            PracticeCountMenu(
-                module, expanded, { expanded = false }, "chapter_entry_repeat", onRepetition,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun PracticeCountMenu(
-    module: String,
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    testTagPrefix: String,
-    onSelected: (Int) -> Unit,
-) {
-    val specification = chapterPracticeRepetitions.getValue(module)
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        (0..specification.maximum).forEach { option ->
-            val suffix = if (option == 0) " · 跳过" else ""
-            DropdownMenuItem(
-                text = { Text("$option ${specification.unit}$suffix") },
-                onClick = {
-                    onDismiss()
-                    onSelected(option)
-                },
-                modifier = Modifier.testTag("${testTagPrefix}_${module}_$option"),
-            )
         }
     }
 }

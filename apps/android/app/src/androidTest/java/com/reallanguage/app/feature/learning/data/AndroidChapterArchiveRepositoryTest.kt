@@ -9,6 +9,9 @@ import java.io.File
 import java.util.UUID
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.core.session.SessionRuntime
+import com.reallanguage.app.core.app.ChapterStudyPlans
+import com.reallanguage.app.core.app.chapterPlanFor
+import com.reallanguage.app.core.app.defaultPracticeCounts
 import com.reallanguage.app.feature.formation.data.FormationDatabase
 import com.reallanguage.app.feature.learning.domain.ChapterArchiveResult
 import com.reallanguage.app.feature.learning.domain.ChapterAbandonResult
@@ -99,6 +102,40 @@ class AndroidChapterArchiveRepositoryTest {
         assertEquals(ChapterAbandonResult.Failed, result)
         assertEquals(1, countWhere("chapters", "chapter_id='c1'"))
         assertEquals(1, countWhere("fixed_sentences", "chapter_id='c1'"))
+    }
+
+    @Test
+    fun chapterOverridesSurviveNewDefaultsAndDoNotLeakToAnotherAccount() = runBlocking {
+        val plans = ChapterStudyPlans(context, runtime)
+        val initial = defaultPracticeCounts + mapOf("LR-02" to 0, "LR-08" to 0, "LR-09" to 1)
+        plans.savePracticeDefaults(initial)
+        val plan = chapterPlanFor(initial + ("LR-04" to 3), hasPatterns = true)
+        plans.save("c1", plan)
+        plans.savePracticeDefaults(defaultPracticeCounts)
+        val restored = ChapterStudyPlans(context, runtime)
+        assertEquals(defaultPracticeCounts, restored.loadPracticeDefaults())
+        assertEquals(plan, restored.load("c1"))
+        assertTrue("LR-02" in plan.modules && "LR-08" !in plan.modules)
+        restored.save("c1", chapterPlanFor(defaultPracticeCounts, hasPatterns = true))
+        assertEquals(plan, restored.load("c1"))
+        val other = ChapterStudyPlans(context, SessionRuntime().apply { update("token", "other-account") })
+        assertEquals(null, other.load("c1"))
+        assertEquals(defaultPracticeCounts, other.loadPracticeDefaults())
+    }
+
+    @Test
+    fun planWithoutSceneResponseArchivesAsShortenedAndOffersNextChapter() = runBlocking {
+        seedChapter(complete = false)
+        val plans = ChapterStudyPlans(context, runtime)
+        val selected = chapterPlanFor(defaultPracticeCounts + ("LR-09" to 0), hasPatterns = true)
+        plans.save("c1", selected)
+        val result = AndroidChapterArchiveRepository(context, runtime).archive("c1", "shortened")
+        val summary = (result as ChapterArchiveResult.Archived).summary
+        assertTrue(summary.shortened)
+        assertTrue(summary.hasNextChapter)
+        assertEquals("COMPLETED", value("select status from chapters where chapter_id='c1'"))
+        assertEquals("NOT_STARTED", value("select status from chapters where chapter_id='c2'"))
+        assertEquals(0, count("normal_learning_days"))
     }
 
     @Test

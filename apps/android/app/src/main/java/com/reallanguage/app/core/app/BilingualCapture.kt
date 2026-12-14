@@ -5,6 +5,7 @@ import com.reallanguage.app.core.network.HttpTransport
 import com.reallanguage.app.core.session.SessionRuntime
 import com.reallanguage.app.feature.capture.domain.BilingualParagraph
 import com.reallanguage.app.feature.capture.domain.BilingualSentence
+import com.reallanguage.app.feature.capture.domain.BilingualExpression
 import com.reallanguage.app.feature.formation.domain.*
 import com.reallanguage.app.feature.safety.domain.SourceContentShape
 import com.reallanguage.app.feature.safety.domain.SourceType
@@ -33,6 +34,7 @@ internal suspend fun generateCapturePassages(
     val commandId = UUID.nameUUIDFromBytes("$entryId\u0000${origin.name}\u0000${shape.name}\u0000$text".toByteArray()).toString()
     val body = JSONObject().put("text",text).put("sourceType",origin.name)
         .put("contentShape",shape.name).put("commandId",commandId)
+    if (back is HomeDiaryRoute.QuickTranslation) body.put("includeExpressions", true)
     val endpoint = "/api/v1/content-formation/bilingual-passages"
     val pollPath = "$endpoint?commandId=$commandId"
     val initialOwner = session.accountId
@@ -107,7 +109,14 @@ internal suspend fun generateCapturePassages(
         BilingualParagraph(paragraph.getString("textZh"), paragraph.getString("textEn"),
             List(sentences.length()) { j ->
                 val sentence = sentences.getJSONObject(j)
-                BilingualSentence("p${index+1}-s${j+1}",sentence.getString("textEn"),sentence.getString("textZh"))
+                val expressions = sentence.optJSONArray("expressions")
+                BilingualSentence("p${index+1}-s${j+1}",sentence.getString("textEn"),sentence.getString("textZh"),
+                    (0 until (expressions?.length() ?: 0)).mapNotNull { k ->
+                        val item = expressions?.optJSONObject(k) ?: return@mapNotNull null
+                        val en = item.optString("textEn").trim()
+                        val zh = item.optString("textZh").trim()
+                        if (en.isBlank() || zh.isBlank()) null else BilingualExpression(en, zh)
+                    })
             })
     }
     val selected = (back as? HomeDiaryRoute.SceneChineseReview)?.takeIf {

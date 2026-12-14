@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { UnprocessableEntityException } from "@nestjs/common";
 import type { CheckContentSafety } from "@reallanguage/backend-modules/safety";
 import type { BilingualPassagesRequest } from "@reallanguage/contracts";
+import { suggestedExpressions } from "../translation-insight.js";
 
 type Command = BilingualPassagesRequest & { accountId: string };
 type Draft = { textZh: string; textEn: string };
@@ -75,7 +76,7 @@ const leadingEnglishRole = new RegExp(
 const reportedSpeech =
   /^\s*(?:the\s+)?(?:user|other party|other person|speaker(?:\s+\w+)?|customer|assistant|clerk|cashier|barista|interlocutor)\s+(?:said|says|asked|asks|replied|replies|responded|responds)\b[\s,:：]*/iu;
 
-function readDraft(raw: unknown, source: string): BatchDraft[] {
+function readDraft(raw: unknown, source: string, translation: boolean): BatchDraft[] {
   const paragraphs = object(raw).paragraphs;
   if (!Array.isArray(paragraphs) || !paragraphs.length)
     throw new Error("缺少段落");
@@ -88,6 +89,7 @@ function readDraft(raw: unknown, source: string): BatchDraft[] {
       typeof continuesPrevious !== "boolean"
     )
       throw new Error("段落字段不完整");
+    if (!isHan(textZh) && translation) throw new Error("需要在 textZh 中提供简体中文译文。");
     if (!isHan(textZh) && isHan(sourceText)) throw new Error("缺少中文原文");
     if (isHan(textEn) || !/[a-z]/iu.test(textEn))
       throw new Error("缺少英文段落");
@@ -140,7 +142,8 @@ function readDraft(raw: unknown, source: string): BatchDraft[] {
 
 function readUnits(
   raw: unknown,
-  originals: { id: number; textEn: string }[],
+  originals: { id: number; textEn: string; verifiedTextZh?: string }[],
+  includeExpressions: boolean,
 ): Draft[][] {
   const output = object(raw).paragraphs;
   if (!Array.isArray(output) || output.length !== originals.length)
@@ -153,11 +156,24 @@ function readUnits(
       !row.sentences.length
     )
       throw new Error("缺少可学习的英文短句");
+    const verified = originals[i]!.verifiedTextZh;
+    const single = row.sentences.length === 1;
     const sentences = row.sentences.map((v: unknown) => {
-      const { textEn, textZh } = object(v);
+      const { textEn, textZh, expressions } = object(v);
       if (!nonempty(textEn) || !nonempty(textZh))
         throw new Error("短句内容不完整");
-      return { textEn: textEn.trim(), textZh: textZh.trim() };
+      if (includeExpressions && !isHan(textZh)) throw new Error("缺少中文译文");
+      return {
+        textEn: textEn.trim(),
+        textZh: textZh.trim(),
+        // The first preview is a quote from the checked translation. A
+        // dictionary sense, or a gloss from another sentence, is misleading.
+        ...(includeExpressions ? {
+          expressions: suggestedExpressions(textEn, expressions).filter(
+            (pair) => verified?.includes(pair.textZh) && (single || textZh.includes(pair.textZh)),
+          ),
+        } : {}),
+      };
     });
     if (
       normalized(sentences.map((s) => s.textEn).join(" ")) !==
@@ -331,6 +347,8 @@ export async function generateBilingualPassages(
       throw error;
     }
   };
+  const includeExpressions = command.sourceType === "DIARY" &&
+    command.contentShape === "ARTICLE" && command.includeExpressions === true;
   const identity = createHash("sha256")
     .update(
       JSON.stringify([
@@ -338,6 +356,7 @@ export async function generateBilingualPassages(
         command.text,
         command.sourceType,
         command.contentShape,
+        ...(includeExpressions ? ["translation"] : []),
       ]),
     )
     .digest("hex")
@@ -380,6 +399,7 @@ export async function generateBilingualPassages(
       sourceType: command.sourceType,
       contentShape: command.contentShape,
       previousContext: priorSource,
+      ...(includeExpressions ? { translation: true } : {}),
     };
     let correction = "";
     for (let pass = 0; pass < 3; pass++) {
@@ -396,7 +416,7 @@ export async function generateBilingualPassages(
       );
       let rows: BatchDraft[];
       try {
-        rows = readDraft(generated, text);
+        rows = readDraft(generated, text, includeExpressions);
       } catch (error) {
         if (
           pass === 2 ||
@@ -419,7 +439,7 @@ export async function generateBilingualPassages(
       const verifiedInputFingerprint = contentFingerprint(paragraphs);
       const verification = await call(
         VERIFY,
-        { source: text, paragraphs },
+        { source: text, paragraphs, ...(includeExpressions ? { translation: true } : {}) },
         `${id}-verify-${verifiedInputFingerprint}`,
       );
       if (object(verification).faithful !== true) {
@@ -480,7 +500,14 @@ export async function generateBilingualPassages(
     );
   };
   for (const [i, batch] of groups.entries()) {
-    const input = batch.map(({ textEn }, id) => ({ id, textEn }));
+    const input = batch.map(({ paragraph, textEn }, id) => {
+      const draft = drafts[paragraph]!;
+      // Only supply aligned context: a fragment of a very long paragraph
+      // does not have independently verified Chinese boundaries.
+      return includeExpressions && normalized(textEn) === normalized(draft.textEn)
+        ? { id, textEn, verifiedTextZh: draft.textZh }
+        : { id, textEn };
+    });
     const wordingFingerprint = contentFingerprint(input);
     for (let pass = 0; pass < 2; pass++) {
       checkActive();
@@ -488,6 +515,7 @@ export async function generateBilingualPassages(
         SPLIT,
         {
           paragraphs: input,
+          ...(includeExpressions ? { includeExpressions } : {}),
           correction:
             pass === 1
               ? "Copy every English word and punctuation mark exactly in order."
@@ -496,7 +524,7 @@ export async function generateBilingualPassages(
         `bp-turn3-${identity}-units-${i}-${pass}-${wordingFingerprint}`,
       );
       try {
-        append(batch, readUnits(raw, input));
+        append(batch, readUnits(raw, input, includeExpressions));
         break;
       } catch (error) {
         if (pass === 0) continue;
@@ -526,6 +554,13 @@ export async function generateBilingualPassages(
         normalized(row.textEn)
     )
       throw new Error("英文段落未完整覆盖");
+  if (includeExpressions) {
+    for (const row of result) {
+      // Reuse the verified translation when a paragraph is one utterance.
+      // The splitter only saw the English and may have lost the source context.
+      if (row.sentences.length === 1) row.sentences[0]!.textZh = row.textZh;
+    }
+  }
   return { paragraphs: result };
 }
 

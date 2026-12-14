@@ -26,6 +26,7 @@ data class ExplanationReadingUiState(
     val speechRate: Float = 1f,
     val canRegenerateExplanation: Boolean = false,
     val regeneratingExplanation: Boolean = false,
+    val demonstrationCount: Int = 2,
     val initialSubject: com.reallanguage.app.feature.learning.domain.InitialExplanationSubject? = null,
 ) {
     val threeReadsCompleted: Boolean get() = completedReadCount >= 3

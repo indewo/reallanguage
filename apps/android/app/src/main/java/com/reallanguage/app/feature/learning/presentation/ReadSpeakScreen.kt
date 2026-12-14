@@ -85,6 +85,7 @@ private fun ReadSpeakStatus(state: ReadSpeakUiState) {
                         val status = stringResource(
                                 when {
                                     state.submitting -> R.string.read_speak_processing
+                                    state.microphoneDenied -> R.string.read_speak_microphone_denied
                                     state.pendingFeedbackRetry -> R.string.learning_audio_retry_pending
                                     state.completed -> R.string.pattern_speaking_read_complete
                                     state.feedbackRetryBlocked -> R.string.full_sentence_speaking_retry_blocked
@@ -136,7 +137,7 @@ private fun ReadSpeakControls(state: ReadSpeakUiState, onAction: (ReadSpeakActio
                 primary = true,
             )
         } else if (state.captureFailed) {
-            LearningAction(
+            if (state.canConfirmRecording) LearningAction(
                 text = stringResource(if (state.recognitionUncertain) R.string.read_speak_confirm_finished else R.string.read_speak_manual_finished),
                 onClick = { onAction(ReadSpeakAction.ManualFinished) },
                 enabled = !state.submitting,

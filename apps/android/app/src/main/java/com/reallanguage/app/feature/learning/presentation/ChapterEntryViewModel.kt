@@ -34,6 +34,9 @@ class ChapterEntryViewModel(private val chapterId: String, private val repositor
             }
         }
     }
+    internal fun onPlanSaveFailed() {
+        if (mutableUiState.value.chapter != null) navigationCommitted = false
+    }
     private fun navigate(effect: ChapterEntryEffect) {
         if (navigationCommitted) return
         navigationCommitted = true

@@ -40,6 +40,7 @@ class ReadWriteCorrectionViewModel(
             ReadWriteCorrectionAction.BackRequested -> send(
                 ReadWriteCorrectionEffect.ReturnToDictation,
             )
+            ReadWriteCorrectionAction.PlaybackCompleted -> mutableUiState.update { it.copy(audioLooping = false) }
             ReadWriteCorrectionAction.AudioToggled -> mutableUiState.update {
                 it.copy(audioLooping = !it.audioLooping, audioFailed = false)
             }

@@ -36,6 +36,91 @@ const sentences = {
   ],
 };
 describe("whole-paragraph bilingual formation", () => {
+  it("opts in to contextual phrases without extra calls or changes to the approved translation", async () => {
+    const source = wording.paragraphs[0]!.textEn;
+    const expression = { textEn: "track down", textZh: "找找" };
+    const supplier = vi.fn(async (task: string, input: Record<string, unknown>) => {
+      if (task.includes("WORDING")) {
+        expect(input.translation).toBe(true);
+        return { paragraphs: [{ ...wording.paragraphs[0], sourceText: source }] };
+      }
+      if (task.includes("FIDELITY")) return { faithful: true };
+      expect(input.includeExpressions).toBe(true);
+      expect(input.paragraphs).toEqual([{ id: 0, textEn: source, verifiedTextZh: cmd.text }]);
+      return {
+        paragraphs: [{ id: 0, sentences: [{
+          ...sentences.paragraphs[0]!.sentences[0],
+          expressions: [expression, { textEn: "turn down", textZh: "拒绝" }],
+        }] }],
+      };
+    });
+    const result = await generateBilingualPassages(
+      { ...cmd, text: source, includeExpressions: true }, safety, supplier,
+    );
+    expect(supplier).toHaveBeenCalledTimes(3);
+    expect(result.paragraphs[0]?.sentences).toEqual([{
+      textZh: cmd.text, textEn: source, expressions: [expression],
+    }]);
+  });
+
+  it("drops a different dictionary sense without dropping the verified translation", async () => {
+    const text = "Would you turn down the volume?";
+    const textZh = "可以把音量调低吗？";
+    const result = await generateBilingualPassages(
+      { ...cmd, text, includeExpressions: true }, safety, async (task) => {
+        if (task.includes("WORDING")) return { paragraphs: [
+          { sourceText: text, textZh, textEn: text, continuesPrevious: false },
+        ] };
+        if (task.includes("FIDELITY")) return { faithful: true };
+        return { paragraphs: [{ id: 0, sentences: [{
+          textEn: text, textZh: "你能拒绝吗？",
+          expressions: [{ textEn: "turn down", textZh: "拒绝" }],
+        }] }] };
+      },
+    );
+    expect(result.paragraphs[0]?.sentences).toEqual([{ textEn: text, textZh, expressions: [] }]);
+  });
+
+  it("matches a phrase to its own unit within a multi-sentence translation", async () => {
+    const text = "He turned down the offer. She turned down the radio.";
+    const textZh = "他拒绝了邀请。她调低了收音机音量。";
+    const expressions = [{ textEn: "turned down", textZh: "拒绝" }];
+    const result = await generateBilingualPassages(
+      { ...cmd, text, includeExpressions: true }, safety, async (task) => {
+        if (task.includes("WORDING")) return { paragraphs: [
+          { sourceText: text, textZh, textEn: text, continuesPrevious: false },
+        ] };
+        if (task.includes("FIDELITY")) return { faithful: true };
+        return { paragraphs: [{ id: 0, sentences: [
+          { textEn: "He turned down the offer.", textZh: "他拒绝了邀请。", expressions },
+          { textEn: "She turned down the radio.", textZh: "她调低了收音机音量。", expressions },
+        ] }] };
+      },
+    );
+    expect(result.paragraphs[0]?.sentences).toMatchObject([{ expressions }, { expressions: [] }]);
+  });
+
+  it("repairs a copied English translation column before verifying or delivering it", async () => {
+    const entry = { ...wording.paragraphs[0]!, sourceText: "alone", textEn: "alone" };
+    let drafts = 0;
+    const result = await generateBilingualPassages(
+      { ...cmd, text: "alone", includeExpressions: true },
+      safety,
+      async (task) => {
+        if (task.includes("WORDING")) return {
+          paragraphs: [{ ...entry, textZh: ++drafts === 1 ? entry.textEn : "独自" }],
+        };
+        if (task.includes("FIDELITY")) return { faithful: true };
+        return { paragraphs: [{ id: 0, sentences: [{ textEn: "alone", textZh: "单独" }] }] };
+      },
+    );
+    expect(drafts).toBe(2);
+    expect(result.paragraphs).toEqual([{
+      textEn: "alone", textZh: "独自",
+      sentences: [{ textEn: "alone", textZh: "独自", expressions: [] }],
+    }]);
+  });
+
   it("drafts a paragraph, validates its fidelity, then splits only the accepted English", async () => {
     const tasks: string[] = [];
     const result = await generateBilingualPassages(

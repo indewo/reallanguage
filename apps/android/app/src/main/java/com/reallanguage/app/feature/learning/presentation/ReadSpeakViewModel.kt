@@ -78,8 +78,9 @@ class ReadSpeakViewModel(
             ReadSpeakAction.RecognitionCompleted -> complete(
                 ReadSpeakCompletionSignal.RECOGNITION_COMPLETE,
             )
-            ReadSpeakAction.PermissionOrRecognitionFailed -> mutableUiState.update {
-                if (it.completed) it else it.copy(listening = false, captureFailed = true)
+            ReadSpeakAction.MicrophoneDenied, ReadSpeakAction.PermissionOrRecognitionFailed -> mutableUiState.update {
+                if (it.completed) it else it.copy(listening = false, captureFailed = true,
+                    microphoneDenied = action == ReadSpeakAction.MicrophoneDenied)
             }
             ReadSpeakAction.ManualFinished -> complete(
                 ReadSpeakCompletionSignal.MANUAL_CONFIRMATION,
@@ -120,6 +121,7 @@ class ReadSpeakViewModel(
                 audioPlaying = false,
                 audioFailed = false,
                 captureFailed = false,
+                microphoneDenied = false,
                 highlightedWordCount = 0,
                 feedbackZh = null,
                 recognitionUncertain = false,
@@ -142,7 +144,7 @@ class ReadSpeakViewModel(
     private fun complete(signal: ReadSpeakCompletionSignal, retry: Boolean = false) {
         val current = mutableUiState.value
         if (current.submitting || current.completed ||
-            (!retry && !current.listening && !(signal == ReadSpeakCompletionSignal.MANUAL_CONFIRMATION && current.captureFailed))
+            (!retry && !current.listening && !(signal == ReadSpeakCompletionSignal.MANUAL_CONFIRMATION && current.canConfirmRecording))
         ) return
         mutableUiState.update { it.copy(listening = false, submitting = true) }
         viewModelScope.launch {

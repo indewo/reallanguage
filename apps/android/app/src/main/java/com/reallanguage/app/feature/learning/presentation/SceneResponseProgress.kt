@@ -19,6 +19,9 @@ internal fun encodeSceneProgress(state: SceneResponseUiState, candidate: SceneEv
     put("transcript", state.transcript); put("feedback", state.feedbackZh.orEmpty())
     put("trainingCompleted", state.trainingRoundCompleted.toString()); put("muted", state.audioMuted.toString())
     put("finalDecision", state.finalDecision?.name.orEmpty()); put("completed", state.completed.toString())
+    if (state.completed && state.isFinalRound && state.finalDecision == null && candidate == null) {
+        put("finalSkipped", "true")
+    }
     recordingId?.takeIf(String::isNotBlank)?.let { put("recordingId", it) }
     candidate?.let {
         put("candidateDecision", it.decision.name); put("candidateTurn", it.correctTurn.toString())
@@ -38,7 +41,7 @@ internal fun restoreSceneProgress(current: SceneResponseUiState, saved: Map<Stri
         }
     }
     val index = saved.getValue("taskIndex").toInt().also { require(it in current.tasks.indices) }
-    val round = saved.getValue("roundIndex").toInt().also { require(it in 0..2) }
+    val round = saved.getValue("roundIndex").toInt().also { require(it in current.firstRoundIndex..2) }
     val candidate = saved["candidateDecision"]?.let {
         require(round == 2)
         SceneEvaluationCandidate(SceneEvaluationDecision.valueOf(it), saved.getValue("candidateTurn").toBooleanStrict(),
@@ -50,7 +53,10 @@ internal fun restoreSceneProgress(current: SceneResponseUiState, saved: Map<Stri
         require(candidate?.decision == SceneEvaluationDecision.PASS && candidate.correctTurn && candidate.targetSentenceComplete && candidate.pronunciationIntelligible)
     }
     val completed = saved.getValue("completed").toBooleanStrict()
-    require(!completed || (index == current.tasks.lastIndex && decision in setOf(SceneEvaluationDecision.PASS, SceneEvaluationDecision.FAIL)))
+    val skipped = saved["finalSkipped"]?.toBooleanStrict() == true
+    require(!skipped || (completed && round == 2 && decision == null && candidate == null))
+    require(!completed || (index == current.tasks.lastIndex &&
+        (skipped || decision == SceneEvaluationDecision.PASS || decision == SceneEvaluationDecision.FAIL)))
     val trainingDone = saved.getValue("trainingCompleted").toBooleanStrict()
     require(!trainingDone || round < 2)
     val transcript = saved.getValue("transcript")

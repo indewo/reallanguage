@@ -44,12 +44,14 @@ class ReadSpeakScreenTest {
         assert(actions == listOf(ReadSpeakAction.ContinueRequested))
     }
 
-    @Test fun manualFallbackRemainsReachableAfterRecordingFails() {
+    @Test fun deniedMicrophoneOnlyOffersRetryAndCannotCompleteARead() {
         val actions = mutableListOf<ReadSpeakAction>()
-        val state = ReadSpeakUiState(FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "I felt calm.", "我很平静。", true))), "s1", captureFailed = true)
+        val state = ReadSpeakUiState(FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "I felt calm.", "我很平静。", true))), "s1", captureFailed = true, microphoneDenied = true)
         composeRule.setContent { RlTheme { ReadSpeakScreen(state, actions::add) } }
-        composeRule.onNodeWithTag("read_speak_manual_finished").assertIsDisplayed().performClick()
-        assert(actions.contains(ReadSpeakAction.ManualFinished))
+        composeRule.onNodeWithTag("read_speak_manual_finished").assertDoesNotExist()
+        composeRule.onNodeWithText("未开启麦克风权限，请允许录音后重试。").assertIsDisplayed()
+        composeRule.onNodeWithText("重试").performClick()
+        assertEquals(listOf(ReadSpeakAction.RetryRequested), actions)
     }
 
     @Test fun uncertainRecognitionShowsTranscriptAndLetsLearnerConfirmCompletion() {

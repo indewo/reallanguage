@@ -1,11 +1,14 @@
 package com.reallanguage.app.core.app
 
+import com.reallanguage.app.feature.capture.domain.BilingualParagraph
+import com.reallanguage.app.feature.capture.domain.BilingualSentence
 import com.reallanguage.app.feature.formation.domain.ChapterDraft
 import com.reallanguage.app.feature.formation.domain.FormationRecoveryPhase
 import com.reallanguage.app.feature.formation.domain.FormationRecoverySnapshot
 import com.reallanguage.app.feature.formation.domain.FormationSourceOrigin
 import com.reallanguage.app.feature.formation.domain.SavedBilingualReview
 import com.reallanguage.app.feature.formation.domain.isValidForRecovery
+import com.reallanguage.app.feature.home.domain.TRANSLATION_SOURCE_PREFIX
 import com.reallanguage.app.feature.safety.domain.ConfirmedSource
 import com.reallanguage.app.feature.safety.domain.SourceType
 
@@ -108,6 +111,17 @@ fun HomeDiaryRoute.toFormationRecoverySnapshot(
         else -> null
     }
     if (selections != null && selections != snapshot.selectedCandidateIds) snapshot = snapshot.withoutTargets().copy(selectedCandidateIds = selections)
+    if (sourceEntryId.startsWith(TRANSLATION_SOURCE_PREFIX) && formationSourceReturnRoute(this) is HomeDiaryRoute.QuickTranslation) {
+        // As for any bilingual source, keep the accepted alignment intact even when
+        // the Chinese side contains a clause that a raw diary would split again.
+        val draft = snapshot.englishChapters.singleOrNull()?.sentences?.singleOrNull() ?: return null
+        val candidate = draft.candidates.singleOrNull {
+            it.candidateId == snapshot.selectedCandidateIds[draft.unitId]
+        } ?: return null
+        val sentence = BilingualSentence(draft.unitId, candidate.textEn, draft.textZh)
+        snapshot = snapshot.copy(bilingual = SavedBilingualReview(CaptureOrigin.DIARY.name,
+            listOf(BilingualParagraph(draft.textZh, candidate.textEn, listOf(sentence))), setOf(draft.unitId)))
+    }
     when (this) {
         is HomeDiaryRoute.LearningTargetSelection -> {
             val selected = initialSelectedTargetIds ?: targets.map { it.targetId }.toSet()
@@ -131,7 +145,12 @@ fun HomeDiaryRoute.toFormationRecoverySnapshot(
 fun FormationRecoverySnapshot.toFormationRecoveryRoute(): RestoredFormationRoute? {
     if (!isValidForRecovery()) return null
     val originalEntry = when (val saved = origin) {
-        FormationSourceOrigin.Diary -> HomeDiaryRoute.Input(source.text)
+        FormationSourceOrigin.Diary -> if (sourceEntryId.startsWith(TRANSLATION_SOURCE_PREFIX) && englishChapters.isNotEmpty()) {
+            HomeDiaryRoute.QuickTranslation(sourceEntryId, HomeDiaryRoute.LearningTargets(
+                source.text, units, englishChapters, selectedCandidateIds, source.sourceType, source.contentShape,
+                sourceEntryId = sourceEntryId,
+            ))
+        } else HomeDiaryRoute.Input(source.text)
         is FormationSourceOrigin.Recording -> HomeDiaryRoute.TranscriptResult(saved.recordingId, saved.transcriptId)
         is FormationSourceOrigin.Scene -> HomeDiaryRoute.SceneChineseReview(saved.session, saved.draft)
         is FormationSourceOrigin.Unavailable -> saved.reviewRequestId?.let { HomeDiaryRoute.ManualReviewResult(it) }
@@ -145,7 +164,7 @@ fun FormationRecoverySnapshot.toFormationRecoveryRoute(): RestoredFormationRoute
         HomeDiaryRoute.Bilingual(source.text, kind, source.contentShape, sourceEntryId.removePrefix("bilingual-"),
             saved.paragraphs, back, saved.selected)
     }
-    val originRoute = review ?: originalEntry
+    val originRoute = if (originalEntry is HomeDiaryRoute.QuickTranslation) originalEntry else review ?: originalEntry
     val route = when (phase) {
         FormationRecoveryPhase.BILINGUAL_SELECTION -> review ?: return null
         FormationRecoveryPhase.SEMANTIC_SPLIT -> HomeDiaryRoute.SemanticSplit(

@@ -54,13 +54,17 @@ fun CompleteWritingScreen(
         stageTitle = stringResource(R.string.complete_writing_title),
         hideAllFocusEnglish = finalBatch,
         hideCurrentFocusEnglish = !state.helpUsed,
-        workspaceMinHeight = if (finalBatch) 300.dp else 104.dp,
-        fitWorkspaceToViewport = !finalBatch,
+        workspaceMinHeight = when {
+            !finalBatch -> 104.dp
+            LocalDensity.current.fontScale > 1.2f -> 300.dp
+            else -> 160.dp
+        },
+        fitWorkspaceToViewport = true,
         centerLeftPanelContent = true,
         onBack = { onAction(CompleteWritingAction.BackRequested) },
         leftPanelContent = {
             Text(
-                if (finalBatch) "根据中文连续写出全部重点句。" else "根据中文写出本句。",
+                if (finalBatch) "根据中文连续写出全部重点句。" else "根据中文写出当前重点句。",
                 color = RlColor.OnPrimary,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = EditorialFont.Serif,
@@ -84,7 +88,12 @@ fun CompleteWritingScreen(
             modifier = Modifier.fillMaxSize().testTag("complete-writing-workspace"),
             verticalArrangement = Arrangement.spacedBy(RlSpace.Space4),
         ) {
-            if (finalBatch && !keyboardVisible) CompleteWritingStageHeader(state, finalBatch)
+            // Keep a failed submission visible when the last answer is still focused.
+            if (finalBatch && !keyboardVisible) {
+                if (state.evaluationUnavailable) {
+                    Text(stringResource(R.string.complete_writing_evaluation_unavailable), color = RlColor.Error)
+                } else CompleteWritingStageHeader(state, finalBatch)
+            }
 
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
@@ -94,7 +103,7 @@ fun CompleteWritingScreen(
               // In the reduced IME window, keep this explanation reachable without
               // taking fixed height away from the actual line being edited.
               if (finalBatch && keyboardVisible) CompleteWritingStageHeader(state, finalBatch)
-              CompleteWritingStatus(state, finalBatch, onAction)
+              CompleteWritingStatus(state, finalBatch, onAction, showEvaluationError = !finalBatch || keyboardVisible)
               if (finalBatch) {
                   state.focusSentences.forEachIndexed { index, sentence ->
                       FinalWritingRow(
@@ -296,6 +305,7 @@ private fun CompleteWritingStatus(
     state: CompleteWritingUiState,
     finalBatch: Boolean,
     onAction: (CompleteWritingAction) -> Unit,
+    showEvaluationError: Boolean,
 ) {
     if (state.helpUsed) {
         Text(stringResource(R.string.complete_writing_supported_only), color = RlColor.TextSecondary)
@@ -313,7 +323,7 @@ private fun CompleteWritingStatus(
             Text("重新生成发音（重新计费）")
         }
     }
-    if (state.evaluationUnavailable) {
+    if (state.evaluationUnavailable && showEvaluationError) {
         Text(stringResource(R.string.complete_writing_evaluation_unavailable), color = RlColor.Error)
     }
     state.currentAttemptCorrect?.let { correct ->

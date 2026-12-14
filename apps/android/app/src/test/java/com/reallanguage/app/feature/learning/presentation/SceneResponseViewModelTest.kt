@@ -41,6 +41,61 @@ class SceneResponseViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun oneOrTwoRoundsEndWithExactlyOneIndependentEvaluationPerTask() = runTest(dispatcher) {
+        for (total in 1..2) {
+            val repository = FakeRepository()
+            val tasks = listOf(task, task.copy(taskId = "t2", sentenceId = "s2"))
+            val model = SceneResponseViewModel(chapter, tasks, repository, roundCount = total)
+            repeat(2) { taskIndex ->
+                assertEquals(taskIndex, model.uiState.value.taskIndex)
+                assertEquals(1, model.uiState.value.displayRound)
+                if (total == 2) {
+                    assertFalse(model.uiState.value.isFinalRound)
+                    respond(model, task.targetSentenceEn)
+                    model.onAction(SceneResponseAction.ContinueRoundRequested)
+                    advanceUntilIdle()
+                }
+                assertTrue(model.uiState.value.isFinalRound)
+                assertEquals(total, model.uiState.value.displayRound)
+                assertEquals(2, model.uiState.value.roundIndex)
+                respond(model, task.targetSentenceEn)
+            }
+            assertEquals(if (total == 2) listOf(1, 1) else emptyList<Int>(), repository.trainingRounds)
+            assertEquals(2, repository.evaluations)
+            assertTrue(model.uiState.value.completed)
+        }
+    }
+
+    @Test fun skippingOnlyRoundCanResumeAfterInterruptionWithoutInventingAResult() = runTest(dispatcher) {
+        val progress = MemoryProgress()
+        val repository = FakeRepository()
+        val model = SceneResponseViewModel(chapter, listOf(task), repository, progress, roundCount = 1)
+        advanceUntilIdle()
+        model.onAction(SceneResponseAction.SkipRoundRequested)
+        advanceUntilIdle()
+        assertEquals("true", progress.values?.get("finalSkipped"))
+        val resumed = SceneResponseViewModel(chapter, listOf(task), repository, progress, roundCount = 1)
+        advanceUntilIdle()
+        assertTrue(resumed.uiState.value.completed)
+        assertNull(resumed.uiState.value.finalDecision)
+        assertFalse(resumed.uiState.value.progressFailed)
+        assertEquals(0, repository.evaluations)
+        assertEquals(0, repository.saves)
+    }
+
+    @Test fun singleRoundRestoresWithHiddenTargetAndPreservesTheProtocolIndex() = runTest(dispatcher) {
+        val progress = MemoryProgress()
+        val model = SceneResponseViewModel(chapter, listOf(task), FakeRepository(), progress, roundCount = 1)
+        advanceUntilIdle()
+        assertEquals("2", progress.values?.get("roundIndex"))
+        assertTrue(model.uiState.value.isFinalRound)
+        val resumed = SceneResponseViewModel(chapter, listOf(task), FakeRepository(), progress, roundCount = 1)
+        advanceUntilIdle()
+        assertEquals(1, resumed.uiState.value.displayRound)
+        assertFalse(resumed.uiState.value.progressFailed)
+        assertTrue(resumed.uiState.value.isFinalRound)
+    }
+
     @Test fun finalSaveExceptionsKeepPassAndFailCandidatesWithoutRepeatingEvaluation() = runTest(dispatcher) {
         for (decision in listOf(SceneEvaluationDecision.PASS, SceneEvaluationDecision.FAIL)) {
             val repository = FakeRepository(finalCandidate = passingCandidate.copy(decision = decision))

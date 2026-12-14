@@ -461,8 +461,14 @@ class ProductionAppGraph(
         com.reallanguage.app.feature.learning.data.AndroidPatternSpeakingPayloadKeys(),
     private val sceneResponseRecoveryKeys: com.reallanguage.app.feature.formation.data.FormationPayloadKeys =
         com.reallanguage.app.feature.formation.data.AndroidFormationPayloadKeys(),
+    launcherStart: Boolean = false,
 ) {
     private val applicationContext = context.applicationContext
+    private val pendingLaunch = java.util.concurrent.atomic.AtomicBoolean(launcherStart)
+    internal fun consumeLauncherStart() = pendingLaunch.getAndSet(false)
+    internal fun entryStore() = EntryPreferencesStore(applicationContext, sessionRuntime)
+    internal val translationTransport get() = transport
+    internal val translationSession get() = sessionRuntime
     /** One process-wide, read-only catalog. Its SQLite asset is copied and verified locally on first use. */
     private val vocabularyCatalog by lazy { AndroidEmbeddedVocabularyCatalog(applicationContext) }
     private val vocabularyPoolPreference by lazy { AndroidVocabularyPoolPreference(applicationContext) }
@@ -576,7 +582,7 @@ class ProductionAppGraph(
         transport, sessionRuntime, AndroidMediaRecorderDiaryDictationCapture(applicationContext),
     )
 
-    internal suspend fun lookupTranslationTerm(text: String) = vocabularyCatalog.find(text).firstOrNull()
+    internal suspend fun lookupTranslationTerm(text: String) = vocabularyCatalog.find(text)
 
     internal fun personalVocabulary() = AndroidVocabularyBookRepository(
         applicationContext, sessionRuntime, vocabularyCatalog = vocabularyCatalog,
@@ -804,6 +810,8 @@ class ProductionAppGraph(
         recordingPreferences.edit().putBoolean("introduction-seen", true).apply()
     }
     fun recordingIntroFactory() = viewModelFactory { RecordingIntroViewModel() }
+    internal fun recordingPreview() = AndroidRecordingConfirmationRepository(applicationContext, sessionRuntime, playbackEligibility())
+    internal fun recordingDiscard() = AndroidRecordingDeletionRepository(applicationContext, sessionRuntime)
     fun activeRecordingFactory() = viewModelFactory {
         ActiveRecordingViewModel(AndroidRecordingRuntimeRepository(applicationContext, sessionRuntime))
     }
@@ -1217,7 +1225,7 @@ class ProductionAppGraph(
             lockedContext = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { locked.read(chapter.chapterId, focusSentenceId) } })
     }
     fun explanationPreparationFactory(route: HomeDiaryRoute.ChapterExplanation) = viewModelFactory { ExplanationPreparationViewModel(explanationProvider(route.chapter, route.focusSentenceId)) }
-    fun explanationReadingFactory(route: HomeDiaryRoute.ExplanationReading) = viewModelFactory {
+    fun explanationReadingFactory(route: HomeDiaryRoute.ExplanationReading, demonstrationCount: Int) = viewModelFactory {
         ExplanationReadingViewModel(route.chapter, route.focusSentenceId, route.baseExplanationZh, route.expressions,
             explanationProvider(route.chapter, route.focusSentenceId),
             com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore(applicationContext, sessionRuntime,
@@ -1232,7 +1240,7 @@ class ProductionAppGraph(
                         requireNotNull(preferences.voiceEnabled), requireNotNull(preferences.autoPlayEnabled),
                         requireNotNull(preferences.speechSpeedLevel))
                 }
-            })
+            }, demonstrationCount = demonstrationCount)
     }
     fun readSpeakSession(route: HomeDiaryRoute.ReadSpeak) = AndroidReadSpeakRepository(
         transport = transport,
@@ -1422,9 +1430,11 @@ class ProductionAppGraph(
     fun sceneResponseFactory(
         route: HomeDiaryRoute.SceneResponse,
         repository: AndroidSceneResponseRepository,
+        roundCount: Int = 3,
     ) = viewModelFactory {
         SceneResponseViewModel(route.chapter, null, repository,
             AndroidLearningProgressStore(applicationContext, sessionRuntime, route.chapter.chapterId, route.focusSentenceId, "LR-09"),
+            roundCount = roundCount,
         )
     }
     fun learningExitFactory(
@@ -1693,9 +1703,16 @@ internal fun HomeProductionFlow(
             captureStateKey = null
         }
     }
+    var requestingQuickStart by remember { mutableStateOf(false) }
     val recordPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (route == HomeDiaryRoute.Home) route = if (granted) HomeDiaryRoute.ActiveRecording()
-        else HomeDiaryRoute.MicrophonePermission((context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true)
+        if (route == HomeDiaryRoute.Home) {
+            if (granted) route = HomeDiaryRoute.ActiveRecording()
+            else if (requestingQuickStart) android.widget.Toast.makeText(context,
+                "未开启麦克风，已回到翻译", android.widget.Toast.LENGTH_SHORT).show()
+            else route = HomeDiaryRoute.MicrophonePermission((context as? Activity)
+                ?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true)
+        }
+        requestingQuickStart = false
     }
     // Deeper learning routes intentionally contain only immutable learning data.
     // Retain the visible node that opened the chapter separately so walking all
@@ -1706,7 +1723,24 @@ internal fun HomeProductionFlow(
     var diaryEditorEpoch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var diaryAttemptId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var pendingBilingual by remember { mutableStateOf<PendingBilingualRequest?>(null) }
-    var translationReturn by remember(graph) { mutableStateOf<HomeDiaryRoute.QuickTranslation?>(null) }
+    val entryStore = remember(graph) { graph.entryStore() }
+    val translationRoute = remember(graph) { initialRoute as? HomeDiaryRoute.QuickTranslation ?: HomeDiaryRoute.QuickTranslation() }
+    var translationSelected by remember(graph) { mutableStateOf(initialRoute is HomeDiaryRoute.QuickTranslation ||
+        (initialRoute == HomeDiaryRoute.Home && reminderHomeRequest == null)) }
+    LaunchedEffect(graph) {
+        if (graph.consumeLauncherStart() && route == HomeDiaryRoute.Home && reminderHomeRequest == null &&
+            entryStore.read().quickRecord && graph.isSessionOwnerCurrent(graph.currentSessionOwner())) {
+            val activity = context as? androidx.activity.ComponentActivity
+            if (activity != null && activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                    route = HomeDiaryRoute.ActiveRecording()
+                else {
+                    requestingQuickStart = true
+                    recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+    }
     val translation = remember(graph) { QuickTranslationState() }
     val studyPlans = remember(graph) { graph.studyPlans() }
     val studyScope = rememberCoroutineScope()
@@ -1794,7 +1828,7 @@ internal fun HomeProductionFlow(
                     val nextModule = (destination as? HomeDiaryRoute.ResumeLearning)?.moduleId
                     val finishedChapter = destination is HomeDiaryRoute.ChapterResult
                     if (finishedChapter || (!skipped && nextModule != null &&
-                            crossesStudyPhase(chapter, focus, module, nextModule, studySelection.groupedOrder))) {
+                            crossesStudyPhase(module, nextModule))) {
                         val fullPlan = finishedChapter && !skipped && !studyPlans.hasSkipped(chapter.chapterId) &&
                             studyModules.containsAll(chapterModules.filter { it != "LR-07" || patternFocuses.isNotEmpty() })
                         if (route === from) milestone = StudyMilestone(module, destination, fullPlan)
@@ -1926,7 +1960,7 @@ internal fun HomeProductionFlow(
             }
         }
     }
-    BackHandler(enabled = route !is HomeDiaryRoute.Home) {
+    BackHandler(enabled = route !is HomeDiaryRoute.Home && route !is HomeDiaryRoute.QuickTranslation) {
         if (advancing && route is HomeDiaryRoute.PatternSpeaking) return@BackHandler
         if (milestone != null) {
             closeStudyMilestone()
@@ -1936,7 +1970,7 @@ internal fun HomeProductionFlow(
             HomeDiaryRoute.Home -> current
             HomeDiaryRoute.TodayReview -> HomeDiaryRoute.Home
             HomeDiaryRoute.VocabularyBook, HomeDiaryRoute.PatternBook ->
-                translationReturn.also { translationReturn = null } ?: HomeDiaryRoute.Home
+                HomeDiaryRoute.Home
             is HomeDiaryRoute.QuickTranslation -> HomeDiaryRoute.Home
             is HomeDiaryRoute.IncompleteLearning -> HomeDiaryRoute.Home
             is HomeDiaryRoute.ResumeLearning -> HomeDiaryRoute.IncompleteLearning()
@@ -2135,14 +2169,10 @@ internal fun HomeProductionFlow(
             }
         })
     } else when (val current = displayedRoute) {
-        HomeDiaryRoute.Home -> HomeScreen(
-            homeState,
-            onAction = { action ->
+        HomeDiaryRoute.Home, is HomeDiaryRoute.QuickTranslation -> {
+            val onHomeAction: (HomeAction) -> Unit = { action ->
                 when (action) {
-                    HomeAction.TranslationRequested -> {
-                        translation.reset()
-                        route = HomeDiaryRoute.QuickTranslation()
-                    }
+                    HomeAction.TranslationRequested -> translationSelected = true
                     HomeAction.DiaryRequested -> {
                         diaryAttemptId = UUID.randomUUID().toString()
                         route = homeDiaryRoute(current, HomeDiaryEvent.OpenDiary)
@@ -2163,8 +2193,28 @@ internal fun HomeProductionFlow(
                     }
                     HomeAction.AiSceneRequested -> route = HomeDiaryRoute.SceneHome()
                 }
-            },
-        )
+            }
+            if (translationSelected || current is HomeDiaryRoute.QuickTranslation) {
+                val preferences = remember(current) { entryStore.read() }
+                val switchToLearning = {
+                    translationSelected = false
+                    route = HomeDiaryRoute.Home
+                }
+                QuickTranslationScreen(
+                    graph, current as? HomeDiaryRoute.QuickTranslation ?: translationRoute, translation,
+                    defaultSourceEnglish = preferences.source == DeskLanguage.ENGLISH,
+                    header = {
+                        com.reallanguage.app.feature.home.presentation.HomeHeader(
+                            onHomeAction, translation = true, onLearning = switchToLearning)
+                    },
+                    onBack = switchToLearning,
+                    onBook = { pattern ->
+                        route = if (pattern) HomeDiaryRoute.PatternBook else HomeDiaryRoute.VocabularyBook
+                    },
+                    onStudy = { progress.navigate(it) },
+                )
+            } else HomeScreen(homeState, onAction = onHomeAction)
+        }
         HomeDiaryRoute.RecordingIntro -> RecordingIntroRoute(
             graph = graph,
             onRecording = { route = HomeDiaryRoute.ActiveRecording(returnRoute = HomeDiaryRoute.RecordingIntro) },
@@ -2204,7 +2254,10 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.ActiveRecording -> {
             val recording: ActiveRecordingViewModel = viewModel(key = "active-recording:${current.entryId}", factory = graph.activeRecordingFactory())
             val owner = remember(current.entryId) { graph.currentSessionOwner() }
-            RecordingCaptureEntry(recording, onBack = { route = HomeDiaryRoute.Home }) { id ->
+            val preview = remember(current.entryId) { graph.recordingPreview() }
+            val discard = remember(current.entryId) { graph.recordingDiscard() }
+            RecordingPlaybackLifecycle(preview, preview::stopPlayback)
+            RecordingCaptureEntry(recording, preview, discard, onBack = { route = HomeDiaryRoute.Home }) { id ->
                 val text = graph.captureTranscript(graph.capturedRecording(id))
                 val result = graph.capturePassages(current.entryId, text, CaptureOrigin.RECORDING, SourceContentShape.DIALOGUE, HomeDiaryRoute.Home)
                 if (route == current && graph.isSessionOwnerCurrent(owner)) route = result
@@ -2343,20 +2396,11 @@ internal fun HomeProductionFlow(
         )
         HomeDiaryRoute.VocabularyBook -> VocabularyBookRoute(
             graph = graph,
-            onHome = { route = translationReturn.also { translationReturn = null } ?: HomeDiaryRoute.Home },
+            onHome = { route = HomeDiaryRoute.Home },
         )
         HomeDiaryRoute.PatternBook -> PatternBookRoute(
             graph = graph,
-            onHome = { route = translationReturn.also { translationReturn = null } ?: HomeDiaryRoute.Home },
-        )
-        is HomeDiaryRoute.QuickTranslation -> QuickTranslationScreen(
-            graph, current, translation,
-            onBack = { route = HomeDiaryRoute.Home },
-            onBook = { pattern ->
-                translationReturn = current
-                route = if (pattern) HomeDiaryRoute.PatternBook else HomeDiaryRoute.VocabularyBook
-            },
-            onStudy = { progress.navigate(it) },
+            onHome = { route = HomeDiaryRoute.Home },
         )
         is HomeDiaryRoute.IncompleteLearning -> IncompleteLearningRoute(
             graph = graph,
@@ -2644,6 +2688,7 @@ internal fun HomeProductionFlow(
         )
         is HomeDiaryRoute.ExplanationReading -> ExplanationReadingRoute(
             graph, current,
+            demonstrationCount = studySelection.repetitions["LR-02"] ?: 2,
             onReturn = { route = returnFromStudy(current) },
             onNext = {
                 advanceStudy(current.chapter, current.focusSentenceId, "LR-02")
@@ -2688,6 +2733,7 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.ReadWriteCorrection -> ReadWriteCorrectionRoute(
             graph,
             current,
+            playbackCount = studySelection.count("LR-05") ?: 2,
             onReturn = { route = returnFromStudy(current) },
             onSpeaking = {
                 advanceStudy(current.chapter, current.focusSentenceId, "LR-05")
@@ -2725,6 +2771,7 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.SceneResponse -> SceneResponseRoute(
             graph,
             current,
+            roundCount = studySelection.count("LR-09") ?: 3,
             onExit = { showLearningExit = true },
             onReturn = { route = returnFromStudy(current) },
             onChapterResult = { advanceStudy(current.chapter, current.focusSentenceId, "LR-09") },
@@ -3485,10 +3532,16 @@ private fun SubsequentSettingsRoute(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chapterPlans = remember(graph) { graph.studyPlans() }
+    val entryStore = remember(route.entryId) { graph.entryStore() }
+    var savedEntry by remember(route.entryId) { mutableStateOf(entryStore.read()) }
+    var draftEntry by remember(route.entryId) { mutableStateOf(savedEntry) }
     var savedPractice by remember(route.entryId) { mutableStateOf<Map<String, Int>?>(null) }
     var draftPractice by remember(route.entryId) { mutableStateOf<Map<String, Int>?>(null) }
     var practiceSaving by remember(route.entryId) { mutableStateOf(false) }
-    LaunchedEffect(chapterPlans, route.entryId) {
+    var practiceFailed by remember(route.entryId) { mutableStateOf(false) }
+    var practiceRetry by remember(route.entryId) { mutableStateOf(0) }
+    LaunchedEffect(chapterPlans, route.entryId, practiceRetry) {
+        practiceFailed = false
         try {
             val counts = chapterPlans.loadPracticeDefaults()
             savedPractice = counts
@@ -3496,7 +3549,7 @@ private fun SubsequentSettingsRoute(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            android.widget.Toast.makeText(context, "无法读取练习设置。", android.widget.Toast.LENGTH_SHORT).show()
+            practiceFailed = true
         }
     }
     val settings: SubsequentSettingsViewModel = viewModel(
@@ -3540,18 +3593,24 @@ private fun SubsequentSettingsRoute(
     SubsequentSettingsScreen(state.copy(saving = state.saving || practiceSaving), reminderSchedulingMessage = schedulingMessage, onAction = { action ->
         val counts = draftPractice
         if (action == com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.SaveRequested &&
-            counts != null && counts != savedPractice && !practiceSaving) {
+            (draftEntry != savedEntry || counts != null && counts != savedPractice) && !practiceSaving) {
             practiceSaving = true
             scope.launch {
                 try {
-                    chapterPlans.savePracticeDefaults(counts)
-                    savedPractice = counts
+                    if (counts != null && counts != savedPractice) {
+                        chapterPlans.savePracticeDefaults(counts)
+                        savedPractice = counts
+                    }
+                    if (draftEntry != savedEntry) {
+                        entryStore.save(draftEntry)
+                        savedEntry = draftEntry
+                    }
                     if (state.changed) settings.onAction(action)
                     else settings.onAction(com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReturnRequested)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    android.widget.Toast.makeText(context, "练习设置未保存，请重试。", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, "设置未全部保存，请重试。", android.widget.Toast.LENGTH_SHORT).show()
                 } finally {
                     practiceSaving = false
                 }
@@ -3570,7 +3629,9 @@ private fun SubsequentSettingsRoute(
                 reminderPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else android.widget.Toast.makeText(context, "请在系统设置中允许 RealLanguage 发送通知。", android.widget.Toast.LENGTH_SHORT).show()
         }
-    }, practiceCounts = draftPractice, onPracticeCountChange = { module, count ->
+    }, entryPreferences = draftEntry, onEntryChange = { draftEntry = it }, entryChanged = draftEntry != savedEntry,
+    onPracticeRetry = if (practiceFailed) ({ practiceRetry++ }) else null,
+    practiceCounts = draftPractice, onPracticeCountChange = { module, count ->
         val option = chapterPracticeRepetitions[module]
         if (!practiceSaving && option != null && count in 0..option.maximum) {
             draftPractice = draftPractice?.plus(module to count)
@@ -4593,6 +4654,7 @@ private fun LearningExitRoute(
 private fun SceneResponseRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.SceneResponse,
+    roundCount: Int,
     onExit: () -> Unit,
     onReturn: () -> Unit,
     onChapterResult: () -> Unit,
@@ -4601,7 +4663,7 @@ private fun SceneResponseRoute(
     val repository = remember(graph, route.chapter.chapterId) { graph.sceneResponseSession() }
     val response: SceneResponseViewModel = rememberSpeakingEntryViewModel(
         key = "scene-response:${route.chapter.chapterId}",
-        factory = graph.sceneResponseFactory(route, repository),
+        factory = graph.sceneResponseFactory(route, repository, roundCount),
         repositoryIdentity = repository,
     )
     val state by response.uiState.collectAsState()
@@ -5361,7 +5423,8 @@ private fun LearningTargetSelectionRoute(
     onReturn: () -> Unit,
     onStateChanged: (com.reallanguage.app.feature.formation.presentation.LearningTargetUiState) -> Unit = {},
 ) {
-    LearningTargetSelectionEntry(graph.learningTargetSelectionFactory(route), route.entryId, onContinue, onReturn, onStateChanged)
+    LearningTargetSelectionEntry(graph.learningTargetSelectionFactory(route), route.entryId, onContinue, onReturn, onStateChanged,
+        fromTranslation = route.sourceReturnRoute is HomeDiaryRoute.QuickTranslation)
 }
 
 @Composable
@@ -5372,7 +5435,8 @@ private fun FinalFixRoute(
     onReturn: () -> Unit,
     sourceProjection: com.reallanguage.app.feature.formation.domain.FixedSourceProjection? = null,
 ) {
-    FinalFixEntry(graph.finalFixFactory(route, sourceProjection), route.entryId, onFixed, onReturn)
+    FinalFixEntry(graph.finalFixFactory(route, sourceProjection), route.entryId, onFixed, onReturn,
+        fromTranslation = route.sourceReturnRoute is HomeDiaryRoute.QuickTranslation)
 }
 
 @Composable
@@ -5383,79 +5447,66 @@ private fun ChapterEntryRoute(
     onReturn: () -> Unit,
     onPracticeSettings: (HomeDiaryRoute.ChapterLearning) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val plans = remember(graph) { graph.studyPlans() }
-    var available by remember(route.chapterId) { mutableStateOf(emptySet<String>()) }
-    var patternUnavailable by remember(route.chapterId) { mutableStateOf(false) }
-    var selected by remember(route) { mutableStateOf<ChapterStudySelection?>(null) }
+    var patternCount by remember(route) { mutableStateOf(0) }
+    var defaults by remember(route) { mutableStateOf(defaultPracticeCounts) }
+    var savedPlan by remember(route) { mutableStateOf<ChapterStudySelection?>(null) }
     var overrides by remember(route) { mutableStateOf(route.practiceOverrides) }
     var starting by remember(route) { mutableStateOf(false) }
-    LaunchedEffect(route) {
-        val hasPatterns = graph.loadWritingTargets(route.chapterId)?.any {
-            it.type == com.reallanguage.app.feature.learning.domain.WritingTargetType.PATTERN
-        } ?: true
-        val applicable = chapterModules.filter { it != "LR-07" || hasPatterns }.toSet()
-        val saved = plans.load(route.chapterId)
-        patternUnavailable = !hasPatterns
-        available = if (saved == null) applicable else emptySet()
-        selected = saved ?: run {
-            val repetitions = plans.loadPracticeDefaults() + overrides
-            val enabled = applicable - route.excludedAdditionalModules -
-                repetitions.filterValues { it == 0 }.keys
-            ChapterStudySelection(enabled, groupedOrder = true, repetitions = repetitions)
+    var ready by remember(route) { mutableStateOf(false) }
+    var failed by remember(route) { mutableStateOf(false) }
+    var retry by remember(route) { mutableStateOf(0) }
+    LaunchedEffect(route, retry) {
+        failed = false
+        try {
+            patternCount = graph.loadWritingTargets(route.chapterId)?.count {
+                it.type == com.reallanguage.app.feature.learning.domain.WritingTargetType.PATTERN
+            } ?: 1 // Unavailable metadata must not lock the pattern exercise.
+            savedPlan = plans.load(route.chapterId)
+            if (savedPlan == null) {
+                defaults = plans.loadPracticeDefaults()
+                overrides = overrides.filter { (key, value) -> defaults[key] != value }
+            }
+            ready = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
         }
     }
+    val selected = savedPlan ?: chapterPlanFor(defaults + overrides, patternCount > 0)
     ChapterEntryContent(
         route.chapterId, graph.chapterEntryFactory(route.chapterId),
-        onStart = start@{ chapter, focus ->
-            val plan = selected ?: return@start
-            if (starting) return@start
+        onStart = onStart,
+        savePlan = {
             starting = true
-            scope.launch {
-                try {
-                    plans.save(chapter.chapterId, plan)
-                    onStart(chapter, focus)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    android.widget.Toast.makeText(context, "练习安排保存失败，请重试。", android.widget.Toast.LENGTH_SHORT).show()
-                } finally {
-                    starting = false
-                }
+            try {
+                plans.save(route.chapterId, selected)
+                true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(context, "练习安排保存失败，请重试。", android.widget.Toast.LENGTH_SHORT).show()
+                false
+            } finally {
+                starting = false
             }
         },
         onReturn = onReturn,
-        selectedModules = selected?.modules,
-        availableModules = available,
-        planReady = selected != null && !starting,
-        patternUnavailable = patternUnavailable,
-        onModuleToggle = { module ->
-            if (module in available && !starting) selected = selected?.let { plan ->
-                val modules = if (module in plan.modules) plan.modules - module else plan.modules + module
-                plan.copy(modules = modules)
-            }
-        },
-        repetitionCounts = selected?.repetitions?.takeIf { it.isNotEmpty() },
+        planReady = ready && !starting,
+        onRetryPlan = if (failed) ({ retry++ }) else null,
+        patternCount = patternCount,
+        counts = selected.displayCounts(),
+        editable = savedPlan == null && !starting,
+        edited = overrides.keys,
         onRepetitionChange = { module, count ->
-            val range = chapterPracticeRepetitions[module]?.maximum
-            if (!starting && module in available && range != null && count in 0..range) {
-                overrides = overrides + (module to count)
-                selected = selected?.let { plan ->
-                    val modules = if (count > 0) plan.modules + module else plan.modules - module
-                    plan.copy(modules = modules, repetitions = plan.repetitions + (module to count))
-                }
+            if (ready && !starting && savedPlan == null) {
+                overrides = if (defaults[module] == count) overrides - module else overrides + (module to count)
             }
         },
         onPracticeSettings = {
-            if (!starting) {
-                val disabledAdditional = selected?.let { plan ->
-                    available - plan.modules - chapterPracticeRepetitions.keys
-                }.orEmpty()
-                onPracticeSettings(route.copy(
-                    practiceOverrides = overrides, excludedAdditionalModules = disabledAdditional,
-                ))
-            }
+            if (!starting) onPracticeSettings(route.copy(practiceOverrides = overrides))
         },
     )
 }
@@ -5466,25 +5517,32 @@ internal fun ChapterEntryContent(
     factory: androidx.lifecycle.ViewModelProvider.Factory,
     onStart: (com.reallanguage.app.feature.learning.domain.FixedLearningChapter, String) -> Unit,
     onReturn: () -> Unit,
-    selectedModules: Set<String>? = null,
-    availableModules: Set<String> = emptySet(),
     planReady: Boolean = true,
-    patternUnavailable: Boolean = false,
-    onModuleToggle: (String) -> Unit = {},
-    repetitionCounts: Map<String, Int>? = null,
+    onRetryPlan: (() -> Unit)? = null,
+    patternCount: Int = 1,
+    counts: Map<String, Int> = defaultPracticeCounts,
+    editable: Boolean = true,
+    edited: Set<String> = emptySet(),
     onRepetitionChange: (String, Int) -> Unit = { _, _ -> },
     onPracticeSettings: (() -> Unit)? = null,
+    savePlan: suspend () -> Boolean = { true },
 ) {
     val owner = rememberEntryViewModelStoreOwner("chapter-entry:$chapterId")
     val entry: ChapterEntryViewModel = viewModel(viewModelStoreOwner = owner, key = "chapter-entry:$chapterId", factory = factory)
     val state by entry.uiState.collectAsState()
+    // The observer starts before defaults have loaded. Commit the latest confirmed chapter choices.
+    val currentSavePlan by rememberUpdatedState(savePlan)
+    val currentStart by rememberUpdatedState(onStart)
     LaunchedEffect(entry) { entry.effects.collect { effect -> when (effect) {
-        is ChapterEntryEffect.OpenExplanation -> onStart(effect.chapter, effect.focusSentenceId)
+        is ChapterEntryEffect.OpenExplanation -> {
+            if (currentSavePlan()) currentStart(effect.chapter, effect.focusSentenceId)
+            else entry.onPlanSaveFailed()
+        }
         ChapterEntryEffect.ReturnToPrevious -> onReturn()
     } } }
     ChapterEntryScreen(
-        state, entry::onAction, selectedModules, availableModules, onModuleToggle, planReady, patternUnavailable,
-        repetitionCounts, onRepetitionChange, onPracticeSettings,
+        state, entry::onAction, planReady, onRetryPlan, patternCount, counts, editable, edited,
+        onRepetitionChange, onPracticeSettings,
     )
 }
 
@@ -5516,12 +5574,13 @@ private fun ExplanationPreparationRoute(
 private fun ExplanationReadingRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.ExplanationReading,
+    demonstrationCount: Int,
     onReturn: () -> Unit,
     onNext: () -> Unit,
 ) {
     val reading: ExplanationReadingViewModel = viewModel(
         key = "explanation-reading:${route.chapter.chapterId}:${route.focusSentenceId}:${route.entryId}",
-        factory = graph.explanationReadingFactory(route),
+        factory = graph.explanationReadingFactory(route, demonstrationCount),
     )
     val state by reading.uiState.collectAsState()
     val context = LocalContext.current
@@ -5604,6 +5663,7 @@ private fun ReadSpeakRoute(
     var pendingCaptureAction by remember(repository) { mutableStateOf<ReadSpeakAction?>(null) }
     var pendingCapturePermit by remember(repository) { mutableStateOf<(() -> Boolean)?>(null) }
     var activeCapturePermit by remember(repository) { mutableStateOf<(() -> Boolean)?>(null) }
+    var recorderStarted by remember(repository, state.listening) { mutableStateOf(false) }
     LaunchedEffect(readSpeak, capturePolicy.interrupted) {
         if (capturePolicy.interrupted) {
             pendingCaptureAction = null
@@ -5642,7 +5702,7 @@ private fun ReadSpeakRoute(
             if (granted) {
                 activeCapturePermit = permit
                 readSpeak.onAction(pending)
-            } else readSpeak.onAction(ReadSpeakAction.PermissionOrRecognitionFailed)
+            } else readSpeak.onAction(ReadSpeakAction.MicrophoneDenied)
         }
     }
     LaunchedEffect(repository, state.listening) {
@@ -5659,7 +5719,7 @@ private fun ReadSpeakRoute(
             }
             if (!prepared || !repository.startCapture()) {
                 if (readSpeak.uiState.value.listening) readSpeak.onAction(ReadSpeakAction.PermissionOrRecognitionFailed)
-            }
+            } else recorderStarted = true
         }
     }
     LaunchedEffect(readSpeak) {
@@ -5673,8 +5733,9 @@ private fun ReadSpeakRoute(
             }
         }
     }
-    ReadSpeakScreen(state) { action ->
-        if (!capturePolicy.isAllowed()) return@ReadSpeakScreen
+    val preparingRecorder = state.listening && !recorderStarted
+    ReadSpeakScreen(if (preparingRecorder) state.copy(submitting = true) else state) { action ->
+        if (!capturePolicy.isAllowed() || (preparingRecorder && action == ReadSpeakAction.ManualFinished)) return@ReadSpeakScreen
         if (action == ReadSpeakAction.PlayToggled) {
             if (state.audioPlaying) {
                 readSpeak.onAction(action)
@@ -5775,12 +5836,13 @@ private fun AudioDictationReadyRoute(
 private fun ReadWriteCorrectionRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.ReadWriteCorrection,
+    playbackCount: Int,
     onReturn: () -> Unit,
     onSpeaking: () -> Unit,
 ) {
     LearningContentLoader(route,
         load = { graph.loadLockedHints(route.chapter.chapterId, route.focusSentenceId) }, onReturn = onReturn,
-    ) { hints -> ReadWriteCorrectionReadyRoute(graph, route, hints, onReturn, onSpeaking) }
+    ) { hints -> ReadWriteCorrectionReadyRoute(graph, route, hints, playbackCount, onReturn, onSpeaking) }
 }
 
 @Composable
@@ -5788,6 +5850,7 @@ private fun ReadWriteCorrectionReadyRoute(
     graph: ProductionAppGraph,
     route: HomeDiaryRoute.ReadWriteCorrection,
     hints: List<String>,
+    playbackCount: Int,
     onReturn: () -> Unit,
     onSpeaking: () -> Unit,
 ) {
@@ -5798,17 +5861,18 @@ private fun ReadWriteCorrectionReadyRoute(
         route.chapter.sentences.first { it.sentenceId == route.focusSentenceId }.textEn.normalizedEnglishTypography()
     }
     DisposableEffect(speaker) { onDispose { speaker.close() } }
-    LaunchedEffect(state.audioLooping) {
+    LaunchedEffect(state.audioLooping, playbackCount) {
         if (!state.audioLooping) {
             speaker.stop()
         } else {
-            while (true) {
+            for (pass in 1..playbackCount) {
                 if (!speaker.play(sentenceText, speechRate = 0.72f)) {
                     onAction(ReadWriteCorrectionAction.AudioPlaybackFailed)
-                    break
+                    return@LaunchedEffect
                 }
-                kotlinx.coroutines.delay(900L)
+                if (pass < playbackCount) kotlinx.coroutines.delay(900L)
             }
+            onAction(ReadWriteCorrectionAction.PlaybackCompleted)
         }
     }
     ReadWriteCorrectionScreen(state) { action ->

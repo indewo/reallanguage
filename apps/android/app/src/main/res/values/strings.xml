@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="incomplete_source_translation">翻译</string>
     <string name="incomplete_source_screenshot">对话截图</string>
     <string name="incomplete_source_audio_import">导入音频</string>
     <string name="app_name">RealLanguage</string>
@@ -179,8 +180,8 @@
     <string name="explanation_continue_reading">继续朗读</string>
     <string name="explanation_understood">我理解了</string>
     <string name="explanation_loading_failed">本轮讲解未加载完成，请保留在当前句重试。</string>
-    <string name="dev_preview_explanation_reading">基础讲解与三轮朗读</string>
-    <string name="read_speak_title">读＋说</string>
+    <string name="dev_preview_explanation_reading">基础讲解</string>
+    <string name="read_speak_title">朗读</string>
     <string name="read_speak_ready">触摸并沿着英文句子滑动，录音会自动开始。</string>
     <string name="read_speak_listening">正在录音，滑完后点击“录完了”。</string>
     <string name="read_speak_processing">正在检查是否读完……</string>
@@ -188,6 +189,7 @@
     <string name="read_speak_recognition_uncertain">没听清，请核对识别结果</string>
     <string name="read_speak_recognized_text">识别为：%1$s</string>
     <string name="read_speak_confirm_finished">确认已读完</string>
+    <string name="read_speak_microphone_denied">未开启麦克风权限，请允许录音后重试。</string>
     <string name="read_speak_failed">麦克风权限或识别未完成，本步骤仍保留。</string>
     <string name="read_speak_play">播放</string>
     <string name="read_speak_start">读一遍</string>
@@ -196,13 +198,13 @@
     <string name="read_speak_continue">进入手写抄写</string>
     <string name="read_speak_round_status">第 %1$d / %2$d 遍 · %3$s</string>
     <string name="read_speak_next_round">再读一遍</string>
-    <string name="dev_preview_read_speak">读＋说</string>
+    <string name="dev_preview_read_speak">朗读</string>
     <string name="handwriting_title">手写抄写</string>
     <string name="handwriting_explanation">请看着当前英文句子用手指抄写。系统不识别、比对或保存笔迹。</string>
     <string name="handwriting_finished">我已写完</string>
     <string name="handwriting_copy_again">再抄一遍</string>
     <string name="handwriting_continue">进入音频听写</string>
-    <string name="handwriting_next_sentence">下一句 · 读＋说</string>
+    <string name="handwriting_next_sentence">下一句 · 朗读</string>
     <string name="handwriting_saving">正在保存本步完成状态……</string>
     <string name="handwriting_save_failed">保存失败，笔迹未保存。请再次继续。</string>
     <string name="dev_preview_handwriting">手写抄写</string>
@@ -292,7 +294,7 @@
     <string name="scene_response_round">第 %1$d 轮</string>
     <string name="scene_response_your_turn">轮到你回应</string>
     <string name="scene_response_inconclusive">本次无法形成可靠判断，请重试。</string>
-    <string name="scene_response_loading">正在准备本章场景回应任务……</string>
+    <string name="scene_response_loading">准备场景中…</string>
     <string name="scene_response_preparation_failed">场景暂未生成。</string>
     <string name="scene_response_retry_preparation">重试生成</string>
     <string name="scene_response_transcribing">正在生成可编辑转写……</string>
@@ -300,7 +302,7 @@
     <string name="scene_response_confirm_transcript">确认转写并提交</string>
     <string name="scene_response_save_failed">本轮结果未保存，请重试。</string>
     <string name="scene_response_next_round">进入下一轮</string>
-    <string name="scene_response_round_total">第 %1$d 轮 / 共 3 轮</string>
+    <string name="scene_response_round_total">第 %1$d 轮 / 共 %2$d 轮</string>
     <string name="scene_response_context_label">场景情境</string>
     <string name="scene_response_listening">正在收音</string>
     <string name="scene_response_play_previous">播放上一句</string>

@@ -31,6 +31,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        launcherStart = savedInstanceState == null && intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         pendingPasswordResetLink.value = parsePasswordResetDeepLink(intent?.dataString)
         pendingReminderHome.value = parseReminderHomeRequest(intent?.action, intent?.dataString, java.util.UUID.randomUUID().toString())
         enterFocusedLearningMode()
@@ -43,10 +45,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var launcherStart = false
+
     private fun startProductionApp() {
         if (productionStarted || isFinishing || isDestroyed) return
         productionStarted = true
-        val graph = ProductionAppGraph(this)
+        val graph = ProductionAppGraph(this, launcherStart = launcherStart)
         networkObservation = graph.startNetworkObservation()
         setContent {
             RlTheme {

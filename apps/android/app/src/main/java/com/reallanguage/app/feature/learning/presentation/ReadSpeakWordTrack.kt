@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -31,7 +32,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.reallanguage.app.core.designsystem.EditorialFont
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +62,26 @@ internal fun ReadSpeakWordTrack(
     var visibleBounds by remember { mutableStateOf(Rect.Zero) }
     var pointer by remember(words) { mutableStateOf<Offset?>(null) }
     val lastNotified = remember(words, listening) { intArrayOf(highlightedWordCount - 1) }
+    val measurer = rememberTextMeasurer()
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontFamily = EditorialFont.Serif, lineHeight = 35.sp, letterSpacing = 0.sp,
+    )
+    val gap = with(density) { 2.5.sp.toDp() }
+    val textSize = remember(words, textStyle, density, measurer, viewportWidth) {
+        // Fit short phrases without truncating their last word. Long sentences keep
+        // legible type and use the same gesture-driven viewport as before.
+        val available = viewportWidth - with(density) {
+            words.size * 2 * RlSpace.Space4.roundToPx() + (words.size - 1) * gap.roundToPx()
+        }
+        listOf(26, 24, 22, 20).firstOrNull { size ->
+            var remaining = available
+            val style = textStyle.copy(fontSize = size.sp)
+            words.all { word ->
+                remaining -= measurer.measure(word, style, softWrap = false).size.width
+                remaining >= 0
+            }
+        } ?: 22
+    }
     val latestHighlight by rememberUpdatedState(highlightedWordCount)
     val latestAction by rememberUpdatedState(onAction)
     val latestListening by rememberUpdatedState(listening)
@@ -131,19 +152,24 @@ internal fun ReadSpeakWordTrack(
                     },
                 )
             }
+            .drawBehind {
+                if (scroll.maxValue in 1 until Int.MAX_VALUE) {
+                    val length = size.width + scroll.maxValue
+                    val width = (size.width * size.width / length).coerceAtLeast(10.dp.toPx()).coerceAtMost(size.width)
+                    val offset = (size.width - width) * scroll.value / scroll.maxValue
+                    val y = size.height - 17.dp.toPx()
+                    drawLine(RlColor.Border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                    drawLine(RlColor.Secondary, Offset(offset, y), Offset(offset + width, y), 2.dp.toPx())
+                }
+            }
             .padding(bottom = 28.dp)
             .horizontalScroll(scroll, enabled = false),
-        horizontalArrangement = Arrangement.spacedBy(with(density) { 2.5.sp.toDp() }),
+        horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         words.forEachIndexed { index, word ->
             Text(
                 word,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = EditorialFont.Serif,
-                    fontSize = 26.sp,
-                    lineHeight = 35.sp,
-                    letterSpacing = 0.sp,
-                ),
+                style = textStyle.copy(fontSize = textSize.sp),
                 color = RlColor.Ink,
                 modifier = Modifier
                     .onGloballyPositioned { coordinates ->

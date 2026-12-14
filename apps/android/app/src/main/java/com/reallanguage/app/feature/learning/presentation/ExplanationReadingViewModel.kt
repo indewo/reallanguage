@@ -24,6 +24,7 @@ class ExplanationReadingViewModel(
     private val provider: ExplanationReadingProvider,
     private val progressStore: com.reallanguage.app.feature.learning.domain.LearningProgressStore? = null,
     private val voicePreferencesProvider: com.reallanguage.app.feature.learning.domain.LearningVoicePreferencesProvider? = null,
+    private val demonstrationCount: Int = 2,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         ExplanationReadingUiState(
@@ -32,6 +33,10 @@ class ExplanationReadingViewModel(
             baseExplanationZh = baseExplanationZh,
             expressions = expressions,
             canRegenerateExplanation = provider.supportsExpressionRegeneration,
+            demonstrationCount = demonstrationCount,
+            audioPlaying = demonstrationCount > 0,
+            explaining = demonstrationCount > 0,
+            autoExplanationSuppressed = demonstrationCount == 0,
         ),
     )
     val uiState: StateFlow<ExplanationReadingUiState> = mutableUiState.asStateFlow()
@@ -257,7 +262,7 @@ class ExplanationReadingViewModel(
                 mutableUiState.update { it.copy(initialSubject = initialSubject) }
                 voicePreferencesProvider?.let { provider ->
                     val preferences = checkNotNull(provider.load())
-                    val automatic = preferences.voiceEnabled && preferences.autoPlayEnabled
+                    val automatic = demonstrationCount > 0 && preferences.voiceEnabled && preferences.autoPlayEnabled
                     mutableUiState.update { it.copy(voiceEnabled = preferences.voiceEnabled, speechRate = preferences.speechRate,
                         autoExplanationSuppressed = !automatic, audioPlaying = automatic, explaining = automatic) }
                 }

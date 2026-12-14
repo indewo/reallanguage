@@ -68,6 +68,10 @@ class ChapterEntryViewModelTest {
         viewModel.onAction(ChapterEntryAction.StartRequested)
         dispatcher.dispatcher.scheduler.advanceUntilIdle()
         assertEquals(1, effects.size)
+        viewModel.onPlanSaveFailed()
+        viewModel.onAction(ChapterEntryAction.StartRequested)
+        dispatcher.dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, effects.size)
     }
 
     @Test fun `return during loading ignores late chapter and repeated navigation`() = runTest {

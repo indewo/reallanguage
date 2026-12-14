@@ -365,6 +365,9 @@ describe("local API composition", () => {
               ],
             };
           }
+          if (task === "LEARNING_TARGET_QUALITY_V1") {
+            return { valid: true, issues: [] };
+          }
           throw new Error(`Unexpected AI task in content flow: ${task}`);
         },
         transcribe: async () => "",
@@ -543,6 +546,6 @@ describe("local API composition", () => {
     });
     expect(billing.statusCode).toBe(200);
     expect(billing.json().balanceAmountFen).toBeGreaterThan(0);
-    expect(billing.json().charges).toHaveLength(5);
+    expect(billing.json().charges).toHaveLength(6);
   });
 });

@@ -80,7 +80,7 @@ describe("scene clarification contract", () => {
     ).toEqual({ action: "INSUFFICIENT_INFORMATION" });
   });
 
-  it("rejects an eleventh answer and drafts shorter than three units", () => {
+  it("rejects an eleventh answer", () => {
     expect(() =>
       sceneNextQuestionRequestSchema.parse({
         operationId: "operation",
@@ -96,16 +96,15 @@ describe("scene clarification contract", () => {
         commandId: "command",
       }),
     ).toThrow();
-    expect(() =>
-      sceneDraftResultSchema.parse({
-        draftId: "draft",
-        contentType: "ARTICLE",
-        units: [
-          { unitId: "u1", speaker: null, textZh: "第一句", factReferences: [] },
-          { unitId: "u2", speaker: null, textZh: "第二句", factReferences: [] },
-        ],
-      }),
-    ).toThrow();
+  });
+
+  it("supports early article drafts and rejects empty or oversized results", () => {
+    const draft = { draftId: "draft", contentType: "ARTICLE" };
+    const unit = { unitId: "u1", speaker: null, textZh: "第一句", factReferences: [] };
+    expect(sceneDraftResultSchema.parse({ ...draft, units: [unit] }).units).toEqual([unit]);
+    expect(() => sceneDraftResultSchema.parse({ ...draft, units: [] })).toThrow();
+    const units = Array.from({ length: 11 }, (_, i) => ({ ...unit, unitId: "u" + i }));
+    expect(() => sceneDraftResultSchema.parse({ ...draft, units })).toThrow();
   });
 });
 

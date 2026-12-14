@@ -182,6 +182,20 @@ class AndroidVocabularyBookRepository(
         return saved.copy(records = records)
     }
 
+    internal suspend fun contains(english: String, meaning: String): Boolean = withContext(Dispatchers.IO) {
+        val owner = ownerAccountId ?: return@withContext false
+        if (!ownerIsActive()) return@withContext false
+        FormationDatabase(applicationContext).use { helper ->
+            helper.readableDatabase.rawQuery(
+                """select 1 from vocabulary_items v
+                   left join personal_vocabulary p on p.account_id=v.account_id and p.item_id=v.item_id
+                   where v.account_id=? and v.normalized_form=? and v.semantic_sense_key=?
+                     and coalesce(p.removed,0)=0 limit 1""",
+                arrayOf(owner, personalVocabularyKey(english), personalVocabularyKey(meaning)),
+            ).use { it.moveToFirst() && ownerIsActive() }
+        }
+    }
+
     override suspend fun save(english: String, meaning: String, kind: VocabularyKind): Boolean = withContext(Dispatchers.IO) {
         val display = english.trim()
         val sense = meaning.trim()

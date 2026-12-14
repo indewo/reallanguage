@@ -22,6 +22,43 @@ import org.junit.Test
 class ChapterEntryReentryTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun latestConfirmedPlanIsSavedAndWriteFailureDoesNotLockTheStartButton() {
+        val chapter = FixedLearningChapter("test", 1,
+            listOf(FixedLearningSentence("focus", "Let's start.", "开始吧。", true)))
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>) = ChapterEntryViewModel("test",
+                FixedChapterRepository { FixedChapterLoadResult.Loaded(chapter) }) as T
+        }
+        val counts = mutableStateOf(defaultPracticeCounts)
+        val patternsLoaded = mutableStateOf(false)
+        val saved = mutableListOf<ChapterStudySelection>()
+        var starts = 0
+        rule.setContent { RlTheme {
+            val current = chapterPlanFor(counts.value, patternsLoaded.value)
+            ChapterEntryContent("test", factory, onStart = { _, _ -> starts++ }, onReturn = {},
+                planReady = patternsLoaded.value, patternCount = if (patternsLoaded.value) 1 else 0,
+                counts = current.displayCounts(), onRepetitionChange = { key, n -> counts.value = counts.value + (key to n) },
+                savePlan = { saved += current; saved.size > 1 })
+        } }
+        rule.runOnIdle { patternsLoaded.value = true }
+        rule.onNodeWithTag("chapter_entry_phase_0").performClick()
+        repeat(2) { rule.onNodeWithTag("practice-editor-LR-02--1").performClick() }
+        rule.onNodeWithTag("practice-editor-done").performClick()
+        rule.onNodeWithTag("chapter_entry_start").performClick()
+        rule.runOnIdle {
+            assertEquals(chapterModules.toSet(), saved.single().modules)
+            assertEquals(defaultPracticeCounts + ("LR-02" to 0), saved.single().repetitions)
+            assertEquals(0, starts)
+        }
+        rule.onNodeWithTag("chapter_entry_start").performClick()
+        rule.runOnIdle {
+            assertEquals(2, saved.size)
+            assertEquals(saved.first(), saved.last())
+            assertEquals(1, starts)
+        }
+    }
+
     @Test fun entryReloadsAndCanStartAgainAfterLeavingWithoutReusingCommittedNavigation() {
         rule.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         rule.waitUntil(5_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }

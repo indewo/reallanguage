@@ -172,16 +172,24 @@ class ReadSpeakViewModelTest {
         }
     }
 
-    @Test fun failedCaptureStillAllowsExplicitUserConfirmationWithoutAnAudioScore() = runTest(dispatcher) {
+    @Test fun deniedPermissionAndFailedStartCannotBeManuallyPassed() = runTest(dispatcher) {
         val signals = mutableListOf<ReadSpeakCompletionSignal>()
         val model = ReadSpeakViewModel(chapter, "s1", ReadSpeakRepository { _, signal -> signals += signal; ReadSpeakFeedbackResult.CompletedWithoutAudio })
+        model.onAction(ReadSpeakAction.MicrophoneDenied)
+        assertTrue(model.uiState.value.microphoneDenied)
+        model.onAction(ReadSpeakAction.ManualFinished)
+        model.onAction(ReadSpeakAction.ContinueRequested)
+        advanceUntilIdle()
+        assertFalse(model.uiState.value.completed)
+        assertTrue(model.uiState.value.captureFailed)
+        assertFalse(model.uiState.value.canConfirmRecording)
+        model.onAction(ReadSpeakAction.RetryRequested)
+        assertFalse(model.uiState.value.microphoneDenied)
         model.onAction(ReadSpeakAction.PermissionOrRecognitionFailed)
         model.onAction(ReadSpeakAction.ManualFinished)
         advanceUntilIdle()
-        assertEquals(listOf(ReadSpeakCompletionSignal.MANUAL_CONFIRMATION), signals)
-        assertTrue(model.uiState.value.completed)
-        assertFalse(model.uiState.value.captureFailed)
-        assertEquals(null, model.uiState.value.feedbackZh)
+        assertTrue(signals.isEmpty())
+        assertFalse(model.uiState.value.completed)
     }
 
     @Test fun oldGenericNoAudioCopyIsRemovedWhenSavedProgressIsRestored() = runTest(dispatcher) {

@@ -135,26 +135,54 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeHeader(onAction: (HomeAction) -> Unit, modifier: Modifier) {
-    BoxWithConstraints(modifier) {
-        val size = (maxHeight.value * .69f).coerceIn(23f, 47f)
-        val actionInset = (maxWidth * .016f).coerceIn(4.dp, 20.dp)
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(stringResource(R.string.app_name), Modifier.weight(1f),
-                style = TextStyle(fontFamily = RlFont.Brand, fontWeight = FontWeight.Bold, color = HomeInk),
-                autoSize = TextAutoSize.StepBased(18.sp, size.sp), maxLines = 1)
+internal fun HomeHeader(
+    onAction: (HomeAction) -> Unit,
+    modifier: Modifier = Modifier,
+    translation: Boolean = false,
+    onLearning: () -> Unit = {},
+) {
+    BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = 42.dp, max = 64.dp)) {
+        val available = maxWidth
+        val compact = available < 610.dp || LocalDensity.current.fontScale > 1.28f
+        val scale = min(maxHeight.value / 55, maxWidth.value / 740).coerceIn(.81f, 1.35f)
+        BasicText(stringResource(R.string.app_name), Modifier.align(Alignment.CenterStart).width(maxWidth * .295f),
+            style = TextStyle(fontFamily = RlFont.Brand, fontWeight = FontWeight.Bold, color = HomeInk),
+            autoSize = TextAutoSize.StepBased(12.sp, (25 * scale).sp), maxLines = 1)
+        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+            listOf("翻译", "学习").forEachIndexed { index, label ->
+                val active = translation == (index == 0)
+                Box(Modifier.fillMaxHeight().width((available * .104f).coerceIn(48.dp, 102.dp))
+                    .testTag(if (index == 0) "home-translate" else "home-study")
+                    .semantics { selected = active }
+                    .clickable(role = Role.Tab) {
+                        if (!active) {
+                            if (index == 0) onAction(HomeAction.TranslationRequested) else onLearning()
+                        }
+                    }, contentAlignment = Alignment.Center) {
+                    BasicText(label, style = TextStyle(color = if (active) HomeInk else Color(0xff706f65),
+                        fontFamily = EditorialFont.Serif, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                        autoSize = TextAutoSize.StepBased(13.sp, (21 * scale).sp), maxLines = 1)
+                    if (active) Image(com.reallanguage.app.core.designsystem.editorialUnderlinePainter(), null,
+                        Modifier.width((55 * scale).dp).height(4.dp).offset(y = (17 * scale).dp),
+                        contentScale = ContentScale.FillBounds)
+                }
+            }
+        }
+        Row(Modifier.align(Alignment.CenterEnd).widthIn(max = maxWidth * .34f)) {
             listOf(
-                Triple("随手翻译", Icons.Outlined.Translate, HomeAction.TranslationRequested),
                 Triple("消息", Icons.Outlined.ChatBubbleOutline, HomeAction.MessagesRequested),
                 Triple("设置", Icons.Outlined.Settings, HomeAction.SettingsRequested),
                 Triple("账号", Icons.Outlined.AccountCircle, HomeAction.AccountRequested),
             ).forEach { (label, image, action) ->
-                Row(Modifier.fillMaxHeight().clickable(role = Role.Button) { onAction(action) }
-                    .padding(horizontal = actionInset),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(image, null, Modifier.size((size * .55f).dp), tint = HomeInk)
-                    Spacer(Modifier.width(4.dp))
-                    Text(label, color = HomeInk, fontSize = (size * .48f).sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxHeight().width((if (compact) 42.dp else (68 * scale).dp).coerceAtMost(available * .11f))
+                    .clickable(role = Role.Button) { onAction(action) },
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(image, if (compact) label else null, Modifier.size((16 * scale).dp), tint = HomeInk)
+                    if (!compact) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(label, color = HomeInk, fontFamily = EditorialFont.Serif,
+                            fontSize = (14 * scale).sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

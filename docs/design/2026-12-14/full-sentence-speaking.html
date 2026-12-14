@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>整句会说 · RealLanguage 设计预览</title>
+<style>
+:root{
+ --ink:#071a33;--blue:#486881;--rust:#ac5037;--olive:#50664a;--soft:#59636b;--hair:#cfbea4;
+ --serif:"Noto Serif SC","Songti SC",STSong,SimSun,"Noto Serif CJK SC",serif;--english:Georgia,"Times New Roman",serif;
+ --u:min(1vw,2.22dvh);font-size:var(--u);color:var(--ink);background:#f8f5ef;
+}
+*{box-sizing:border-box}
+body,h1,h2,p,figure{margin:0}
+body{
+ min-height:100dvh;
+ font:500 max(14px,1.74rem)/1.5 var(--serif);
+ background:radial-gradient(ellipse at 12% 30%,#f2e9da,transparent 58%),linear-gradient(112deg,#fbf8f2,#f8f5ef 50%,#f6efe3);
+ display:grid;place-items:center;
+}
+.paper-texture{pointer-events:none;position:fixed;inset:0;height:100%;width:100%;z-index:3;opacity:.09;mix-blend-mode:multiply}
+button,textarea{font:inherit;color:inherit}
+button{background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;gap:.52em;line-height:1.25;font-weight:630;cursor:pointer;padding:0;white-space:nowrap;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button[disabled]{opacity:.48;cursor:default}
+button:active:not(:disabled){transform:translateY(1px)}
+button:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+button svg,.line-icon{width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.85;flex:none}
+button:hover:not(:disabled,.primary){color:var(--blue)}
+button.primary:hover:not(:disabled){filter:brightness(1.055)}
+#board{display:grid;grid-template-rows:7.9rem minmax(0,1fr) 7.8rem;gap:1.3rem;width:min(100%,104rem);height:min(100dvh,53rem);padding:0 3.65rem;min-height:345px}
+header,footer{display:grid;align-items:center;grid-template-columns:1fr auto 1fr;gap:1.3rem}
+header .exit,footer .back{justify-self:start;min-height:42px;gap:.65em;font-size:1.03em}
+h1{font-size:3.28rem;font-weight:760;line-height:1.3;position:relative;letter-spacing:.035em;padding-bottom:.34rem}
+.under{position:absolute;width:116%;height:.91rem;bottom:-.55rem;left:-8%;stroke:var(--rust);stroke-width:1.45;fill:none;overflow:visible}
+.progress{justify-self:end;text-align:left;display:grid;gap:.6rem;min-height:42px;color:var(--soft);font-size:max(13px,1.53rem);font-weight:540;align-content:center}
+.phase-label{display:flex;align-items:center;gap:1.35rem}
+.phase-label b{font-weight:570;color:var(--ink)}
+.phase-label span{font-variant-numeric:tabular-nums}
+.ticks{display:grid;grid-template-columns:repeat(8,1fr);gap:.37rem}
+.ticks i{height:max(3px,.31rem);background:#dcd1bf;border-radius:1em}
+.ticks i:nth-child(-n+4){background:#87937c}
+.ticks i:nth-child(5){background:var(--rust)}
+#sheet{
+ position:relative;isolation:isolate;
+ display:grid;grid-template-columns:30% minmax(0,1fr);min-height:0;
+ padding:1.55rem 3.8rem 1.55rem 2.55rem;
+}
+#sheet:before{
+ content:"";position:absolute;inset:0;pointer-events:none;z-index:-2;
+ background:repeating-linear-gradient(transparent 0 calc(3rem - 1px),#aa967819 calc(3rem - 1px) 3rem),linear-gradient(102deg,#fffaf1,#fffdf8 51%,#fcf8ee);
+ border:1px solid #e6dac6;border-radius:.5rem;filter:url(#bp-torn);
+ box-shadow:0 .19rem 0 #f7edda,0 .32rem 0 #d3c3a9,0 .46rem 0 #f6ecda,.08rem .6rem .68rem #604d3722;
+}
+#sheet:after{
+ content:"";position:absolute;inset:0 auto 0 0;width:2.38rem;z-index:-1;border-right:1px solid #bf786048;
+ background:radial-gradient(circle at 50% 50%,#d5c6b0 0 .28rem,#e1d4bf .31rem,transparent .39rem) center top / 100% 2.53rem repeat-y;
+ mask-image:linear-gradient(transparent,#000 .78rem,#000 calc(100% - .82rem),transparent);
+}
+.side{position:relative;align-self:stretch;display:grid;align-content:center;justify-items:center;gap:1.95rem;padding-right:1rem}
+.side:after{content:"";position:absolute;right:0;top:13%;bottom:13%;border-right:1px solid #c3af9180}
+.mic{width:95%;height:auto;max-height:14.6rem;overflow:visible}
+.mode{font-size:max(16px,2.02rem);display:flex;align-items:center;justify-content:center;gap:1rem;font-weight:690;letter-spacing:.045em;position:relative;color:#fffdf6;padding:.55rem 1.9rem .65rem;isolation:isolate;line-height:1.4}
+.mode:before{position:absolute;content:"";inset:0;filter:url(#bp-torn);background:linear-gradient(100deg,#516f85,#415f78);border-radius:.35rem;z-index:-1;box-shadow:.06rem .22rem .27rem #68441b26}
+.mode b{padding-left:1rem;border-left:1px solid #fff8;font:400 .86em/1 var(--english);font-variant-numeric:tabular-nums;letter-spacing:.015em}
+#sheet[data-attempt="single"] .mode b{display:none}
+#content{padding:0 0 0 4.2rem;min-height:0;align-self:stretch;display:grid;align-content:safe center;gap:1.7rem;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c4b69e transparent}
+.prompt{display:grid;gap:1.3rem;text-wrap:pretty;overflow-wrap:anywhere}
+.en{font:400 3.98rem/1.33 var(--english);letter-spacing:-.025em}
+.zh{font-size:max(17px,2.36rem);line-height:1.55;letter-spacing:.015em;font-weight:480;color:#4c5962}
+.zh:only-child{font-size:3.68rem;font-weight:650;line-height:1.5;color:var(--ink)}
+.en:only-child{font-size:4.11rem}
+.has-state:not(.long) #content{gap:1.1rem}
+.has-state:not(.long) .prompt{gap:.88rem}
+.has-state:not(.long) .state{padding-top:1rem}
+.has-state:not(.long) .zh:only-child{font-size:3.45rem}
+.long .en,.long .en:only-child{font-size:max(18px,2.55rem);line-height:1.4}
+.long .zh{font-size:max(15px,1.78rem);line-height:1.58}
+.long .zh:only-child{font-size:max(17px,2.25rem)}
+.long.has-state .en{font-size:max(17px,2.16rem)}
+.long.has-state .zh{font-size:max(14px,1.7rem)}
+.long.has-state .zh:only-child{font-size:max(16px,2.05rem)}
+.long #content{gap:1rem}
+.long .state{gap:.47rem;padding-top:.9rem}
+.long .state [lang="en"]{font-size:max(16px,2.05rem);line-height:1.34}
+.long .state textarea{line-height:1.42;min-height:0}
+#sheet[data-status=correction] .prompt .en{font-size:max(17px,3.34rem)}
+#sheet[data-status=correction] .prompt .zh{font-size:max(14px,2rem)}
+#sheet[data-status=correction].long .prompt .en{font-size:max(16px,1.96rem)}
+#sheet[data-status=correction].long .prompt .zh{font-size:max(14px,1.6rem)}
+#sheet[data-status=correction].long .state{gap:.22rem;padding-top:.76rem}
+#sheet[data-status=correction].long #content{gap:.68rem}
+#sheet[data-status=correction].long .state p{font-size:max(13px,1.47rem)}
+#sheet[data-status=correction].long .state .lead{font-size:max(14px,1.67rem)}
+.long .zh{text-wrap:balance}
+@media(orientation:landscape){.long .zh span{display:block}}
+textarea{field-sizing:content;max-height:5.9em}
+@media(max-width:740px) and (orientation:landscape){
+ .long .state textarea{font-size:14px;line-height:1.27}
+ .long.has-state .zh{font-size:13px}
+ .long.has-state .en{font-size:16px}
+ .long .state .lead{font-size:13px}
+ .long .state .lead.check{font-size:13px}
+}
+.long .prompt{gap:.7rem}
+.state{display:grid;gap:.72rem;padding-top:1.34rem;border-top:1px solid #ccbca3;color:var(--soft);line-height:1.55}
+.state:empty{display:none}
+.state .lead{display:flex;align-items:center;gap:.5em;font-size:max(15px,1.94rem);color:var(--olive);font-weight:660}
+.state .lead.blue,.state .lead.check{color:var(--blue)}
+.state .lead.warn{color:#9e462f}
+.state .lead.check{justify-content:space-between;gap:1rem;font-size:max(14px,1.63rem)}
+.state .lead.check span{display:flex;align-items:center;gap:.5em}
+.state .check button{color:var(--blue);min-height:2.8rem;font-weight:500}
+.state p{font-size:max(14px,1.69rem);text-wrap:pretty}
+.state [lang="en"]{font:400 max(17px,2.26rem)/1.45 var(--english);color:var(--ink)}
+.state .error{color:var(--rust)}
+.state textarea{display:block;resize:none;box-sizing:border-box;width:100%;height:auto;min-height:2.6em;border:1px solid #c8b99f;border-radius:.52rem;padding:.64rem 1.08rem;line-height:1.35;background:#fffdf7;outline-offset:-2px}
+footer{grid-template-columns:1fr auto;padding-top:.28rem}
+footer .back{color:#354658}
+.actions{display:flex;align-items:stretch;gap:1.16rem}
+.action{min-width:13.2rem;min-height:max(43px,4.98rem);padding:.7rem 1.85rem;border:1px solid #b7a990;border-radius:.77rem;background:#fffaf163;box-shadow:0 .12rem .13rem #5139150d}
+.primary{color:#fffaf0;background:linear-gradient(115deg,#b65a3b,#a64c35);border-color:#a55038;font-size:1.055em;font-weight:680;min-width:18.6rem;box-shadow:.08rem .2rem .25rem #55312520}
+.playing .waves path,.recording .waves path{animation:wave .65s ease-in-out alternate infinite;transform-origin:center}
+.waves{transform-origin:center}
+.record{display:flex;align-items:center;gap:1.45rem;color:var(--rust);font-weight:650;min-height:3.7rem}
+.clock{font:400 2.48rem/1.2 var(--english);color:var(--ink);font-variant-numeric:tabular-nums}
+.light{width:.7em;height:.7em;border-radius:50%;background:var(--rust);box-shadow:0 0 0 .27em #b1593b1f;margin-left:.4em;animation:pulse 1.2s infinite}
+.waveform{display:flex;align-items:center;gap:.32rem;width:22rem;height:3rem}
+.waveform i{height:var(--h);width:.28rem;min-width:2px;border-radius:4px;background:var(--rust);animation:wave ease-in-out infinite alternate var(--d);animation-delay:var(--delay)}
+.loading{width:1.23em;height:1.23em;border-radius:50%;border:.14em solid #4969803b;border-right-color:var(--blue);animation:turn .8s linear infinite}
+@keyframes wave{0%{transform:scaleY(.32)}100%{transform:scaleY(1.1)}}
+@keyframes pulse{50%{opacity:.58}}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes appear{from{transform:translateY(.35rem);opacity:.2}}
+.in{animation:appear .23s ease-out}
+dialog{width:min(90vw,54rem);padding:2.7rem 3rem;border:1px solid #cebea4;border-radius:1.12rem;box-shadow:0 .4rem 2.8rem #392d223a;background:#fcf8ef;color:var(--ink)}
+dialog::backdrop{background:#15171555;backdrop-filter:blur(2px)}
+dialog h2{font-size:max(21px,2.4rem);font-weight:680}
+dialog p{margin-top:1rem;color:var(--soft)}
+dialog .row{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:1rem;margin-top:2.5rem}
+dialog .row .action{min-width:0;font-size:.98em;padding-inline:1.32rem}
+dialog .x{position:absolute;right:1.28rem;top:1.24rem;width:4rem;height:4rem}
+dialog .tour{display:grid;grid-template-columns:repeat(3,1fr);gap:.95rem;margin-top:2rem}
+dialog .tour .action{min-width:0;font-size:.91em;padding-inline:.7rem}
+@media(max-width:760px) and (orientation:landscape){
+ #board{padding:0 2.85rem;min-height:314px}
+ .side{gap:1.5rem}
+ .mode{font-size:max(14px,2.12rem)}
+ .action{padding-inline:1.5rem;min-height:40px;min-width:14.5rem}
+ .primary{min-width:19rem}
+}
+@media(max-aspect-ratio:1/1){
+ :root{--u:1vw}
+ #board{min-height:100dvh;height:auto;grid-template-rows:16rem minmax(75rem,1fr) auto;gap:3rem;padding:2rem 4rem 4rem}
+ h1{font-size:5.3rem}.under{height:1.4rem;bottom:-.95rem}
+ header .exit,footer .back{font-size:13px;gap:.3em}
+ .progress{font-size:12px}.phase-label{gap:.65rem}.phase-label b{display:none}
+ #sheet{grid-template-columns:1fr;grid-template-rows:auto 1fr;padding:6rem 5rem 6rem 8rem}
+ #sheet:after{width:4rem;background-size:210% 5rem}
+ .side{padding:0 0 6rem;gap:4rem}
+ .side:after{top:auto;bottom:0;left:0;border-right:0;border-bottom:1px solid var(--hair)}
+ .mic{width:44rem;max-height:24rem}
+ .mode{padding:1rem 3rem;gap:2rem}
+ .mode b{padding-left:2rem}
+ #content,.long #content{padding:6rem 0 0;gap:4rem}
+ .prompt,.long .prompt{gap:2.7rem}
+ .prompt .en,.prompt .en:only-child{font-size:6.3rem}
+ .prompt .zh{font-size:4.1rem}.prompt .zh:only-child{font-size:5.4rem}
+ .state{gap:2rem;padding-top:4rem}
+ .long .state textarea{max-height:8.6em}
+ #sheet.has-state #content{gap:3rem}
+ #sheet.has-state .prompt{gap:2.4rem}
+ #sheet.has-state .zh:only-child{font-size:5.35rem}
+ #sheet.has-state .state{padding-top:3rem}
+ .record{gap:3.5rem}.clock{font-size:5rem}.waveform{width:30rem;height:6rem;gap:.5rem}
+ footer{display:flex;flex-wrap:wrap;gap:1rem}
+ .actions{flex:1;justify-content:flex-end;gap:1.6rem}
+ .action{font-size:13px;border-radius:1.6rem;padding:1.5rem 2rem;min-width:0}
+ .actions svg{display:none}
+ dialog{width:92vw;padding:5rem;border-radius:2rem}
+ dialog .row,dialog .tour{gap:2.2rem;margin-top:4rem}
+ dialog .x{top:4rem;right:4rem;width:7rem;height:7rem}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<svg class="paper-texture" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<filter id="bp-grain"><feTurbulence type="fractalNoise" baseFrequency=".48" numOctaves="3" seed="14" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
+<filter id="bp-torn" x="-4%" y="-12%" width="108%" height="124%"><feTurbulence type="fractalNoise" baseFrequency=".22 .43" numOctaves="4" result="fibres" seed="7"/><feDisplacementMap in="SourceGraphic" in2="fibres" scale="4" xChannelSelector="R" yChannelSelector="B"/></filter>
+<linearGradient id="bp-gold"><stop stop-color="#916437"/><stop offset=".19" stop-color="#ecc886"/><stop offset=".45" stop-color="#ffe4ab"/><stop offset=".72" stop-color="#b08146"/><stop offset="1" stop-color="#7d4625"/></linearGradient>
+<linearGradient id="bp-metal"><stop stop-color="#4c4031"/><stop offset=".1" stop-color="#b19774"/><stop offset=".26" stop-color="#ffebce"/><stop offset=".47" stop-color="#d0b38a"/><stop offset=".8" stop-color="#b19d83"/><stop offset="1" stop-color="#655242"/></linearGradient>
+<linearGradient id="bp-pen"><stop stop-color="#142237"/><stop offset=".35" stop-color="#52738b"/><stop offset=".6" stop-color="#243b54"/><stop offset="1" stop-color="#101c2c"/></linearGradient>
+<filter id="bp-shadow" x="-35%" y="-35%" width="180%" height="190%"><feDropShadow dx=".8" dy="2" stdDeviation="1.6" flood-color="#3c291c" flood-opacity=".35"/></filter>
+<symbol id="bp-mic-art" viewBox="0 0 196 104">
+        <path filter="url(#bp-torn)" d="M34 25 86 13 143 11 171 43 152 78 73 89 28 71Z" fill="#537188" opacity=".21"/>
+        <g class="waves"><path d="M24 49v9m6-17v24m6-30v36m6-31v24m6-17v9m6-16v24m6-19v14m6-10v7m68-11v16m6-23v29m6-18v9m6-23v37m6-41v44m6-30v16m6-20v26m6-18v8" stroke="#567588" stroke-width="3.1" stroke-linecap="round" fill="none"/></g>
+        <g filter="url(#bp-shadow)">
+          <path fill="#fffae9" stroke="#fffae9" stroke-width="5" stroke-linejoin="round" d="M77 36V26q0-20 21-20t21 20v10h7v10q0 22-24 26v14h9l9 6v3H76v-3l9-6h9V72Q70 68 70 46V36Z"/>
+          <path fill="url(#bp-pen)" d="M94 61h8v28h-8zM76 90q22-12 44 0v5H76Z"/>
+          <path fill="none" stroke="#31465e" stroke-width="5" d="M71 38v9a27 24 0 0 0 54 0v-9"/>
+          <g transform="rotate(10 98 39)">
+            <rect x="78" y="6" width="40" height="57" rx="18" fill="url(#bp-metal)" stroke="#6b5b4b" stroke-width="1.2"/>
+            <rect x="81" y="34" width="34" height="27" rx="12" fill="url(#bp-pen)"/>
+            <path d="M89 14h18m-22 5h26m-26 5h26m-26 5h26" fill="none" stroke="#2b2c2d" stroke-width="2.7" stroke-linecap="round"/>
+            <path d="M96 10v23h4V10z" fill="url(#bp-metal)"/>
+            <rect x="90" y="42" width="16" height="11" rx="3" fill="url(#bp-gold)"/>
+            <path d="M94 45h8m-8 3h8" stroke="#675239" stroke-width="1.1"/>
+          </g>
+          <g fill="url(#bp-gold)" stroke="#715e48" stroke-width="1"><circle cx="72" cy="40" r="5"/><circle cx="124" cy="40" r="5"/></g>
+          <path d="M79 91h38" stroke="#b59870" stroke-width="1.4"/>
+        </g>
+      </symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m7.5-7.5L4 12l7.5 7.5"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13-1q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="12" rx="4"/><path d="M4.5 10.5a7.5 7.5 0 0 0 15 0M12 18v3.5m-3 0h6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.5 12 3 3 6-6"/></symbol>
+<symbol id="skip" viewBox="0 0 24 24"><path d="M6 5.5 15.5 12 6 18.5zM19 5v14"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor" stroke="none" rx="2.5"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="edit" viewBox="0 0 24 24"><path d="M3.5 20.5 5 15 17 3a2.8 2.8 0 0 1 4 4L9 19Zm11-15 4 4"/></symbol>
+<symbol id="again" viewBox="0 0 24 24"><path d="M4 4v6h6m-6 0a8.6 8.6 0 1 1 .5 6"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</defs>
+<rect width="100%" height="100%" filter="url(#bp-grain)"/>
+</svg>
+<main id="board">
+<header>
+<button type="button" class="exit" data-action="exit"><svg aria-hidden="true"><use href="#arrow"/></svg>退出学习</button>
+<h1>整句会说<svg class="under" viewBox="0 0 160 10" preserveAspectRatio="none" aria-hidden="true"><path d="M1 8Q54 -1 119 3Q77 4 48 9Q97 2 159 6"/></svg></h1>
+<button class="progress" data-action="tour" aria-label="开口表达，第 5 步，共 8 步。切换预览状态" title="切换预览状态 · V">
+ <span class="phase-label"><b>开口表达</b><span>5 / 8 步</span></span>
+ <span class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+</button>
+</header>
+<section id="sheet" aria-label="整句练习">
+ <figure class="side">
+ <svg class="mic" viewBox="0 0 196 104" aria-hidden="true"><use href="#bp-mic-art"/></svg>
+ <figcaption class="mode"></figcaption>
+ </figure>
+ <div id="content" aria-live="polite">
+ <div class="prompt"></div>
+ <div class="state"></div>
+ </div>
+</section>
+<footer><button class="back" data-action="back"><svg aria-hidden="true"><use href="#arrow"/></svg>上一步</button><div class="actions"></div></footer>
+</main>
+<dialog aria-labelledby="question"><button class="x" aria-label="关闭" data-action="close"><svg aria-hidden="true"><use href="#close"/></svg></button><h2 id="question"></h2><p></p><div id="answers"></div></dialog>
+<script>
+/* 独立交互稿。不请求录音权限，不发送数据。V 打开状态预览。 */
+const $=s=>document.querySelector(s), sheet=$('#sheet'), content=$('#content'), modal=$('dialog')
+const examples=[
+ {en:'Could you pick me up at six?',zh:'你能六点来接我吗？',partial:'Could you pick me up?',bad:'Could you pick me up at seven?',tip:'时间说成了七点，再试试“六点”。'},
+ {en:'After the online meeting started, I shared my screen so everyone could see the quarterly sales figures I’d just finished putting together.',zh:'线上会议开始后，我共享了屏幕，<span>让大家看看我刚整理好的季度销售数据。</span>',partial:'After the online meeting started, I shared my screen.',bad:'I joined the meeting and looked at the sales figures.',tip:'还差“共享屏幕”这一点，试着把它也说出来。'}
+]
+const previews={
+ follow:['中英跟读',1,5,'ready'],record:['跟读录音',1,5,'record'],feedback:['跟读反馈',1,5,'feedback'],
+ correction:['需要改进',2,5,'correction'],read:['英文朗读',3,5,'ready'],retell:['独立复述',5,5,'ready'],
+ single:['只练一轮',1,1,'ready'],confirm:['核对转写',1,1,'confirm'],pass:['复述通过',5,5,'pass'],
+ fail:['再练一次',5,5,'fail'],long:['长句跟读',1,5,'ready',1],longcheck:['长句转写',1,1,'confirm',1]
+}
+const icon=id=>'<svg class="line-icon" aria-hidden="true"><use href="#'+id+'"/></svg>'
+function button(label,action,id,primary=false,disabled=false) {
+ return '<button type="button" class="action'+(primary?' primary':'')+'" data-action="'+action+'"'+(disabled?' disabled':'')+'>'+(id?icon(id):'')+label+'</button>'
+}
+let round=1, total=5, phrase=examples[0], state='ready', transcript='', played=false, speaking=false, timer, delay, startedAt=0
+const final=()=>round===total, train=()=>!final() && round<3
+function preview(id){
+ const [,r,t,s,k=0]=previews[id]||previews.follow
+ round=r;total=t;phrase=examples[k];transcript=s==='fail'?phrase.bad:phrase.en
+ stopAudio(); played=false; render(s,4)
+}
+function render(s,offset=0) {
+ clearInterval(timer);clearTimeout(delay);state=s
+ const rec=s==='record', wait=s==='wait', active=s==='ready'||rec||wait, long=phrase===examples[1], independent=final()
+ sheet.dataset.status=s
+ const oldTop=$('.prompt').getBoundingClientRect().top
+ const oldFirst=$('.prompt').textContent
+ const mode=independent?'独立复述':train()?'中英跟读':'英文朗读'
+ sheet.className=[long?'long':'',rec?'recording':'',s!=='ready'||played||speaking?'has-state':'',speaking?'playing':''].join(' ')
+ sheet.dataset.attempt=total===1?'single':'multiple'
+ $('.mode').innerHTML=mode+'<b aria-label="第 '+round+' 轮，共 '+total+' 轮">'+round+' / '+total+'</b>'
+ $('.prompt').innerHTML=(independent?'':'<p class="en" lang="en">'+phrase.en+'</p>')+(!train()&&!independent?'':'<p class="zh">'+phrase.zh+'</p>')
+ let info='', actions=''
+ const lead=(msg,style='',sym='check')=>'<div class="lead '+style+'">'+icon(sym)+msg+'</div>'
+ const sound=button(speaking?'停止播放':'听原句','listen',speaking?'stop':'sound')
+ if(s==='ready'&&played)info=lead('本轮已听原句，仅作练习。','blue','sound')
+ if(s==='ready'&&speaking&&!played)info=lead('正在播放原句','blue','sound')
+ if(rec) {
+  info='<div class="record"><span class="light"></span>录音中<time class="clock"></time><div class="waveform" aria-hidden="true">'+Array.from({length:35},(_,i)=>'<i style="--h:'+(17+Math.abs(Math.sin(i*.8)*Math.cos(i*.23))*79)+'%;--d:'+(350+i*53%280)+'ms;--delay:-'+(i*71%470)+'ms"></i>').join('')+'</div></div>'
+  startedAt=Date.now()-offset*1000
+ }
+ if(wait)info='<div class="lead blue"><span class="loading"></span>'+(transcript&&independent?'正在核对表达':'正在识别录音')+'</div>'
+ if(active){
+  const verb=independent?'复述':train()?'跟读':'朗读'
+  actions=button(rec?'录完了':wait?'处理中':'开始'+verb,rec?'finish':'start',rec?'stop':wait?'':'mic',true,wait)
+  if(!rec&&!wait) actions=sound+button('跳过本步','skip')+actions
+ }
+ if(s==='feedback'||s==='correction'){
+  info=s==='feedback'?lead('读得很准！'):(long?lead('后半句没听清，试着连起来读。','warn','sound'):lead('句尾漏了 at six','warn','sound')+'<p>刚才听到的是 <span style="font-family:Georgia">Could you pick me up?</span></p>')
+  actions=sound+button('继续','advance','next',true)
+ }
+ if(s==='confirm') {
+  info='<div class="lead check"><span>'+icon('edit')+'核对转写</span><button data-action="redo">'+icon('again')+'重新录音</button></div><textarea spellcheck="false" rows="'+(long?3:1)+'" maxlength="1200" aria-label="核对转写，可修改" lang="en"></textarea>'
+  if(played)info+='<p>本轮已听原句，仅作练习。</p>'
+  actions=button('跳过本步','skip')+button('确认并判断','confirm','check',true,!transcript.trim())
+ }
+ if(s==='pass'||s==='fail'||s==='practice'){
+  const success=s==='pass'
+  info=(success?lead('复述通过！'):s==='fail'?lead(transcript.trim()===phrase.bad?phrase.tip:'再试一次，把句子的意思说完整。','warn','again'):lead('本轮已听原句，再独立说一次吧。','blue','again'))+'<p lang="en" id="answer"></p>'
+  actions=success?button('继续','advance','next',true):button('暂不练习','archive')+button('再练一次','redo','again',true)
+ }
+ $('.state').innerHTML=info
+ $('.actions').innerHTML=actions
+ content.scrollTop=0
+ if($('#answer'))$('#answer').textContent=transcript
+ if(s==='confirm') {
+  const field=$('textarea')
+  field.value=transcript
+  field.addEventListener('input',()=>{transcript=field.value;$('[data-action=confirm]').disabled=!transcript.trim()})
+ }
+ if(rec) {
+  function tick(){
+   const n=Math.floor((Date.now()-startedAt)/1000)
+   $('.clock').textContent=[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')
+  }
+  tick();timer=setInterval(tick,250)
+ }
+ const offsetTop=oldTop-$('.prompt').getBoundingClientRect().top
+ if(oldFirst===$('.prompt').textContent&&Math.abs(offsetTop)>1&&!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  $('.prompt').animate([{transform:'translateY('+offsetTop+'px)'},{transform:'none'}],{duration:190,easing:'ease-out'})
+ }
+ $('.state').classList.remove('in'); void content.offsetWidth; $('.state').classList.add('in')
+}
+function dialog(title,description,buttons,tour=false){
+ $('#question').textContent=title
+ $('dialog p').textContent=description
+ $('#answers').innerHTML=buttons
+ $('#answers').className=tour?'tour':'row'
+ if(!modal.open)modal.showModal()
+}
+function tour(){
+ dialog('整句会说 · 设计预览','录音和反馈使用示例。按 V 可切换状态。',Object.entries(previews).map(([id,item])=>button(item[0],'preview-'+id)).join(''),true)
+}
+function stopAudio(){
+ speaking=false
+ if('speechSynthesis' in window) speechSynthesis.cancel()
+}
+function playback(){
+ if(speaking){stopAudio();render(state);return}
+ if(final())played=true
+ speaking=true
+ render(state)
+ const end=()=>{if(speaking){speaking=false;render(state)}}
+ if('speechSynthesis' in window) {
+  const audio=new SpeechSynthesisUtterance(phrase.en)
+  audio.lang='en-US'; audio.rate=.9
+  audio.onend=end;audio.onerror=end;speechSynthesis.speak(audio)
+ }else setTimeout(end,1800)
+}
+function destination(name){
+ stopAudio()
+ clearInterval(timer);clearTimeout(delay)
+ dialog(name,'整句会说的设计演示到这里结束。',button('切换示例','tour')+button('从头体验','preview-follow','again',true))
+}
+function action(id){
+ if(modal.open)modal.close()
+ if(id.startsWith('preview-')){
+  const key=id.slice(8);history.replaceState(null,'','#'+key);preview(key);return
+ }
+ switch(id){
+ case 'tour':tour();break
+ case 'listen':
+  if(final()&&!played&&!speaking)dialog('要听原句吗？','听过原句后，这一轮只能练习，不能算独立复述通过。',button('先自己试试','close')+button('听原句','play','sound',true))
+  else playback()
+  break
+ case 'play':playback();break
+ case 'start':stopAudio();transcript='';render('record');break
+ case 'finish':render('wait');delay=setTimeout(()=>{transcript=phrase.en;render(final()?'confirm':round===2?'correction':'feedback')},750);break
+ case 'confirm':{
+  if(!transcript.trim())return
+  render('wait')
+  const normalize=x=>x.toLowerCase().replace(/[^a-z]/g,'')
+  delay=setTimeout(()=>render(played?'practice':normalize(transcript)===normalize(phrase.en)?'pass':'fail'),850)
+  break
+ }
+ case 'redo':stopAudio();played=false;transcript='';render('ready');break
+ case 'skip':
+  if(final())dialog('跳过整句会说？','接下来进入句式会说。',button('继续练习','close')+button('跳过本步','advance','next',true))
+  else action('advance')
+  break
+ case 'advance':
+  stopAudio()
+  if(final())destination('下一步 · 句式会说')
+  else {round++;transcript='';played=false;render('ready')}
+  break
+ case 'archive':destination('本句留待回顾');break
+ case 'exit':dialog('退出学习？','下次可以从“未完成学习”继续。',button('退出学习','leave')+button('继续学习','close','',true));break
+ case 'leave':destination('返回首页');break
+ case 'back':dialog('返回音频听写？','',button('上一步','previous')+button('继续练习','close','',true));break
+ case 'previous':destination('上一步 · 音频听写');break
+ }
+}
+document.addEventListener('click',event=>{
+ const target=event.target.closest('button[data-action]')
+ if(target&&!target.disabled)action(target.dataset.action)
+ else if(event.target===modal){
+  const box=modal.getBoundingClientRect()
+  if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)modal.close()
+ }
+})
+document.addEventListener('keydown',event=>{
+ if(event.target.tagName==='TEXTAREA'||event.ctrlKey||event.altKey||event.metaKey)return
+ if(event.key.toLowerCase()==='v')modal.open?modal.close():tour()
+})
+window.addEventListener('hashchange',()=>preview(location.hash.slice(1)))
+preview(location.hash.slice(1))
+</script>
+</body>
+</html>
