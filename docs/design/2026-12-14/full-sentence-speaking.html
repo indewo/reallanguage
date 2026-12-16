@@ -102,6 +102,28 @@ textarea{field-sizing:content;max-height:5.9em}
  .long .state .lead.check{font-size:13px}
 }
 .long .prompt{gap:.7rem}
+.prompt .cue{font-size:3.68rem;font-weight:650;line-height:1.45;color:var(--ink)}
+.prompt .translation{color:#425f72;font-size:3.04rem;line-height:1.32;letter-spacing:0}
+.reveal{justify-self:start;gap:.48em;min-height:max(40px,3.85rem);color:var(--blue);font-size:max(15px,1.74rem);font-weight:570}
+.reveal:hover{text-decoration:underline;text-underline-offset:.28em}
+.has-state .prompt .cue{font-size:3.1rem}
+.has-state .prompt .translation{font-size:max(17px,2.42rem)}
+.long .prompt .cue{font-size:max(16px,2.2rem)}
+.long .prompt .translation{font-size:max(16px,2.14rem);text-wrap:balance}
+.long.has-state .prompt .cue{font-size:max(15px,1.8rem)}
+.long.has-state .prompt .translation{font-size:max(16px,1.88rem)}
+.spoken{display:grid;gap:.35rem;overflow-wrap:anywhere}
+.result{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.45rem}
+.result .caption{font-size:max(14px,1.63rem);color:var(--blue);font-weight:610}
+.spoken .meaning{color:var(--soft);font-size:max(14px,1.62rem)}
+.spoken mark{color:#a34930;background:#db935625;border-radius:.12em}
+@media(orientation:landscape){
+ #sheet[data-status=fail]:not(.long) .prompt{grid-template-columns:1fr auto;align-items:center}
+ #sheet[data-status=fail]:not(.long) .reveal{grid-area:1/2}
+ #sheet[data-status=fail]:not(.long) .translation{grid-column:1/-1}
+}
+.state .live{min-height:1.45em}
+.state .live:not(:empty):after{content:"";display:inline-block;height:.94em;margin-left:.18em;vertical-align:-.07em;border-right:2px solid var(--rust)}
 .state{display:grid;gap:.72rem;padding-top:1.34rem;border-top:1px solid #ccbca3;color:var(--soft);line-height:1.55}
 .state:empty{display:none}
 .state .lead{display:flex;align-items:center;gap:.5em;font-size:max(15px,1.94rem);color:var(--olive);font-weight:660}
@@ -165,6 +187,9 @@ dialog .tour .action{min-width:0;font-size:.91em;padding-inline:.7rem}
  .prompt,.long .prompt{gap:2.7rem}
  .prompt .en,.prompt .en:only-child{font-size:6.3rem}
  .prompt .zh{font-size:4.1rem}.prompt .zh:only-child{font-size:5.4rem}
+ #sheet .prompt .cue{font-size:5.6rem}
+ #sheet .prompt .translation{font-size:5.2rem}
+ .spoken{gap:1.15rem}
  .state{gap:2rem;padding-top:4rem}
  .long .state textarea{max-height:8.6em}
  #sheet.has-state #content{gap:3rem}
@@ -179,6 +204,25 @@ dialog .tour .action{min-width:0;font-size:.91em;padding-inline:.7rem}
  dialog{width:92vw;padding:5rem;border-radius:2rem}
  dialog .row,dialog .tour{gap:2.2rem;margin-top:4rem}
  dialog .x{top:4rem;right:4rem;width:7rem;height:7rem}
+}
+@media(orientation:landscape){
+ #sheet.long[data-retell]{
+  grid-template-columns:22% minmax(0,1fr);
+  padding-block:1.05rem;
+ }
+ #sheet.long[data-retell] #content{padding-left:2.5rem}
+ @media(max-width:700px){
+  #sheet.long[data-retell]{grid-template-columns:20% minmax(0,1fr);padding-right:2.5rem}
+  #sheet.long[data-retell] .mode{font-size:13px;padding-inline:1rem}
+ }
+ .long.has-state:has(.translation) #content{gap:.85rem}
+ .long.has-state:has(.translation) .prompt{gap:.65rem}
+ .long.has-state:has(.translation) .cue{font-size:max(14px,1.76rem);line-height:1.32}
+ .long.has-state:has(.translation) .cue span{display:inline}
+ .long.has-state:has(.translation) .translation{font-size:max(15px,1.86rem);line-height:1.22}
+ .long.has-state:has(.translation) .state{gap:.35rem;padding-top:.72rem}
+ .long.has-state:has(.translation) .state [lang=en]{font-size:max(15px,1.86rem);line-height:1.25}
+ .long.has-state:has(.translation) textarea{padding:.32rem .7rem}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
@@ -219,6 +263,8 @@ dialog .tour .action{min-width:0;font-size:.91em;padding-inline:.7rem}
 <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor" stroke="none" rx="2.5"/></symbol>
 <symbol id="next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
 <symbol id="edit" viewBox="0 0 24 24"><path d="M3.5 20.5 5 15 17 3a2.8 2.8 0 0 1 4 4L9 19Zm11-15 4 4"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.4"/></symbol>
+<symbol id="fold" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></symbol>
 <symbol id="again" viewBox="0 0 24 24"><path d="M4 4v6h6m-6 0a8.6 8.6 0 1 1 .5 6"/></symbol>
 <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
 </defs>
@@ -250,44 +296,56 @@ dialog .tour .action{min-width:0;font-size:.91em;padding-inline:.7rem}
 /* 独立交互稿。不请求录音权限，不发送数据。V 打开状态预览。 */
 const $=s=>document.querySelector(s), sheet=$('#sheet'), content=$('#content'), modal=$('dialog')
 const examples=[
- {en:'Could you pick me up at six?',zh:'你能六点来接我吗？',partial:'Could you pick me up?',bad:'Could you pick me up at seven?',tip:'时间说成了七点，再试试“六点”。'},
- {en:'After the online meeting started, I shared my screen so everyone could see the quarterly sales figures I’d just finished putting together.',zh:'线上会议开始后，我共享了屏幕，<span>让大家看看我刚整理好的季度销售数据。</span>',partial:'After the online meeting started, I shared my screen.',bad:'I joined the meeting and looked at the sales figures.',tip:'还差“共享屏幕”这一点，试着把它也说出来。'}
+ {en:'Could you pick me up at six?',zh:'你能六点来接我吗？',spoken:'Could you come and get me at six?',partial:'Could you pick me up?',bad:'Could you pick me up at seven?',highlight:'seven',meaning:'你能七点来接我吗？',tip:'你说的是七点，试试改成六点。'},
+ {en:'After the online meeting started, I shared my screen so everyone could see the quarterly sales figures I’d just finished putting together.',zh:'线上会议开始后，我共享了屏幕，<span>让大家看看我刚整理好的季度销售数据。</span>',spoken:'When the online meeting started, I shared my screen to show everyone the quarterly sales figures I’d just put together.',partial:'After the online meeting started, I shared my screen.',bad:'I joined the meeting and looked at the sales figures.',meaning:'我参加了会议，看了销售数据。',tip:'还差“共享屏幕”这一点，试着把它也说出来。'}
 ]
 const previews={
  follow:['中英跟读',1,5,'ready'],record:['跟读录音',1,5,'record'],feedback:['跟读反馈',1,5,'feedback'],
  correction:['需要改进',2,5,'correction'],read:['英文朗读',3,5,'ready'],retell:['独立复述',5,5,'ready'],
  single:['只练一轮',1,1,'ready'],confirm:['核对转写',1,1,'confirm'],pass:['复述通过',5,5,'pass'],
- fail:['再练一次',5,5,'fail'],long:['长句跟读',1,5,'ready',1],longcheck:['长句转写',1,1,'confirm',1]
+ fail:['再练一次',5,5,'fail'],long:['长句跟读',1,5,'ready',1],longcheck:['长句转写',1,1,'confirm',1],
+ translation:['展开译文',1,1,'ready'],live:['复述录音',1,1,'record'],longtranslation:['长句对照',1,1,'ready',1]
 }
 const icon=id=>'<svg class="line-icon" aria-hidden="true"><use href="#'+id+'"/></svg>'
 function button(label,action,id,primary=false,disabled=false) {
  return '<button type="button" class="action'+(primary?' primary':'')+'" data-action="'+action+'"'+(disabled?' disabled':'')+'>'+(id?icon(id):'')+label+'</button>'
 }
-let round=1, total=5, phrase=examples[0], state='ready', transcript='', played=false, speaking=false, timer, delay, startedAt=0, audioId=0
+let round=1, total=5, phrase=examples[0], state='ready', transcript='', played=false, viewed=false, expanded=false, speaking=false, timer, delay, startedAt=0, audioId=0
 const final=()=>round===total, train=()=>!final() && round<3
+const assisted=()=>played||viewed
+const sampleSpeech=()=>final()?(phrase.spoken||phrase.en):round===2?phrase.partial:phrase.en
+const normalize=x=>x.toLowerCase().replace(/[^a-z]/g,'')
 function preview(id){
  const [,r,t,s,k=0]=previews[id]||previews.follow
- round=r;total=t;phrase=examples[k];transcript=s==='fail'?phrase.bad:phrase.en
- stopAudio(); played=false; render(s,4)
+ round=r;total=t;phrase=examples[k]
+ transcript=s==='fail'?phrase.bad:(s==='record'||s==='ready'?'':sampleSpeech())
+ stopAudio(); played=false; viewed=expanded=id==='translation'||id==='longtranslation'; render(s,4)
 }
 function render(s,offset=0) {
  clearInterval(timer);clearTimeout(delay);state=s
  const rec=s==='record', wait=s==='wait', active=s==='ready'||rec||wait, long=phrase===examples[1], independent=final()
  sheet.dataset.status=s
+ sheet.toggleAttribute('data-retell',independent)
  const oldTop=$('.prompt').getBoundingClientRect().top
  const oldFirst=$('.prompt').textContent
- const mode=independent?'独立复述':train()?'中英跟读':'英文朗读'
+ const mode=independent?(assisted()?'复述练习':'独立复述'):train()?'中英跟读':'英文朗读'
  sheet.className=[long?'long':'',rec?'recording':'',s!=='ready'||played||speaking?'has-state':'',speaking?'playing':''].join(' ')
  sheet.dataset.attempt=total===1?'single':'multiple'
  $('.mode').innerHTML=mode+'<b aria-label="第 '+round+' 轮，共 '+total+' 轮">'+round+' / '+total+'</b>'
- $('.prompt').innerHTML=(independent?'':'<p class="en" lang="en">'+phrase.en+'</p>')+(!train()&&!independent?'':'<p class="zh">'+phrase.zh+'</p>')
+ const showTranslation=independent&&(expanded||s==='pass'||s==='practice')
+ const canReveal=independent&&(s==='ready'||s==='fail')&&!speaking
+ const translationToggle=canReveal?'<button class="reveal" data-action="translate" aria-expanded="'+expanded+'">'+icon(expanded?'fold':'eye')+(expanded?'收起译文':'查看英文译文')+'</button>':''
+ $('.prompt').innerHTML=independent
+  ? '<p class="zh cue">'+phrase.zh+'</p>'+(showTranslation?'<p class="en translation" lang="en">'+phrase.en+'</p>':'')+translationToggle
+  : '<p class="en" lang="en">'+phrase.en+'</p>'+(train()?'<p class="zh">'+phrase.zh+'</p>':'')
  let info='', actions=''
  const lead=(msg,style='',sym='check')=>'<div class="lead '+style+'">'+icon(sym)+msg+'</div>'
  const sound=button(speaking?'停止播放':'听原句','listen',speaking?'stop':'sound')
- if(s==='ready'&&played)info=lead('本轮已听原句，仅作练习。','blue','sound')
- if(s==='ready'&&speaking&&!played)info=lead('正在播放原句','blue','sound')
+ if(s==='ready'&&assisted()&&!expanded)info=lead('本轮仅作练习。','blue',viewed?'eye':'sound')
+ if(s==='ready'&&speaking)info=lead('正在播放原句','blue','sound')
  if(rec) {
   info='<div class="record"><span class="light"></span>录音中<time class="clock"></time><div class="waveform" aria-hidden="true">'+Array.from({length:35},(_,i)=>'<i style="--h:'+(17+Math.abs(Math.sin(i*.8)*Math.cos(i*.23))*79)+'%;--d:'+(350+i*53%280)+'ms;--delay:-'+(i*71%470)+'ms"></i>').join('')+'</div></div>'
+  if(independent)info+='<p class="live" lang="en"></p>'
   startedAt=Date.now()-offset*1000
  }
  if(wait)info='<div class="lead blue"><span class="loading"></span>'+(transcript&&independent?'正在核对表达':'正在识别录音')+'</div>'
@@ -297,23 +355,35 @@ function render(s,offset=0) {
   if(!rec&&!wait) actions=sound+button('跳过本步','skip')+actions
  }
  if(s==='feedback'||s==='correction'){
-  info=s==='feedback'?lead('读得很准！'):(long?lead('后半句没听清，试着连起来读。','warn','sound'):lead('句尾漏了 at six','warn','sound')+'<p>刚才听到的是 <span style="font-family:Georgia">Could you pick me up?</span></p>')
+  info=s==='feedback'?lead('读得很准！'):(long?lead('后半句没听清，试着连起来读。','warn','sound'):lead('句尾漏了 at six','warn','sound'))+'<p lang="en" id="answer"></p>'
   actions=sound+button('继续','advance','next',true)
  }
  if(s==='confirm') {
-  info='<div class="lead check"><span>'+icon('edit')+'核对转写</span><button data-action="redo">'+icon('again')+'重新录音</button></div><textarea spellcheck="false" rows="'+(long?3:1)+'" maxlength="1200" aria-label="核对转写，可修改" lang="en"></textarea>'
-  if(played)info+='<p>本轮已听原句，仅作练习。</p>'
-  actions=button('跳过本步','skip')+button('确认并判断','confirm','check',true,!transcript.trim())
+  info='<div class="lead check"><span>'+icon('edit')+'你说的</span><button data-action="redo">'+icon('again')+'重新录音</button></div><textarea spellcheck="false" rows="'+(long?3:1)+'" maxlength="1200" aria-label="核对转写，可修改" lang="en"></textarea>'
+  actions=button('跳过本步','skip')+button(assisted()?'确认并对照':'确认并判断','confirm','check',true,!transcript.trim())
  }
  if(s==='pass'||s==='fail'||s==='practice'){
   const success=s==='pass'
-  info=(success?lead('复述通过！'):s==='fail'?lead(transcript.trim()===phrase.bad?phrase.tip:'再试一次，把句子的意思说完整。','warn','again'):lead('已听过原句，本次只作练习。','blue','again'))+'<p lang="en" id="answer"></p>'
+  const knownError=transcript.trim()===phrase.bad
+  info=success?lead('复述通过！'):s==='fail'?lead(knownError?phrase.tip:'再试一次，把句子的意思说完整。','warn','again'):lead('本轮仅作练习。','blue','again')
+  if(!showTranslation||transcript.trim()!==phrase.en){
+   info='<div class="result"><span class="caption">你说的</span>'+info+'</div><div class="spoken"><p lang="en" id="answer"></p>'+(knownError?'<p class="meaning">'+phrase.meaning+'</p>':'')+'</div>'
+  }
   actions=success?button('继续','advance','next',true):button('暂不练习','archive')+button('再练一次','redo','again',true)
  }
  $('.state').innerHTML=info
  $('.actions').innerHTML=actions
  content.scrollTop=0
- if($('#answer'))$('#answer').textContent=transcript
+ if($('#answer')){
+  const answer=$('#answer')
+  answer.textContent=transcript
+  if(phrase.highlight&&transcript.trim()===phrase.bad){
+   const start=transcript.indexOf(phrase.highlight)
+   const mark=document.createElement('mark')
+   mark.textContent=phrase.highlight
+   answer.replaceChildren(transcript.slice(0,start),mark,transcript.slice(start+phrase.highlight.length))
+  }
+ }
  if(s==='confirm') {
   const field=$('textarea')
   field.value=transcript
@@ -321,8 +391,12 @@ function render(s,offset=0) {
  }
  if(rec) {
   function tick(){
-   const n=Math.floor((Date.now()-startedAt)/1000)
+   const elapsed=Date.now()-startedAt, n=Math.floor(elapsed/1000)
    $('.clock').textContent=[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')
+   if(independent){
+    const words=sampleSpeech().split(' ').slice(0,Math.floor(elapsed/440)).join(' ')
+    if($('.live').textContent!==words)$('.live').textContent=words
+   }
   }
   tick();timer=setInterval(tick,250)
  }
@@ -340,7 +414,7 @@ function dialog(title,description,buttons,tour=false){
  if(!modal.open)modal.showModal()
 }
 function tour(){
- dialog('整句会说 · 设计预览','录音和反馈使用示例。按 V 可切换状态。',Object.entries(previews).map(([id,item])=>button(item[0],'preview-'+id)).join(''),true)
+ dialog('整句会说 · 设计预览','录音、转写和反馈均为示例。按 V 可切换状态。',Object.entries(previews).map(([id,item])=>button(item[0],'preview-'+id)).join(''),true)
 }
 function stopAudio(){
  audioId++
@@ -373,17 +447,22 @@ function action(id){
  switch(id){
  case 'tour':tour();break
  case 'listen':
-  if(final()&&!played&&!speaking)dialog('要听原句吗？','听过原句后，这次只能练习，重新录音也不算独立通过。',button('先自己试试','close')+button('听原句','play','sound',true))
+  if(final()&&!assisted()&&!speaking)dialog('要听原句吗？','听过原句后，这次只能练习，重新录音也不算独立通过。',button('先自己试试','close')+button('听原句','play','sound',true))
   else playback()
   break
  case 'play':playback();break
+ case 'translate':
+  if(!assisted())dialog('要看英文译文吗？','看过译文后，这一轮只算练习，重新录音也一样。',button('先自己试试','close')+button('看译文','reveal','eye',true))
+  else {expanded=!expanded;render(state)}
+  break
+ case 'reveal':viewed=expanded=true;render(state);break
  case 'start':stopAudio();transcript='';render('record');break
- case 'finish':render('wait');delay=setTimeout(()=>{transcript=phrase.en;render(final()?'confirm':round===2?'correction':'feedback')},750);break
+ case 'finish':render('wait');delay=setTimeout(()=>{transcript=sampleSpeech();render(final()?'confirm':round===2?'correction':'feedback')},750);break
  case 'confirm':{
   if(!transcript.trim())return
   render('wait')
-  const normalize=x=>x.toLowerCase().replace(/[^a-z]/g,'')
-  delay=setTimeout(()=>render(played?'practice':normalize(transcript)===normalize(phrase.en)?'pass':'fail'),850)
+  const matches=[phrase.en,sampleSpeech()].some(answer=>normalize(transcript)===normalize(answer))
+  delay=setTimeout(()=>render(assisted()?'practice':matches?'pass':'fail'),850)
   break
  }
  case 'redo':stopAudio();transcript='';render('ready');break
@@ -394,7 +473,7 @@ function action(id){
  case 'advance':
   stopAudio()
   if(final())destination('下一步 · 句式会说')
-  else {round++;transcript='';played=false;render('ready')}
+  else {round++;transcript='';played=viewed=expanded=false;render('ready')}
   break
  case 'archive':destination('本句留待回顾');break
  case 'exit':dialog('退出学习？','下次可以从“未完成学习”继续。',button('退出学习','leave')+button('继续学习','close','',true));break
