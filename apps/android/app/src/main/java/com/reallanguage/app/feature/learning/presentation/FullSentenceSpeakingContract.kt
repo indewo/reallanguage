@@ -4,6 +4,7 @@ import com.reallanguage.app.feature.learning.domain.FixedLearningChapter
 import com.reallanguage.app.feature.learning.domain.ReadingFeedbackDetail
 import com.reallanguage.app.feature.learning.domain.SpeakingEvaluationDecision
 import com.reallanguage.app.feature.learning.domain.SpeakingTrainingMode
+import com.reallanguage.app.feature.learning.domain.errorRange
 
 data class FullSentenceSpeakingUiState(
     val chapter: FixedLearningChapter,
@@ -30,10 +31,23 @@ data class FullSentenceSpeakingUiState(
     val technicalRetryBlocked: Boolean = false,
     val answerPlaybackFailed: Boolean = false,
     val plannedRounds: Int = 5,
+    val translationViewed: Boolean = false,
+    val translationExpanded: Boolean = false,
+    val practiceCompared: Boolean = false,
+    val transcriptMeaningZh: String? = null,
+    val transcriptErrorText: String? = null,
+    val answerPlaybackActive: Boolean = false,
 ) {
+    val transcriptErrorRange: IntRange?
+        get() = if (finalDecision == SpeakingEvaluationDecision.FAIL) transcriptErrorText?.let { transcript.errorRange(it) } else null
     val isIndependentRetelling: Boolean get() = attemptIndex == 4
+    val assisted: Boolean get() = answerAudioPlayed || translationViewed
     val canPlayAnswer: Boolean get() = !recording && !submitting && !evaluationReceived && finalDecision == null &&
-        !technicalRetryPending && !technicalRetryBlocked
+        !technicalRetryPending && !technicalRetryBlocked && !practiceCompared
+    val canToggleTranslation: Boolean get() = isIndependentRetelling && !recording && !submitting &&
+        !technicalRetryPending && !technicalRetryBlocked && !practiceCompared &&
+        if (finalDecision != null) finalDecision != SpeakingEvaluationDecision.PASS && !answerAudioPlayed
+        else !transcriptReadyForConfirmation && !evaluationReceived
     val currentRoundIndex: Int get() = if (isIndependentRetelling) plannedRounds - 1 else attemptIndex
     val trainingMode: SpeakingTrainingMode?
         get() = when (attemptIndex) {
@@ -42,12 +56,16 @@ data class FullSentenceSpeakingUiState(
             else -> null
         }
     val showChinese: Boolean get() = attemptIndex < 2 || isIndependentRetelling
-    val showEnglish: Boolean get() = !isIndependentRetelling
+    val showEnglish: Boolean get() = !isIndependentRetelling || translationExpanded || practiceCompared ||
+        finalDecision == SpeakingEvaluationDecision.PASS || (answerAudioPlayed && finalDecision != null)
 }
 
 sealed interface FullSentenceSpeakingAction {
     data object BackRequested : FullSentenceSpeakingAction
     data object AnswerAudioRequested : FullSentenceSpeakingAction
+    data object StopAnswerAudio : FullSentenceSpeakingAction
+    /** The screen confirms the first reveal before dispatching this action. */
+    data object TranslationToggled : FullSentenceSpeakingAction
     data object RegenerateAnswerAudioRequested : FullSentenceSpeakingAction
     data object StartRequested : FullSentenceSpeakingAction
     data object FinishedRequested : FullSentenceSpeakingAction

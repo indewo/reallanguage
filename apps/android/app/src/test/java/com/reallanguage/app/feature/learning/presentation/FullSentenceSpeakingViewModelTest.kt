@@ -46,6 +46,192 @@ class FullSentenceSpeakingViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun translationIsOptionalOnlyAtTheIndependentPromptAndAfterAnUnsuccessfulAttempt() = runTest(dispatcher) {
+        for (count in 1..5) {
+            val model = FullSentenceSpeakingViewModel(chapter, "s1", FakeRepository(), plannedRounds = count)
+            repeat(count - 1) {
+                assertFalse(model.uiState.value.canToggleTranslation)
+                model.onAction(FullSentenceSpeakingAction.TranslationToggled)
+                assertFalse(model.uiState.value.assisted)
+                model.onAction(FullSentenceSpeakingAction.SkipTrainingRequested)
+            }
+            assertTrue(model.uiState.value.canToggleTranslation)
+            assertFalse(model.uiState.value.showEnglish)
+            model.onAction(FullSentenceSpeakingAction.StartRequested)
+            model.onAction(FullSentenceSpeakingAction.TranslationToggled)
+            assertFalse(model.uiState.value.assisted)
+            model.onAction(FullSentenceSpeakingAction.FinishedRequested)
+            advanceUntilIdle()
+            model.onAction(FullSentenceSpeakingAction.TranslationToggled)
+            assertFalse(model.uiState.value.showEnglish)
+            model.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+            advanceUntilIdle()
+            assertEquals(SpeakingEvaluationDecision.PASS, model.uiState.value.finalDecision)
+            assertTrue(model.uiState.value.showEnglish)
+            assertFalse(model.uiState.value.canToggleTranslation)
+            assertFalse(model.uiState.value.assisted)
+        }
+    }
+
+    @Test fun collapsingTheTranslationAndRerecordingOnlyComparesTheConfirmedDraftLocally() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val vm = FullSentenceSpeakingViewModel(chapter, "s1", repository, plannedRounds = 1)
+        vm.onAction(FullSentenceSpeakingAction.TranslationToggled)
+        assertTrue(vm.uiState.value.showEnglish)
+        vm.onAction(FullSentenceSpeakingAction.TranslationToggled)
+        assertFalse(vm.uiState.value.showEnglish)
+        assertTrue(vm.uiState.value.translationViewed)
+        assertFalse(vm.uiState.value.answerAudioPlayed)
+        repeat(2) { attempt ->
+            assertTrue(vm.uiState.value.assisted)
+            vm.onAction(FullSentenceSpeakingAction.StartRequested)
+            vm.onAction(FullSentenceSpeakingAction.FinishedRequested)
+            advanceUntilIdle()
+            vm.onAction(FullSentenceSpeakingAction.TranscriptChanged("  "))
+            vm.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+            assertTrue(vm.uiState.value.transcriptReadyForConfirmation)
+            assertFalse(vm.uiState.value.practiceCompared)
+            val edited = "My wording $attempt."
+            vm.onAction(FullSentenceSpeakingAction.TranscriptChanged(" $edited "))
+            vm.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+            advanceUntilIdle()
+            vm.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+            vm.onAction(FullSentenceSpeakingAction.TranscriptChanged("late edit"))
+            vm.onAction(FullSentenceSpeakingAction.StartRequested)
+            assertTrue(vm.uiState.value.practiceCompared)
+            assertTrue(vm.uiState.value.showEnglish)
+            assertFalse(vm.uiState.value.canPlayAnswer)
+            assertFalse(vm.uiState.value.transcriptReadyForConfirmation)
+            assertFalse(vm.uiState.value.canToggleTranslation)
+            assertFalse(vm.uiState.value.recording)
+            assertEquals(edited, vm.uiState.value.transcript)
+            assertNull(vm.uiState.value.finalDecision)
+            vm.onAction(FullSentenceSpeakingAction.RetryRequested)
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.practiceCompared)
+            assertFalse(vm.uiState.value.showEnglish)
+        }
+        assertEquals(0, repository.evaluations)
+        assertTrue(repository.savedDecisions.isEmpty())
+    }
+
+    @Test fun failedRetellingShowsTheEditedMeaningAndExactWordsAcrossReentryUntilRetry() = runTest(dispatcher) {
+        val meaning = "你能周五下午来接我吗？"
+        val transcript = "Could you pick me up on Friday afternoon?"
+        val candidate = passingCandidate.copy(decision = SpeakingEvaluationDecision.FAIL,
+            feedbackZh = "原句说的是周五上午。", transcriptMeaningZh = meaning, transcriptErrorText = "afternoon")
+        val repository = FakeRepository(candidate)
+        val progress = MemoryProgress()
+        fun reopen() = FullSentenceSpeakingViewModel(chapter, "s1", repository, progress, plannedRounds = 1)
+        val model = reopen()
+        advanceUntilIdle()
+        model.onAction(FullSentenceSpeakingAction.StartRequested)
+        model.onAction(FullSentenceSpeakingAction.FinishedRequested)
+        advanceUntilIdle()
+        model.onAction(FullSentenceSpeakingAction.TranscriptChanged("  $transcript  "))
+        model.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+        advanceUntilIdle()
+        val restored = reopen()
+        advanceUntilIdle()
+        for (state in listOf(model.uiState.value, restored.uiState.value)) {
+            assertEquals(SpeakingEvaluationDecision.FAIL, state.finalDecision)
+            assertEquals(meaning, state.transcriptMeaningZh)
+            assertEquals(transcript, state.transcript)
+            assertEquals("afternoon", state.transcript.substring(requireNotNull(state.transcriptErrorRange)))
+            assertFalse(state.showEnglish)
+        }
+        assertEquals(1, repository.evaluations)
+        restored.onAction(FullSentenceSpeakingAction.RetryRequested)
+        advanceUntilIdle()
+        assertNull(restored.uiState.value.transcriptMeaningZh)
+        assertNull(restored.uiState.value.transcriptErrorRange)
+        assertFalse(progress.payload.orEmpty().containsKey("candidateTranscriptErrorText"))
+    }
+
+    @Test fun uncertainOrUnlocatableCoachingNeverInventsAnError() {
+        val failure = passingCandidate.copy(decision = SpeakingEvaluationDecision.FAIL, transcriptErrorText = "seven",
+            transcriptMeaningZh = "我七点到。")
+        for (text in listOf("I'll arrive at six.", "Seven.", "seventeen", "seven-seven", "seven or seven?", "seven’s")) {
+            val verified = failure.verifiedFor(text)
+            assertNull(verified.transcriptErrorText)
+            assertEquals(failure.transcriptMeaningZh, verified.transcriptMeaningZh)
+        }
+        val answer = "I'll arrive at seven."
+        for (decision in listOf(SpeakingEvaluationDecision.INCONCLUSIVE, SpeakingEvaluationDecision.PASS)) {
+            val verified = failure.copy(decision = decision).verifiedFor(answer)
+            assertNull(verified.transcriptErrorText)
+            assertNull(verified.transcriptMeaningZh)
+        }
+        assertNull(failure.copy(transcriptMeaningZh = "untranslated").verifiedFor(answer).transcriptMeaningZh)
+        assertNull(failure.copy(transcriptMeaningZh = "错".repeat(2001)).verifiedFor(answer).transcriptMeaningZh)
+        assertEquals("seven", failure.verifiedFor("seventeen then seven.").transcriptErrorText)
+    }
+
+    @Test fun revealingAfterFailureDoesNotRepeatEvaluationOrRecordAnotherFailure() = runTest(dispatcher) {
+        val repository = FakeRepository(candidate = passingCandidate.copy(decision = SpeakingEvaluationDecision.FAIL))
+        val model = atFinalAttempt(repository)
+        model.onAction(FullSentenceSpeakingAction.StartRequested)
+        model.onAction(FullSentenceSpeakingAction.FinishedRequested)
+        advanceUntilIdle()
+        model.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.canToggleTranslation)
+        assertFalse(model.uiState.value.showEnglish)
+        model.onAction(FullSentenceSpeakingAction.TranslationToggled)
+        assertTrue(model.uiState.value.showEnglish)
+        assertEquals(SpeakingEvaluationDecision.FAIL, model.uiState.value.finalDecision)
+        model.onAction(FullSentenceSpeakingAction.RetryRequested)
+        model.onAction(FullSentenceSpeakingAction.StartRequested)
+        model.onAction(FullSentenceSpeakingAction.FinishedRequested)
+        advanceUntilIdle()
+        model.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.practiceCompared)
+        assertEquals(1, repository.evaluations)
+        assertEquals(listOf(SpeakingEvaluationDecision.FAIL), repository.savedDecisions)
+    }
+
+    @Test fun revealRequiresDurableProgressAndReentryRetainsAnAssistedComparison() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val store = MemoryProgress()
+        fun reopen() = FullSentenceSpeakingViewModel(chapter, "s1", repository, store, plannedRounds = 1)
+        val first = reopen()
+        advanceUntilIdle()
+        store.writable = false
+        first.onAction(FullSentenceSpeakingAction.TranslationToggled)
+        assertFalse(first.uiState.value.showEnglish)
+        advanceUntilIdle()
+        assertFalse(first.uiState.value.showEnglish)
+        assertFalse(first.uiState.value.assisted)
+        assertTrue(first.uiState.value.progressFailed)
+        store.writable = true
+        first.onAction(FullSentenceSpeakingAction.TranslationToggled)
+        advanceUntilIdle()
+        assertTrue(first.uiState.value.showEnglish)
+        assertFalse(first.uiState.value.progressFailed)
+        first.onAction(FullSentenceSpeakingAction.TranslationToggled)
+        advanceUntilIdle()
+        val second = reopen()
+        advanceUntilIdle()
+        assertTrue(second.uiState.value.assisted)
+        assertFalse(second.uiState.value.answerAudioPlayed)
+        assertFalse(second.uiState.value.showEnglish)
+        second.onAction(FullSentenceSpeakingAction.StartRequested)
+        second.onAction(FullSentenceSpeakingAction.FinishedRequested)
+        advanceUntilIdle()
+        second.onAction(FullSentenceSpeakingAction.TranscriptChanged("What I actually said."))
+        second.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+        advanceUntilIdle()
+        val third = reopen()
+        advanceUntilIdle()
+        assertTrue(third.uiState.value.practiceCompared)
+        assertTrue(third.uiState.value.showEnglish)
+        assertFalse(third.uiState.value.needsNewRecording)
+        assertEquals("What I actually said.", third.uiState.value.transcript)
+        assertNull(third.uiState.value.finalDecision)
+        assertEquals(0, repository.evaluations)
+    }
+
     @Test fun answerPlaybackAffectsOnlyAnEligibleIndependentRound() = runTest(dispatcher) {
         for (count in 1..5) {
             val model = FullSentenceSpeakingViewModel(chapter, "s1", FakeRepository(), plannedRounds = count)

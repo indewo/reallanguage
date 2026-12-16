@@ -4,7 +4,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.activity.ComponentActivity
@@ -74,11 +78,10 @@ class FullSentenceSpeakingScreenTest {
             exit.left >= heading.left && exit.right <= heading.right && exit.top >= heading.top && exit.bottom <= heading.bottom)
         composeRule.onNodeWithTag("learning-header-exit").performClick()
         org.junit.Assert.assertEquals(1, exitRequests)
-        composeRule.onNodeWithText("播放").assertIsNotEnabled()
-        composeRule.onNodeWithText("音频播放失败，请点“播放”重试。").assertDoesNotExist()
-        composeRule.onNodeWithText("重新生成示范发音（重新计费）").assertDoesNotExist()
-        composeRule.onAllNodesWithText("上次请求尚未取得结果。录音已保留，重试将继续同一次请求。")
-            .assertCountEquals(0)
+        assertNoPlayback()
+        composeRule.onNodeWithText(composeRule.activity.getString(com.reallanguage.app.R.string.full_sentence_speaking_answer_failed)).assertDoesNotExist()
+        composeRule.onNodeWithText(composeRule.activity.getString(com.reallanguage.app.R.string.learning_audio_retry_pending)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("查看英文译文").assertDoesNotExist()
         composeRule.onAllNodesWithText("本次无法形成有效判断，请重试。").assertCountEquals(0)
         captureRetryFixtureIfRequested()
         composeRule.onNodeWithText("重试").assertIsDisplayed().assertIsEnabled().performClick()
@@ -94,19 +97,25 @@ class FullSentenceSpeakingScreenTest {
         ))
         val actions = mutableListOf<FullSentenceSpeakingAction>()
         composeRule.setContent { RlTheme { FullSentenceSpeakingScreen(state.value, actions::add) } }
-        composeRule.onNodeWithText("播放").performClick()
+        composeRule.onNodeWithTag("full-sentence-listen").performClick()
         composeRule.onNodeWithText("先自己试试").assertIsDisplayed().performClick()
         composeRule.runOnIdle { org.junit.Assert.assertTrue(actions.isEmpty()) }
-        composeRule.onNodeWithText("播放").performClick()
-        composeRule.onNodeWithText("听原句").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("full-sentence-listen").performClick()
+        composeRule.onNode(hasText("听原句") and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
         composeRule.runOnIdle {
             org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.AnswerAudioRequested), actions)
             state.value = state.value.copy(attemptIndex = 0, plannedRounds = 5)
         }
-        composeRule.onNodeWithText("播放").performClick()
+        composeRule.onNodeWithTag("full-sentence-listen").performClick()
         composeRule.onNodeWithText("要听原句吗？").assertDoesNotExist()
         composeRule.runOnIdle {
             org.junit.Assert.assertEquals(List(2) { FullSentenceSpeakingAction.AnswerAudioRequested }, actions)
+            state.value = state.value.copy(attemptIndex = 4, answerPlaybackActive = true)
+        }
+        composeRule.onNodeWithText("停止播放").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("要听原句吗？").assertDoesNotExist()
+        composeRule.runOnIdle {
+            org.junit.Assert.assertEquals(FullSentenceSpeakingAction.StopAnswerAudio, actions.last())
         }
     }
 
@@ -120,14 +129,13 @@ class FullSentenceSpeakingScreenTest {
         )
         val actions = mutableListOf<FullSentenceSpeakingAction>()
         composeRule.setContent { RlTheme { FullSentenceSpeakingScreen(state, actions::add) } }
-        composeRule.onNodeWithText("播放").assertIsNotEnabled().performClick()
-        composeRule.onNodeWithText("音频播放失败，请点“播放”重试。").assertDoesNotExist()
-        composeRule.onNodeWithText("重新生成示范发音（重新计费）").assertDoesNotExist()
-        composeRule.onNodeWithText("复述完毕").assertIsEnabled().performClick()
+        assertNoPlayback()
+        composeRule.onNodeWithText(composeRule.activity.getString(com.reallanguage.app.R.string.full_sentence_speaking_answer_failed)).assertDoesNotExist()
+        composeRule.onNodeWithText("录完了").assertIsEnabled().performClick()
         org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.FinishedRequested), actions)
     }
 
-    @Test fun readingAttemptLabelIsCenteredAndTheTrailingSentenceArrowIsInTheCurrentRow() {
+    @Test fun readingAttemptAndCountAreCenteredTogetherBesidesThePrompt() {
         val state = FullSentenceSpeakingUiState(
             chapter = FixedLearningChapter("c1", 1, listOf(
                 FixedLearningSentence("s1", "Today is a wonderful day.", "今天是美好的一天。", true),
@@ -136,17 +144,15 @@ class FullSentenceSpeakingScreenTest {
             attemptIndex = 2,
         )
         composeRule.setContent { RlTheme { RlPaperBackground { FullSentenceSpeakingScreen(state) {} } } }
-        assertOriginalLearningHoleRatio(composeRule.onNodeWithTag("learning-round-hole-strip"))
-        val title = composeRule.onNodeWithTag("full-sentence-attempt").assertIsDisplayed()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        title.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) {
-            org.junit.Assert.assertTrue(it(layouts))
-        }
-        val layout = layouts.single()
-        val renderedCenter = (layout.getLineLeft(0) + layout.getLineRight(0)) / 2f
-        org.junit.Assert.assertEquals("The attempt label must be centered inside its green module",
-            layout.size.width / 2f, renderedCenter, 1f)
-        composeRule.onNodeWithTag("learning-current-trailing-arrow").assertIsDisplayed()
+        val badge = composeRule.onNode(fullSpeakingAttempt("英文朗读", 3), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val mode = composeRule.onNodeWithText("英文朗读").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val round = composeRule.onNodeWithText("3 / 5").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val target = composeRule.onNodeWithText("Today is a wonderful day.").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        check(mode.right <= round.left || mode.bottom <= round.top)
+        check(badge.right <= target.left && mode.top >= badge.top && round.bottom <= badge.bottom)
+        val labelCenter = (minOf(mode.left, round.left) + maxOf(mode.right, round.right)) / 2f
+        org.junit.Assert.assertEquals("Mode and round must be centered under the illustration", badge.center.x, labelCenter, badge.width * .05f)
     }
 
     @Test fun bilingualAttemptShowsExplicitEvidenceBoundAiFeedbackInsteadOfAnUnlabelledParagraph() {
@@ -165,15 +171,16 @@ class FullSentenceSpeakingScreenTest {
             ),
         )
         composeRule.setContent { RlTheme { RlPaperBackground { FullSentenceSpeakingScreen(state) {} } } }
-        composeRule.onNodeWithText("本次练习").assertIsDisplayed()
+        composeRule.onNodeWithTag("full-sentence-ai-feedback").assertIsDisplayed()
+        composeRule.onNodeWithText("整句内容完整，表达清楚。").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("AI 反馈置信度：较高 · 仅供本轮练习参考").assertDoesNotExist()
         composeRule.onNodeWithText("词/短语").assertDoesNotExist()
         composeRule.onNodeWithTag("reading-feedback-details-toggle").performScrollTo().performClick()
         listOf("词/短语", "节奏", "完整度", "“wonderful day”  ").forEach { text ->
             composeRule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
         }
-        composeRule.onNodeWithTag("full-sentence-attempt").assertTextEquals("中英跟读 · 第 1 次")
-        composeRule.onNodeWithTag("learning-current-trailing-arrow").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(fullSpeakingAttempt("中英跟读", 1), useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Today is a wonderful day.").performScrollTo().assertIsDisplayed()
         captureAiFeedbackFixtureIfRequested()
     }
 
@@ -204,8 +211,8 @@ class FullSentenceSpeakingScreenTest {
         composeRule.setContent { RlTheme { RlPaperBackground { FullSentenceSpeakingScreen(state, actions::add) } } }
         composeRule.onNodeWithText(composeRule.activity.getString(com.reallanguage.app.R.string.full_sentence_speaking_retry_blocked))
             .performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(state.transcript).assertIsNotEnabled()
-        composeRule.onNodeWithText("播放").assertIsNotEnabled()
+        composeRule.onNodeWithText(state.transcript).assert(!hasSetTextAction())
+        assertNoPlayback()
         composeRule.onNodeWithText("重新录音").assertIsDisplayed().assertIsEnabled().performClick()
         org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.StartRequested), actions)
     }
@@ -220,6 +227,8 @@ class FullSentenceSpeakingScreenTest {
         )
         composeRule.setContent { RlTheme { FullSentenceSpeakingScreen(state) {} } }
         composeRule.onNodeWithTag("full-sentence-scene").assertDoesNotExist()
+        composeRule.onNodeWithText("我寻求了帮助。").assertIsDisplayed()
+        composeRule.onNodeWithText("I asked for help.").assertDoesNotExist()
     }
 
     @Test
@@ -244,7 +253,7 @@ class FullSentenceSpeakingScreenTest {
         } } }
         composeRule.onNodeWithText("学习进度未能保存或恢复，请重试；不会重置已保存轮次。").assertIsDisplayed()
         composeRule.onNodeWithText(state.transcript).assertExists()
-        composeRule.onNodeWithText("播放").assertIsNotEnabled()
+        assertNoPlayback()
         captureSavedPassProgressFixtureIfRequested()
 
         composeRule.onNodeWithText("重试保存").assertIsDisplayed().assertIsEnabled().performClick()
@@ -263,7 +272,7 @@ class FullSentenceSpeakingScreenTest {
 
         composeRule.onNodeWithText("开始复述").assertDoesNotExist()
         composeRule.onNodeWithText("继续").assertIsDisplayed().assertIsEnabled().performClick()
-        composeRule.onNodeWithText("播放").assertIsNotEnabled()
+        assertNoPlayback()
         org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.ContinueAfterEvaluation), actions)
     }
 
@@ -278,22 +287,27 @@ class FullSentenceSpeakingScreenTest {
             finalDecision = null,
             evaluationReceived = false,
             submitting = true,
-        ), "确认转写并判断")
+        ), "处理中")
     }
 
     @Test
     fun shortLargeFontScreenKeepsBothFooterLabelsInsideTheirButtons() {
         val actions = mutableListOf<FullSentenceSpeakingAction>()
+        val retry = savedPassState(progressFailed = true)
+        val state = androidx.compose.runtime.mutableStateOf(retry.copy(
+            finalDecision = SpeakingEvaluationDecision.FAIL, progressFailed = false))
         composeRule.setContent {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(2f, 2f),
             ) { RlTheme { RlPaperBackground {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.requiredSize(640.dp, 360.dp)) {
-                    FullSentenceSpeakingScreen(savedPassState(progressFailed = true), actions::add)
+                    FullSentenceSpeakingScreen(state.value, actions::add)
                 }
             } } }
         }
-        listOf("播放", "重试保存").forEach { label ->
+        saveSpeakingSnapshot("20-large-font") { composeRule.onRoot().captureToImage().asAndroidBitmap() }
+        listOf("暂不练习", "再练一次", "重试保存").forEach { label ->
+            if (label == "重试保存") composeRule.runOnIdle { state.value = retry }
             val text = composeRule.onNodeWithText(label, useUnmergedTree = true)
             text.assertIsDisplayed()
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
@@ -301,6 +315,7 @@ class FullSentenceSpeakingScreenTest {
                 org.junit.Assert.assertTrue(it(layouts))
             }
             val layout = layouts.single()
+            org.junit.Assert.assertEquals("Keep the entire button label together: $label", 1, layout.lineCount)
             val coordinates = text.fetchSemanticsNode().layoutInfo.coordinates
             val origin = coordinates.localToRoot(androidx.compose.ui.geometry.Offset.Zero)
             val clip = coordinates.findRootCoordinates().localBoundingBoxOf(coordinates, clipBounds = true)
@@ -310,7 +325,7 @@ class FullSentenceSpeakingScreenTest {
                 glyphs.all { box -> box.top >= clip.top - 1f && box.bottom <= clip.bottom + 1f &&
                     box.left >= clip.left - 1f && box.right <= clip.right + 1f })
         }
-        composeRule.onNodeWithText("播放").assertIsNotEnabled()
+        assertNoPlayback()
         composeRule.onNodeWithText("重试保存").assertIsEnabled().performClick()
         org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.RetryRequested), actions)
     }
@@ -335,7 +350,7 @@ class FullSentenceSpeakingScreenTest {
             } } }
         }
         val input = composeRule.onNodeWithText(transcript)
-        input.assertIsNotEnabled()
+        input.assert(!hasSetTextAction())
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         input.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) {
             org.junit.Assert.assertTrue(it(layouts))
@@ -343,8 +358,7 @@ class FullSentenceSpeakingScreenTest {
         val layout = layouts.single()
         org.junit.Assert.assertEquals(transcript, layout.layoutInput.text.text)
         org.junit.Assert.assertTrue("The fixture must genuinely wrap to multiple lines", layout.lineCount > 3)
-        val paper = composeRule.onNode(androidx.compose.ui.test.hasScrollAction() and
-            androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasTestTag("full-sentence-workspace")))
+        val paper = composeRule.onNodeWithTag("full-sentence-scroll")
         paper.assertIsDisplayed()
         fun position() = paper.fetchSemanticsNode().config[
             androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
@@ -355,28 +369,9 @@ class FullSentenceSpeakingScreenTest {
             val field = composeRule.onNode(androidx.compose.ui.test.SemanticsMatcher("the same transcript's unmerged coordinates") {
                 it.id == fieldId
             }, useUnmergedTree = true).fetchSemanticsNode()
-            fun descendants(node: androidx.compose.ui.semantics.SemanticsNode): Sequence<androidx.compose.ui.semantics.SemanticsNode> =
-                node.children.asSequence().flatMap { sequenceOf(it) + descendants(it) }
-            val measuredNodes = (sequenceOf(field) + descendants(field)).toList()
-            val textLayers = measuredNodes.drop(1).filter {
-                // The paragraph's real drawing layer may be shorter than its
-                // TextLayoutResult precisely because the field clips it. Do not
-                // exclude that layer before checking its actual clip rectangle.
-                it.children.isEmpty() && it.layoutInfo.width == layout.size.width &&
-                    !it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Text)
-            }
-            // This diagnostic contains only layout numbers and property names, never
-            // Text / EditableText values or the contents of a semantics dump.
-            val coordinateDiagnostic = measuredNodes.joinToString("; ") { node ->
-                "id=${node.id},size=${node.layoutInfo.width}x${node.layoutInfo.height}," +
-                    "children=${node.children.size},keys=${node.config.map { it.key.name }}," +
-                    "bounds=${node.boundsInRoot},origin=${node.layoutInfo.coordinates.localToRoot(androidx.compose.ui.geometry.Offset.Zero)}"
-            }
-            org.junit.Assert.assertEquals(
-                "Resolve the real paragraph origin, not the decorated field's padding: paragraph=${layout.size}, lines=${layout.lineCount}, nodes=[$coordinateDiagnostic]",
-                1, textLayers.size,
-            )
-            val coordinates = textLayers.single().layoutInfo.coordinates
+            // The confirmed transcript is now a plain paragraph, without an editable field's padding.
+            val coordinates = field.layoutInfo.coordinates
+            check(coordinates.size.width == layout.size.width)
             val origin = coordinates.localToRoot(androidx.compose.ui.geometry.Offset.Zero)
             val clip = coordinates.findRootCoordinates().localBoundingBoxOf(coordinates, clipBounds = true)
                 .intersect(paper.fetchSemanticsNode().boundsInRoot)
@@ -421,8 +416,8 @@ class FullSentenceSpeakingScreenTest {
                 range.value() >= range.maxValue() - 1f)
         }
         org.junit.Assert.assertTrue("The last line's actual glyph boxes must fit the clipped paper, not just exist in semantics: ${visibility.second}", visibility.first)
-        input.assertIsNotEnabled()
-        composeRule.onNodeWithText("播放").assertIsNotEnabled()
+        input.assert(!hasSetTextAction())
+        assertNoPlayback()
         val retry = composeRule.onNodeWithText("重试保存").assertIsDisplayed().assertIsEnabled()
         org.junit.Assert.assertTrue("The retry control must remain a usable touch target", retry.fetchSemanticsNode().boundsInRoot.height >= 72f)
         retry.performClick()
@@ -449,7 +444,7 @@ class FullSentenceSpeakingScreenTest {
             currentFocusSentenceId = "s1", attemptIndex = 4, submitting = true,
         )
         composeRule.setContent { RlTheme { FullSentenceSpeakingScreen(state) {} } }
-        composeRule.onNodeWithText("播放").assertIsNotEnabled()
+        assertNoPlayback()
     }
 
     @Test
@@ -478,10 +473,16 @@ class FullSentenceSpeakingScreenTest {
 
         composeRule.onNodeWithTag("full-sentence-workspace").assertIsDisplayed()
         composeRule.onNodeWithTag("full-sentence-attempt").assertIsDisplayed()
-        composeRule.onNodeWithText("正在收音").assertIsDisplayed()
-        composeRule.onNodeWithText("识别结果（可修改）").assertIsDisplayed()
-        composeRule.onNodeWithText("复述完毕").assertIsDisplayed().performClick()
-        assert(actions == listOf(FullSentenceSpeakingAction.FinishedRequested))
+        composeRule.onNodeWithTag("full-sentence-recording-status").assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction()).assertDoesNotExist()
+        composeRule.onNodeWithText("录完了").assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.FinishedRequested), actions)
+    }
+
+    private fun assertNoPlayback() {
+        composeRule.onNodeWithTag("full-sentence-listen").assertDoesNotExist()
+        composeRule.onNodeWithText("听原句").assertDoesNotExist()
+        composeRule.onNodeWithText("重新生成示范发音（重新计费）").assertDoesNotExist()
     }
 
     private fun savedPassState(progressFailed: Boolean) = FullSentenceSpeakingUiState(
@@ -492,7 +493,7 @@ class FullSentenceSpeakingScreenTest {
         )),
         currentFocusSentenceId = "screen-only-focus",
         attemptIndex = 4,
-        transcript = "But in the end, I worked up the courage to explain my idea clearly.",
+        transcript = "In the end, I worked up the courage to clearly explain my idea.",
         transcriptReadyForConfirmation = true,
         evaluationReceived = true,
         finalDecision = SpeakingEvaluationDecision.PASS,
@@ -510,8 +511,9 @@ class FullSentenceSpeakingScreenTest {
             FullSentenceSpeakingScreen(state, actions::add)
         } } }
         val transcript = composeRule.onNodeWithText(state.transcript)
-        transcript.performScrollTo().assertIsDisplayed().assertIsNotEnabled().performClick()
-        composeRule.onNodeWithText("播放").assertIsNotEnabled().performClick()
+        transcript.performScrollTo().assertIsDisplayed().assert(!hasSetTextAction())
+        composeRule.onNode(hasSetTextAction()).assertDoesNotExist()
+        assertNoPlayback()
         val primary = composeRule.onNodeWithText(primaryText).assertIsDisplayed()
         if (primaryEnabled) primary.assertIsEnabled() else primary.assertIsNotEnabled().performClick()
         org.junit.Assert.assertTrue("Readability must not unlock transcript editing or audio playback", actions.isEmpty())
@@ -522,11 +524,9 @@ class FullSentenceSpeakingScreenTest {
         val layout = layouts.single()
         org.junit.Assert.assertEquals(state.transcript, layout.layoutInput.text.text)
         val color = layout.layoutInput.style.color
-        // An unresolved layout color is not a product-color failure; it requires pixel ROI evidence.
-        org.junit.Assume.assumeTrue("Resolved text color unavailable: glyph ROI validation is required",
-            color != androidx.compose.ui.graphics.Color.Unspecified)
-        org.junit.Assert.assertTrue("Disabled transcript must retain opaque Ink or TextSecondary, actual=$color",
+        org.junit.Assert.assertTrue("Read-only transcript must retain an opaque text color, actual=$color",
             color == com.reallanguage.app.core.designsystem.RlColor.Ink ||
+                color == com.reallanguage.app.core.designsystem.RlColor.Primary ||
                 color == com.reallanguage.app.core.designsystem.RlColor.TextSecondary)
     }
 
@@ -551,8 +551,8 @@ class FullSentenceSpeakingScreenTest {
             .getString("speakingRetrySnapshot") ?: return
         require(requested == "after")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("full-sentence-attempt").assertTextEquals("英文朗读 · 第 3 次")
-        composeRule.onNodeWithTag("learning-current-trailing-arrow").assertIsDisplayed()
+        composeRule.onNode(fullSpeakingAttempt("英文朗读", 3), useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Today is a wonderful day.").assertIsDisplayed()
         composeRule.onNodeWithTag("learning-header-exit").assertIsDisplayed()
         composeRule.onNodeWithText("重试").assertIsDisplayed()
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
@@ -602,7 +602,7 @@ class FullSentenceSpeakingScreenTest {
         fun visibleStateBounds(text: String): Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect> {
             composeRule.onNodeWithText(text).assertIsDisplayed()
             composeRule.onNode(primaryMatcher).assertIsDisplayed()
-            composeRule.onNodeWithTag("full-sentence-attempt").assertTextEquals("独立复述 · 第 5 次")
+            composeRule.onNode(fullSpeakingAttempt("独立复述", 5), useUnmergedTree = true).assertIsDisplayed()
             return composeRule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot to
                 composeRule.onNode(primaryMatcher).fetchSemanticsNode().boundsInRoot
         }
@@ -657,7 +657,7 @@ class FullSentenceSpeakingScreenTest {
             transcript = "", transcriptReadyForConfirmation = true,
         )
         composeRule.setContent { RlTheme { RlPaperBackground { FullSentenceSpeakingScreen(state, actions::add) } } }
-        composeRule.onNodeWithText("确认转写并判断").assertIsNotEnabled()
+        composeRule.onNodeWithText("确认并判断").assertIsNotEnabled()
         composeRule.onNodeWithTag("full-sentence-rerecord").performScrollTo()
             .assertIsDisplayed().assertIsEnabled().performClick()
         org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.RetryRequested), actions)
@@ -686,10 +686,10 @@ class FullSentenceSpeakingScreenTest {
         check(layouts.single().getLineEnd(0) >= 8) { "Feedback must not collapse into one-character columns" }
         composeRule.onNodeWithText("暂不练习").assertIsDisplayed().assertIsEnabled()
         val stopBounds = composeRule.onNodeWithText("暂不练习").fetchSemanticsNode().boundsInRoot
-        val playBounds = composeRule.onNodeWithText(composeRule.activity.getString(com.reallanguage.app.R.string.full_sentence_speaking_play_answer)).fetchSemanticsNode().boundsInRoot
+        assertNoPlayback()
         val retryBounds = composeRule.onNodeWithText(composeRule.activity.getString(com.reallanguage.app.R.string.full_sentence_speaking_retry)).fetchSemanticsNode().boundsInRoot
-        check(kotlin.math.abs(stopBounds.center.y - playBounds.center.y) < 3f && kotlin.math.abs(stopBounds.center.y - retryBounds.center.y) < 3f)
-        check(stopBounds.right < playBounds.left && playBounds.right < retryBounds.left)
+        check(kotlin.math.abs(stopBounds.center.y - retryBounds.center.y) < 3f)
+        check(stopBounds.right < retryBounds.left)
         val inst = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         inst.uiAutomation.takeScreenshot()!!.let { bitmap ->
             java.io.File(inst.targetContext.filesDir, "retelling-failure-stop.png").outputStream().use {

@@ -55,7 +55,44 @@ data class SpeakingEvaluationCandidate(
     val coreMeaningRecognizable: Boolean,
     val pronunciationIntelligible: Boolean,
     val feedbackZh: String,
-)
+    val transcriptMeaningZh: String? = null,
+    val transcriptErrorText: String? = null,
+) {
+    /** Optional coaching cannot change the assessment or block delivery of a paid result. */
+    fun verifiedFor(transcript: String): SpeakingEvaluationCandidate {
+        if (transcriptMeaningZh == null && transcriptErrorText == null) return this
+        val failed = decision == SpeakingEvaluationDecision.FAIL
+        return copy(
+            transcriptMeaningZh = transcriptMeaningZh?.trim()?.takeIf { text ->
+                failed && text.length in 1..2000 && text.any { it in '\u3400'..'\u9fff' } &&
+                    !invalidText.containsMatchIn(text)
+            },
+            transcriptErrorText = transcriptErrorText?.trim()?.takeIf {
+                failed && transcript.errorRange(it) != null
+            },
+        )
+    }
+}
+
+private val invalidText = Regex("""[\r\n\p{Cs}]""")
+
+/** Kotlin and Compose use UTF-16 offsets. Only mark one exact, whole, unambiguous quote. */
+internal fun String.errorRange(quote: String): IntRange? {
+    if (quote.length !in 1..120 || invalidText.containsMatchIn(quote) ||
+        !quote.first().isLetterOrDigit() || !quote.last().isLetterOrDigit()) return null
+    fun wordPart(c: Char?) = c != null && (c.isLetterOrDigit() || c in "_'’-")
+    var match: IntRange? = null
+    var start = indexOf(quote)
+    while (start >= 0) {
+        val end = start + quote.length
+        if (!wordPart(getOrNull(start - 1)) && !wordPart(getOrNull(end))) {
+            if (match != null) return null
+            match = start until end
+        }
+        start = indexOf(quote, start + 1)
+    }
+    return match
+}
 
 sealed interface SpeakingEvaluationResult {
     data class Ready(
@@ -106,6 +143,11 @@ interface FullSentenceSpeakingRepository {
     suspend fun restoreAttempt(sentenceId: String, attemptIndex: Int): FullSpeakingRecovery = FullSpeakingRecovery.None
     suspend fun prepareCapture(sentenceId: String, attemptIndex: Int): Boolean = true
     fun currentRecordingId(): String? = null
+    /** An explicit re-record or a practice-only comparison releases unsubmitted ASR evidence. */
+    suspend fun discardTranscription(recordingId: String?): Boolean {
+        cancelCapture()
+        return true
+    }
     fun startCapture(): Boolean
     fun cancelCapture()
     fun hasPendingTranscriptionRetry(): Boolean = false

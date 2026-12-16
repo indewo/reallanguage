@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>首次设置、每日提醒与学习目标整理 · RealLanguage 交互设计稿</title>
+<style>
+@font-face{font-family:RL;src:url("../../../apps/android/app/src/main/res/font/source_serif_4_variable.ttf");font-weight:200 900}
+@font-face{font-family:RLcn;src:url("../../../apps/android/app/src/main/res/font/noto_serif_sc_variable.ttf");font-weight:200 900}
+:root{
+  --ink:#071a33;--blue:#435f77;--rust:#ac5037;--olive:#50664a;--soft:#52616a;
+  --rule:#cbbca5;--paper:#fffaf0;--family:RL,RLcn,"Songti SC",SimSun,serif;
+  color:var(--ink);font-family:var(--family);background:#e2dacc;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,p,figure{margin:0}
+body{display:grid;place-items:center;width:100vw;height:100dvh;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{display:flex;align-items:center;justify-content:center;gap:.46em;background:none;border:0;padding:0;white-space:nowrap;font-weight:630;cursor:pointer;touch-action:manipulation}
+button:disabled{cursor:default}
+button:active:enabled{transform:translateY(1px)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+svg{width:1.22em;height:1.22em;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
+#device{
+  position:absolute;display:grid;place-items:center;width:100vw;height:100dvh;container-type:size;
+  background:#f6eee2 url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_paper_background.png") center/cover;
+  overflow:hidden;
+}
+#board{
+  --u:min(1cqw,2.22cqh);--hit:max(48px,calc(5.45 * var(--u)));
+  width:min(100%,104em);height:min(100%,54em);padding:0 3.6em;display:grid;
+  grid-template-rows:8.4em minmax(0,1fr) 8.8em;gap:.4em;
+  font-size:var(--u);font-weight:500;
+}
+header,footer{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.brand{font-size:2.85em;font-weight:540;letter-spacing:-.04em}
+h1{font-size:3em;font-weight:730;line-height:1.2;letter-spacing:.04em;position:relative;margin-bottom:.45em}
+h1:after{content:"";position:absolute;inset:100% -8% auto;height:.58em;background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_handdrawn_terracotta_underline.png") center/100% 100% no-repeat}
+.progress{display:grid;gap:.3em;justify-items:stretch;font-size:max(13px,1.58em);font-weight:580;justify-self:end;min-height:var(--hit);align-content:center;line-height:1.3}
+.progress small{font:inherit;font-weight:510;margin-inline-start:1em;color:var(--soft);font-variant-numeric:tabular-nums}
+.ticks{display:flex;gap:.25em}
+.ticks:before,.ticks:after{content:"";flex:1;height:max(3px,.22em);background:var(--rust);border-radius:2em}
+.ticks:after{background:#cfc6b7}
+[data-page=voice] .ticks:before{background:var(--blue)}
+[data-page=voice] .ticks:after{background:var(--rust)}
+.sheet{
+  position:relative;isolation:isolate;display:grid;grid-template-columns:32% minmax(0,1fr);
+  padding:0 3.8em 0 2.45em;min-height:0;
+}
+.sheet:before{
+  content:"";position:absolute;z-index:-2;inset:0;
+  background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_practice_paper.png") center/103.5% 107% no-repeat;
+}
+.sheet:after{
+  content:"";position:absolute;z-index:-1;inset:.4em .45em .55em .1em;
+  background:
+    radial-gradient(circle at center,#d5c6b0 0 .28em,#e1d4bf .31em,transparent .39em) 0 0/2.35em 2.53em repeat-y,
+    linear-gradient(#bf786048,#bf786048) 2.35em 0/max(.6px,.065em) 100% no-repeat,
+    repeating-linear-gradient(transparent 0 calc(3em - max(.6px,.067em)),#aa967819 0 3em) right center / calc(100% - 2.35em) 100% no-repeat;
+}
+figure{position:relative;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.35em;padding:1.9em 1.2em}
+figure:after{content:"";position:absolute;right:0;top:12%;bottom:12%;border-right:max(.6px,.067em) solid #c3af9190}
+figure img{display:block;width:93%;height:15.9em;object-fit:contain;min-height:0}
+figcaption{font-size:max(14px,1.78em);line-height:1.58;text-align:center;letter-spacing:.01em;text-wrap:balance}
+figcaption em{font-style:normal;color:var(--rust);font-weight:660}
+.fields,.notice{padding:1.25em 0 1.4em 3.8em;display:grid;align-content:safe center;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#bbaa92 transparent;overscroll-behavior:contain}
+.line{display:grid;grid-template-columns:30% 1fr;align-items:center;min-height:7.8em;padding:.6em .3em}
+.line+.line{border-top:max(.6px,.07em) solid #ccbca3ba}
+.label{font-size:max(15px,2em);font-weight:650;line-height:1.45}
+.label small{font-size:.85em;font-weight:530;color:var(--soft);display:block}
+.choices{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1.2em;align-items:center}
+.choice,.level{position:relative;display:grid;min-height:var(--hit);align-items:center;cursor:pointer}
+input[type=radio]{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:inherit}
+.choice span{display:flex;align-items:center;justify-content:center;gap:.54em;border:1px solid #c3b59f;background:#fffcf5c4;border-radius:.42em;font-size:max(14px,1.84em);height:2.47em}
+.choice span:before{content:"";width:.86em;height:.86em;border-radius:50%;border:max(1px,.075em) solid #918670;background:#fffdf6}
+.choice :checked:enabled+span{background:#e7ede283;border-color:#75876b;color:#394e34;font-weight:660}
+.choice :checked:enabled+span:before{background:radial-gradient(circle,#50664a 0 45%,#fffdf6 50%);border-color:#50664a}
+.choice :focus-visible+span,.level :focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
+.line:has(:disabled){color:#827f75}
+.choice :disabled+span{opacity:.62;cursor:default;background:#f6f1e8;border-color:#cdc6bb}
+.scale{position:relative;display:grid;grid-template-columns:repeat(5,1fr);align-items:center}
+.scale:before{content:"";position:absolute;inset:calc(var(--hit)/2) 10% auto;border-top:max(1px,.11em) solid #bbae94}
+.level{place-items:center}
+.level span{display:grid;place-items:center;font-size:max(15px,2em);line-height:1;border-radius:50%;border:1px solid #ac9f89;background:#fffaf1;width:1.86em;height:1.86em;z-index:1;pointer-events:none}
+.level :checked+span{background:var(--blue);border-color:#344f67;color:white;box-shadow:0 0 0 .13em #fffbf2,0 0 0 .18em #506b7eab;font-weight:680}
+.ends{grid-column:1/-1;display:grid;grid-template-columns:20% 20%;justify-content:space-between;text-align:center;color:var(--soft);font-size:max(12px,1.46em);line-height:1.4;white-space:nowrap}
+.reference{display:flex;gap:.6em;align-items:center;color:var(--blue);border-bottom:1px solid #8e8069;padding:0 .4em}
+.reference:focus-within{border-color:var(--blue);box-shadow:0 1px var(--blue)}
+.reference svg{font-size:1.52em}
+.reference input{border:none;background:none;min-width:0;width:100%;padding:.55em 0;font-size:max(16px,1.85em);color:var(--ink);min-height:max(42px,2.6em)}
+.reference input:focus-visible{outline:none}
+.reference input::placeholder{color:#726d5e;font-weight:450}
+.notice{gap:1.85em}
+.intro{font-size:max(15px,1.96em);line-height:1.65;text-wrap:pretty}
+.intro strong{display:block;font-size:1.23em;font-weight:650}
+.intro strong b{color:var(--rust)}
+.timeline{display:grid;grid-template-columns:repeat(3,1fr);position:relative;margin-inline:4em;justify-content:space-between;align-items:center}
+.timeline:before{content:"";position:absolute;inset:auto 15% calc(50% + 1.37em);border-top:1px dashed #a49a86}
+.moment{display:grid;gap:.45em;justify-items:center;font-size:max(13px,1.58em);line-height:1.3}
+.moment svg{position:relative;font-size:1.72em;color:var(--olive);stroke-width:1.55;background:#fcfaf3;box-shadow:0 0 0 .33em #fcfaf3}
+.permission{display:flex;align-items:center;gap:.65em;font-size:max(13px,1.55em);line-height:1.55;color:var(--soft);border-top:1px solid #cfbea4aa;padding-top:.9em}
+.permission svg{color:var(--blue)}
+#board[data-page=processing]{grid-template-rows:8.4em minmax(0,1fr) 2.75em}
+.processing h1{grid-column:2}
+.processing .brand{display:none}
+.processing figure img{height:21em}
+.processing figcaption:empty{display:none}
+.stages{margin:0;list-style:none}
+.stages li{min-height:7.6em;padding:1.3em .3em;display:flex;align-items:center;gap:1.6em;color:var(--blue)}
+.stages li+li{border-top:max(.6px,.07em) solid #ccbca3ba}
+.stages li:first-child{color:var(--olive)}
+.stages li:nth-child(2){color:var(--rust)}
+.stages li strong{color:var(--ink);font-weight:550;font-size:max(16px,2.18em)}
+.stages li:nth-child(2) strong{font-weight:700}
+.stages li span{margin-inline-start:auto;font-size:max(15px,1.75em)}
+.stages svg{font-size:max(20px,2.3em)}
+.working{display:grid;position:relative;place-content:center}
+.working:after{content:"";position:absolute;inset:-12%;border-radius:50%;border:max(1.5px,.2em) solid #ac50372d;border-top-color:var(--rust);animation:turn 1.2s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.working:after{animation:none}}
+.processing .ticks:before{background:var(--blue)}
+.processing .ticks:after{background:var(--rust)}
+.processing .ticks{min-width:9em}
+.processing .ticks i{order:1;flex:1;background:#cfc6b7;border-radius:3px}
+#noticeText{color:var(--rust);font-size:max(14px,1.7em);text-align:center}
+footer{display:flex;gap:1.22em;justify-content:end;padding-top:.2em}
+footer button{min-height:max(44px,2.74em);font-size:max(15px,1.83em)}
+.back{margin-inline-end:auto;justify-content:start;min-width:6em}
+.action{border:1px solid #b7a990;border-radius:.41em;background:#fffaf163;min-width:7.2em;padding:.46em 1.08em}
+.primary{min-width:10.1em;background:#ac5037;color:var(--paper);border-color:#a55038;box-shadow:0 .1em .14em #5531251f}
+.primary:disabled{background:#e1d9cd;color:#656666;border-color:transparent;box-shadow:none}
+@media(hover:hover){.choice:hover :enabled+span,.level:hover :enabled+span{border-color:var(--blue)}button:enabled:hover{filter:brightness(1.09)}}
+@container (max-width:740px){
+  #board{padding-inline:2.7em}
+  .sheet{padding-right:2.6em;grid-template-columns:31% minmax(0,1fr)}
+  .fields,.notice{padding-left:2.8em}
+  .line{min-height:8.15em;padding-block:.32em}
+  .ends{font-size:12px}
+  .permission{font-size:12px}
+  .notice{gap:1.3em}
+  figcaption{font-size:13px}
+  [data-page=expression] figcaption br{display:none}
+  [data-page=expression] figcaption span{display:inline-block}
+}
+@container (max-aspect-ratio: 1/1){
+  #board{--u:1cqw;height:100%;grid-template-rows:16em minmax(0,1fr) auto;gap:2em;padding:2em 4em 4em}
+  .brand{font-size:4.1em}.progress{font-size:12px}.progress small{margin-left:.45em}
+  h1{font-size:5.7em}
+  .sheet{grid-template-columns:100%;grid-template-rows:auto auto;align-content:safe center;overflow:auto;padding:6em 5em 7em 9em}
+  .sheet:after{background-size:4em 5em,1px 100%,calc(100% - 4em) 100%;background-position:left,4em 0,right}
+  figure{padding:1em;gap:3em}
+  figure:after{display:none}
+  figure img{height:32em}
+  figcaption{font-size:max(14px,3.7em)}
+  .fields,.notice{padding:5em .45em 0;gap:3em;overflow:visible}
+  .line{grid-template-columns:1fr;gap:1em;padding-block:2em}
+  .label small{display:inline;margin-left:.44em}
+  .label{font-size:max(16px,4.5em)}
+  .choices{gap:3em}
+  .reference svg{font-size:4em}
+  .intro strong{font-size:1.13em}
+  .timeline:before{bottom:calc(50% + 12px)}
+  .permission{font-size:13px}
+  #board[data-page=processing]{grid-template-rows:16em minmax(0,1fr) auto}
+  .processing h1{font-size:5em;white-space:nowrap}
+  .processing .progress{font-size:11px}
+  .processing .progress .phase,.processing .ticks{display:none}
+  .processing .brand{display:block;visibility:hidden;width:0}
+  .processing figure img{height:42em}
+  .stages li{min-height:16em;gap:3em}
+  #noticeText{order:-1;width:100%}
+  footer{flex-wrap:wrap;gap:2em}
+  footer .action{min-width:0;padding-inline:.82em}
+  .back{min-width:0}
+}
+@container (max-height:290px) and (orientation:landscape){
+  #board,#board[data-page=processing]{--u:min(1cqw,8px);grid-template-rows:0 minmax(0,1fr) 46px}
+  header{visibility:hidden}
+  .sheet{grid-template-columns:1fr}
+  figure{display:none}
+  .fields,.notice{padding-block:1em}
+}
+dialog{width:min(92vw,480px);max-height:92dvh;border:1px solid var(--rule);border-radius:12px;background:#fcf8ef;padding:24px;color:var(--ink);box-shadow:0 6px 30px #392d2238}
+dialog::backdrop{background:#1a1c1a66}
+dialog h2{font-size:21px}
+dialog .close{position:absolute;top:12px;right:12px;width:44px;height:44px}
+dialog nav{display:flex;gap:10px;flex-wrap:wrap;margin-block:16px}
+dialog nav button{font-size:15px;flex:1;min-height:43px;min-width:100px}
+dialog [aria-current=page]{background:var(--blue);color:white;border-color:var(--blue)}
+dialog label{display:flex;gap:12px;align-items:center}
+dialog select{min-width:0;flex:1;border-radius:5px;border:1px solid #baa88e;padding:9px;background:#fffdf7}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-8-8 8 8-8 8"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M12 3V2m-8 16h16c-2-2-2-5-2-8a6 6 0 0 0-12 0c0 3 0 6-2 8Zm6 3q2 2 4 0"/></symbol>
+  <symbol id="pen" viewBox="0 0 24 24"><path d="M15 5 5 15l-1 5 5-1L20 8q2-2 0-4t-4 0Zm-1 1 4 4"/></symbol>
+</svg>
+<div id="device">
+<main id="board">
+  <header>
+    <span class="brand" lang="en">RealLanguage</span>
+    <h1 id="title"></h1>
+    <button class="progress" id="preview" title="切换页面和尺寸（V）" aria-haspopup="dialog">
+      <span><span class="phase">首次设置</span><small id="step"></small></span>
+      <span class="ticks"><i></i></span>
+    </button>
+  </header>
+  <section class="sheet" aria-labelledby="title">
+    <figure>
+      <img id="art" alt="">
+      <figcaption id="caption"></figcaption>
+    </figure>
+    <form class="fields" id="expression" autocomplete="off">
+      <div class="line" role="group" aria-labelledby="tone">
+        <span id="tone" class="label">正式／随意程度</span>
+        <div class="scale" data-group="formality">
+          <div class="ends"><span>更正式</span><span>更随意</span></div>
+        </div>
+      </div>
+      <div class="line" role="group" aria-labelledby="slang">
+        <span id="slang" class="label">使用俚语</span>
+        <div class="choices" data-group="slang" data-labels="不使用,适量使用"></div>
+      </div>
+      <label class="line">
+        <span class="label">表达风格<small>AI 角色参考</small></span>
+        <span class="reference"><svg aria-hidden="true"><use href="#pen"/></svg><input type="text" name="style" placeholder="选填"></span>
+      </label>
+    </form>
+    <form class="fields" id="voice" autocomplete="off" hidden>
+      <div class="line" role="group" aria-labelledby="sound">
+        <span class="label" id="sound">语音开关</span>
+        <div class="choices" data-group="sound" data-labels="关闭,开启"></div>
+      </div>
+      <div class="line" role="group" aria-labelledby="auto">
+        <span class="label" id="auto">自动播放</span>
+        <div class="choices" data-group="auto" data-labels="关闭,开启"></div>
+      </div>
+      <div class="line" role="group" aria-labelledby="speed">
+        <span class="label" id="speed">语速</span>
+        <div class="scale" data-group="speed">
+          <div class="ends"><span>更慢</span><span>更快</span></div>
+        </div>
+      </div>
+    </form>
+    <div class="notice" id="reminder" hidden>
+      <p class="intro"><strong>RealLanguage 每天<b>最多提醒一次</b>，</strong>用于提示你继续未完成的学习或开始今天的回顾。</p>
+      <div class="timeline">
+        <span class="moment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15a6 6 0 1 1 12 0M3 15h18M6 19h12M12 3v2M4 7l1.6 1.6M20 7l-1.6 1.6"/></svg>早晨</span>
+        <span class="moment"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.3"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6m12.8 12.8L20 20M4 20l1.6-1.6M18.4 5.6 20 4"/></svg>白天</span>
+        <span class="moment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3A9 9 0 1 0 21 14 9 9 0 0 1 10 3ZM18 3v5m2.5-2.5h-5"/></svg>晚上</span>
+      </div>
+      <p class="permission"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Zm-4 9 3 3 5-5"/></svg>开启后，系统才会请求通知权限。你可以随时在设置中关闭。</p>
+    </div>
+    <ol class="fields stages" id="processing" hidden>
+      <li>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="m7.8 12 3 3 5.8-6"/></svg>
+        <strong>分析重点句</strong><span>已完成</span>
+      </li>
+      <li aria-current="step">
+        <div class="working"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7c-2-1.8-5-2.5-8-2v13c3-.6 6 .2 8 2 2-1.8 5-2.6 8-2V5c-3-.5-6 .2-8 2v13"/></svg></div>
+        <svg class="failed" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M12 7v6m0 3v.25"/></svg>
+        <strong>提取词汇与句式</strong><span id="status"></span>
+      </li>
+      <li>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M1 12h3m16 0h3M12 1v3m0 16v3"/></svg>
+        <strong>整理学习目标</strong><span>待处理</span>
+      </li>
+    </ol>
+  </section>
+  <footer>
+    <button class="back" id="back" hidden><svg aria-hidden="true" style="transform:rotate(180deg)"><use href="#arrow"/></svg><span>返回</span></button>
+    <span id="noticeText" hidden></span>
+    <button class="action" id="later" hidden>暂不开启</button>
+    <button class="action primary" id="next"></button>
+  </footer>
+</main>
+</div>
+<dialog id="picker" aria-labelledby="previewTitle">
+  <h2 id="previewTitle">设计预览</h2>
+  <button class="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+  <nav aria-label="切换页面"></nav>
+  <label>画面尺寸
+    <select id="size">
+      <option value="auto">跟随窗口</option>
+      <option value="800x360">2400 × 1080 · 3 倍屏</option>
+      <option value="740x360">2220 × 1080 · 3 倍屏</option>
+      <option value="667x320">1334 × 640 · 2 倍屏</option>
+      <option value="1024x600">1024 × 600</option>
+      <option value="390x844">390 × 844 · 竖屏</option>
+    </select>
+  </label>
+</dialog>
+<script>
+const $ = selector => document.querySelector(selector);
+const target = {
+  title:'正在整理学习目标',step:'2 / 3',panel:'processing',
+  image:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_processing_index_cards.webp'
+};
+const pages = {
+  expression: {
+    title:'表达基础',step:'1 / 2',action:'继续',
+    image:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_v73_auth_collage.png',
+    caption:'告诉我们，<br>你希望英语<span>听起来是什么样子。</span>'
+  },
+  voice: {
+    title:'语音设置',step:'2 / 2',action:'完成设置',
+    image:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_voice_reel_unit.png',
+    caption:'选择喜欢的声音，<br>让英语更自然地进入生活。'
+  },
+  reminder: {
+    title:'每日提醒',action:'开启提醒',
+    image:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_daily_reminder_calendar_collage_v2.png',
+    caption:'<em>每天一次，</em><br>轻轻把学习带回来'
+  },
+  processing:{...target,label:'整理学习目标'},
+  failed:{...target,label:'整理失败',title:'学习目标整理失败',error:'未能完成整理',action:'重试'},
+  reconcile:{...target,label:'费用核对',title:'学习目标整理失败',error:'费用待核对',action:'检查恢复状态'}
+};
+const picker = $('#picker'), next = $('#next'), device = $('#device'), size = $('#size');
+let current;
+for (const group of document.querySelectorAll('[data-group]')) {
+  const {group:name,labels} = group.dataset;
+  const choices = labels?.split(',') ?? [1,2,3,4,5];
+  group.insertAdjacentHTML('afterbegin',choices.map((text,i) =>
+    '<label class="'+(labels?'choice':'level')+'"><input type="radio" name="'+name+'" value="'+(labels?i:i+1)+'"><span>'+text+'</span></label>'
+  ).join(''));
+}
+function validate() {
+  const sound = $('#voice').elements.sound.value;
+  for (const item of $('#voice').elements.auto) item.disabled = sound !== '1';
+  const values = new FormData($('#voice'));
+  const basics = new FormData($('#expression'));
+  next.disabled = current === 'expression' ? !(basics.has('formality') && basics.has('slang'))
+    : current === 'voice' ? !(sound && values.has('speed') && (sound === '0' || values.has('auto'))) : false;
+}
+function show(key) {
+  current = key;
+  const page = pages[key];
+  const processing = page.panel === 'processing';
+  $('#board').dataset.page = key;
+  $('#board').classList.toggle('processing',processing);
+  $('.phase').textContent = processing ? '学习目标' : '首次设置';
+  $('#title').textContent = page.title;
+  $('#step').textContent = page.step || '';
+  $('#preview').hidden = !page.step;
+  $('#caption').innerHTML = page.caption || '';
+  $('#art').src = page.image;
+  $('footer').hidden = key === 'processing';
+  $('#back').hidden = key === 'expression';
+  $('#back span').textContent = processing ? '返回修改表达' : '返回';
+  $('#later').hidden = key !== 'reminder';
+  $('#noticeText').hidden = !page.error;
+  $('#noticeText').textContent = page.error || '';
+  $('.working').hidden = !!page.error;
+  $('.failed').toggleAttribute('hidden',!page.error);
+  $('#status').textContent = page.error ? '未完成' : '正在整理';
+  next.innerHTML = key === 'reminder' ? '<svg aria-hidden="true"><use href="#bell"/></svg>'+page.action :
+    processing ? page.action || '' : page.action+'<svg aria-hidden="true"><use href="#arrow"/></svg>';
+  for (const panel of document.querySelectorAll('.sheet > [id]')) panel.hidden = panel.id !== (page.panel || key);
+  for (const button of picker.querySelectorAll('nav button')) {
+    button.setAttribute('aria-current',button.value === key ? 'page' : 'false');
+  }
+  validate();
+}
+function openPreview(done=false) {
+  $('#previewTitle').textContent = done ? '本次预览结束' : '设计预览';
+  picker.showModal();
+}
+function resize() {
+  if (size.value === 'auto') return device.removeAttribute('style');
+  const [width,height] = size.value.split('x').map(Number);
+  device.style.width = width+'px';
+  device.style.height = height+'px';
+  device.style.transform = 'scale('+Math.min(innerWidth/width,innerHeight/height)+')';
+}
+for (const [key,page] of Object.entries(pages)) {
+  const button = document.createElement('button');
+  button.value = key;
+  button.className = 'action';
+  button.textContent = page.label || page.title;
+  button.onclick = () => { picker.close(); show(key); };
+  picker.querySelector('nav').append(button);
+}
+for (const form of document.forms) {
+  form.onchange = validate;
+  form.onsubmit = event => { event.preventDefault(); if (!next.disabled) next.click(); };
+}
+$('#preview').onclick = () => openPreview();
+$('#title').ondblclick = () => openPreview();
+$('#back').onclick = () => current === 'voice' ? show('expression') : openPreview(true);
+$('#later').onclick = () => openPreview(true);
+next.onclick = () => {
+  if (current === 'reminder') return openPreview(true);
+  if (pages[current].panel === 'processing') return show('processing');
+  show(current === 'expression' ? 'voice' : 'reminder');
+};
+picker.querySelector('.close').onclick = () => picker.close();
+size.onchange = () => { resize(); picker.close(); };
+window.addEventListener('resize',resize);
+document.addEventListener('keydown',event => {
+  if (event.target.matches('input[type=text],select') || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key.toLowerCase() === 'v') picker.open ? picker.close() : openPreview();
+});
+show(Object.hasOwn(pages,location.hash.slice(1)) ? location.hash.slice(1) : 'expression');
+</script>
+</body>
+</html>

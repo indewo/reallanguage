@@ -1,5 +1,7 @@
 # 练习与整句会说复验
 
+12 月 17 日已将整句会说交互稿落到 Android，详见[新版实现、手机连测和配套改稿](FULL_SENTENCE_SPEAKING_VALIDATION_2026-12-17.md)。下文保留 12 月 16 日的验证范围。
+
 2026-12-16，分支 `codex/android-feedback-fixes-20261116`，基线 `e3600a06fc44b196c2a816a83820826ea53b6c9a`。承接 [12 月 14 日验证记录](TRANSLATION_AND_PRACTICE_VALIDATION_2026-12-14.md)。本轮修改 Android 客户端、测试与评审稿，未改公网服务。已交付测试，待用户验收。
 
 ## 页面增量

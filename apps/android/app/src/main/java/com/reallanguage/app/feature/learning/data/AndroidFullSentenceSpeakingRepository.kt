@@ -57,6 +57,8 @@ class AndroidFullSentenceSpeakingRepository(
     override suspend fun prepareCapture(sentenceId: String, attemptIndex: Int): Boolean =
         durable?.prepare(sentenceId, attemptIndex) ?: true
     override fun currentRecordingId(): String? = durable?.recordingId()
+    override suspend fun discardTranscription(recordingId: String?): Boolean =
+        durable?.discardTranscription(recordingId) ?: super.discardTranscription(recordingId)
 
     private class TrainingAttempt(
         val generation: Long,
@@ -294,7 +296,7 @@ class AndroidFullSentenceSpeakingRepository(
                 }
                 return SpeakingEvaluationResult.Failed
             }
-            val result = codec.evaluationResult(response.body)
+            val result = codec.evaluationResult(response.body, evaluation.confirmedTranscript)
             currentCoroutineContext().ensureActive()
             return synchronized(this) {
                 if (!isCurrent(current)) SpeakingEvaluationResult.Failed
@@ -416,6 +418,11 @@ interface FullSentenceSpeakingWireCodec {
     fun transcriptionResult(body: String): SpeakingTranscriptionResult
     fun evaluationRequest(chapterId: String, sentenceId: String, targetTextEn: String, confirmedTranscript: String, answerAudioPlayed: Boolean, audio: CapturedReadSpeakAudio): String
     fun evaluationResult(body: String): SpeakingEvaluationResult
+    fun evaluationResult(body: String, confirmedTranscript: String): SpeakingEvaluationResult =
+        when (val result = evaluationResult(body)) {
+            is SpeakingEvaluationResult.Ready -> result.copy(candidate = result.candidate.verifiedFor(confirmedTranscript))
+            SpeakingEvaluationResult.Failed -> result
+        }
     fun evaluationRequestFromTranscription(originalRequest: String, targetTextEn: String,
         confirmedTranscript: String, answerAudioPlayed: Boolean): String =
         error("This codec does not support durable original-audio custody")
@@ -459,6 +466,7 @@ class JsonFullSentenceSpeakingWireCodec : FullSentenceSpeakingWireCodec {
             SpeakingEvaluationDecision.valueOf(json.speechString("decision")),
             json.speechCompletenessScore(), json.speechBoolean("coreMeaningRecognizable"),
             json.speechBoolean("pronunciationIntelligible"), json.speechString("feedbackZh"),
+            json.opt("transcriptMeaningZh") as? String, json.opt("transcriptErrorText") as? String,
         ))
     }
     private fun audioBody(chapterId: String, sentenceId: String, audio: CapturedReadSpeakAudio) = JSONObject()

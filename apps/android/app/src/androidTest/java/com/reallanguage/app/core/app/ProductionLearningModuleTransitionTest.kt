@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import com.reallanguage.app.feature.learning.presentation.fullSpeakingAttempt
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.core.network.HttpTransport
@@ -115,10 +116,10 @@ class ProductionLearningModuleTransitionTest {
         waitForTag("audio-dictation-input-panel")
         compose.onNodeWithTag("learning-focus-s2").assertExists()
         compose.onNodeWithTag("learning-focus-s1").assertDoesNotExist()
-        compose.onNodeWithText("已静音").assertIsDisplayed()
+        compose.onNodeWithTag("audio-dictation-loop-status").assertTextEquals("播放已停止").assertIsDisplayed()
         compose.onNodeWithText("提示").performClick()
-        compose.onNodeWithText("long walk：长距离散步").assertExists()
-        compose.onNodeWithText("green tea：绿茶").assertDoesNotExist()
+        compose.onNodeWithText("• long walk：长距离散步").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("green tea：绿茶", substring = true).assertDoesNotExist()
         compose.onNode(hasSetTextAction()).performTextInput(secondText)
         try {
             compose.onNode(hasSetTextAction()).assert(
@@ -144,6 +145,9 @@ class ProductionLearningModuleTransitionTest {
         awaitIo { assertOnlyActualDictationCompletion() }
 
         compose.onNodeWithText("继续").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("阶段小结").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("熟悉原句 · 已结束").assertIsDisplayed()
+        compose.onNodeWithText("进入整句会说").assertIsDisplayed().assertIsEnabled().performClick()
         assertFirstSpeakingPage()
         awaitCheckpoint(firstGraph)
         awaitIo { assertFirstSentenceBinding(firstGraph) }
@@ -179,7 +183,7 @@ class ProductionLearningModuleTransitionTest {
         compose.onNodeWithTag("learning-heading-title").assertTextEquals("整句会说").assertIsDisplayed()
         compose.onNodeWithTag("learning-focus-s1").assertExists()
         compose.onNodeWithTag("learning-focus-s2").assertDoesNotExist()
-        compose.onNodeWithTag("full-sentence-attempt").assertTextEquals("中英跟读 · 第 1 次")
+        compose.onNode(fullSpeakingAttempt("中英跟读", 1), useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("full-sentence-recording-status").assertDoesNotExist()
     }
 

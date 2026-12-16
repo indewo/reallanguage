@@ -1,11 +1,7 @@
 package com.reallanguage.app.core.app
 
-import android.Manifest
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -14,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.core.content.ContextCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlPaperBackground
@@ -56,7 +51,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Real Graph, route, repositories/codecs and private SQLite; only HTTP/capture are doubles.
+/** Real Graph, route, repositories/codecs and private SQLite; HTTP, permission and capture are doubles.
  * NOT_AUDIO bytes prove lifecycle wiring, never real microphone, pronunciation, AI or OEM behavior.
  * Four previously accepted training rounds are fixture input, not evidence of that earlier journey. */
 class ProductionFullSpeakingConnectionCaptureTest {
@@ -68,8 +63,7 @@ class ProductionFullSpeakingConnectionCaptureTest {
     private val directory = File(base.cacheDir, prefix)
     private val privateDb = IsolatedLearningDatabaseContext(base, prefix)
     private val preferences = Collections.synchronizedSet(mutableSetOf<String>())
-    private val context = object : ContextWrapper(privateDb) {
-        override fun getApplicationContext(): Context = this
+    private val context = object : FullSpeakingFixtureContext(privateDb) {
         override fun getFilesDir() = File(directory, "files").apply { mkdirs() }
         override fun getNoBackupFilesDir() = File(directory, "private").apply { mkdirs() }
         override fun getCacheDir() = File(directory, "cache").apply { mkdirs() }
@@ -101,8 +95,6 @@ class ProductionFullSpeakingConnectionCaptureTest {
     private lateinit var graph: ProductionAppGraph
 
     @Before fun prepareOnlyUuidContextAndExistingPermission() {
-        assertEquals("Host owns permission; this test never grants/revokes it", PackageManager.PERMISSION_GRANTED,
-            ContextCompat.checkSelfPermission(base, Manifest.permission.RECORD_AUDIO))
         check(directory.canonicalFile.parentFile == base.cacheDir.canonicalFile && directory.mkdir())
         compose.activityRule.scenario.onActivity {
             it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -156,6 +148,7 @@ class ProductionFullSpeakingConnectionCaptureTest {
         }
         check(directory.canonicalFile.parentFile == base.cacheDir.canonicalFile && directory.name == prefix)
         check(!directory.exists() || directory.deleteRecursively())
+        context.assertMicrophonePermissionUnchanged()
     }
 
     @Test fun connectionCoverStopsOnlyLiveCaptureAndReconnectRequiresAnExplicitNewStart() {
@@ -274,7 +267,8 @@ class ProductionFullSpeakingConnectionCaptureTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText(explanation).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(explanation).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(base.getString(R.string.read_speak_retry)).assertDoesNotExist()
-        compose.onNodeWithText(ENGLISH).assertIsNotEnabled()
+        compose.onNodeWithText(ENGLISH).assert(!hasSetTextAction())
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
         assertEquals(listOf(TRANSCRIPTION, EVALUATION), calls.toList())
         val blocked = awaitSnapshot(FullSpeakingRecoveryPhase.Blocked)
         assertEquals(transcribed.recordingId, blocked.recordingId)
@@ -301,7 +295,7 @@ class ProductionFullSpeakingConnectionCaptureTest {
             "trainingCanContinue" to "false", "finalDecision" to "")) })
         mounted.value = true
         compose.setContent { CompositionLocalProvider(LocalContext provides context,
-            LocalActivityResultRegistryOwner provides compose.activity) { RlTheme { RlPaperBackground {
+            LocalActivityResultRegistryOwner provides context) { RlTheme { RlPaperBackground {
             if (mounted.value) HomeProductionFlow(graph, initialRoute = HomeDiaryRoute.FullSentenceSpeaking(chapter, "s1", "隔离既有讲解", emptyList()))
         } } } }
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("full-sentence-workspace").fetchSemanticsNodes().isNotEmpty() }
@@ -324,7 +318,7 @@ class ProductionFullSpeakingConnectionCaptureTest {
     private fun reconnect() {
         val epoch = runtime.accountEpoch
         compose.onNodeWithTag("connection-error-reconnect").assertIsDisplayed().performTouchInput { click(center) }
-        compose.waitUntil(5_000) { graph.connectionGate.incident.value == null }
+        compose.waitUntil(5_000) { assertHealthy(); graph.connectionGate.incident.value == null }
         compose.waitForIdle()
         assertEquals(epoch, runtime.accountEpoch)
         assertEquals(account, runtime.accountId)
@@ -400,7 +394,7 @@ class ProductionFullSpeakingConnectionCaptureTest {
         check(call !in calls || (evaluationRetryAllowed && call == EVALUATION && calls.count { it == call } == 1))
         calls += call
         if (call == HEALTH) return HttpResponse(200, """{"status":"ok","service":"api","requestId":"isolated-speaking"}""")
-        if (call == REFRESH) return HttpResponse(200, """{"status":"AUTHENTICATED","accountId":"$account","accessToken":"ISOLATED_ROTATED_ACCESS","refreshToken":"ISOLATED_ROTATED_REFRESH","settingsCompleted":true}""")
+        if (call == REFRESH) return HttpResponse(200, """{"status":"AUTHENTICATED","accountId":"$account","accessToken":"ISOLATED_ROTATED_ACCESS","accessTokenExpiresInSeconds":3600,"refreshToken":"ISOLATED_ROTATED_REFRESH","settingsCompleted":true}""")
         check(evaluationsAllowed)
         val body = JSONObject(requireNotNull(request.body))
         check(body.getString("chapterId") == chapterId && body.getString("sentenceId") == "s1")

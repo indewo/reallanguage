@@ -132,6 +132,63 @@ class FullSpeakingRecoveryViewModelTest {
         }
     }
 
+    @Test fun aComparedPracticeDraftCanRecoverAcrossAudioReleaseWithoutAPaidEvaluation() = runTest(dispatcher) {
+        val compared = snapshot(4) + mapOf(
+            "translationViewed" to "true", "practiceCompared" to "true",
+            "transcript" to "My own wording.", "recordingId" to "draft-1",
+        )
+        for (pendingRelease in listOf(true, false)) {
+            val repo = RecoveryRepository().apply {
+                if (pendingRelease) recovery[4] = FullSpeakingRecovery.TranscriptReady(ASR, "draft-1")
+            }
+            val vm = model(repo, MemoryProgress(compared))
+            runCurrent()
+            assertTrue(vm.uiState.value.practiceCompared)
+            assertEquals("My own wording.", vm.uiState.value.transcript)
+            assertTrue(vm.uiState.value.showEnglish)
+            assertFalse(vm.uiState.value.transcriptReadyForConfirmation)
+            assertEquals(if (pendingRelease) listOf("draft-1") else emptyList<String>(), repo.discarded)
+            vm.onAction(FullSentenceSpeakingAction.RetryRequested)
+            runCurrent()
+            assertTrue(vm.uiState.value.translationViewed)
+            assertFalse(vm.uiState.value.showEnglish)
+            assertFalse(vm.uiState.value.answerAudioPlayed)
+            assertTrue(repo.saved.isEmpty())
+            assertTrue(repo.evaluations.isEmpty())
+        }
+    }
+
+    @Test fun reentryCannotDiscardADifferentRecordingOrAnyInFlightRequest() = runTest(dispatcher) {
+        val progress = MemoryProgress(snapshot(4) + mapOf(
+            "translationViewed" to "true", "practiceCompared" to "true",
+            "transcript" to "Old wording.", "recordingId" to "old",
+        ))
+        val repo = RecoveryRepository().apply {
+            recovery[4] = FullSpeakingRecovery.TranscriptReady(ASR, "new")
+        }
+        val vm = model(repo, progress)
+        runCurrent()
+        assertTrue(repo.discarded.isEmpty())
+        assertFalse(vm.uiState.value.practiceCompared)
+        assertTrue(vm.uiState.value.translationViewed)
+        assertTrue(vm.uiState.value.transcriptReadyForConfirmation)
+        assertEquals(ASR.transcript, vm.uiState.value.transcript)
+        repo.discardSucceeds = false
+        vm.onAction(FullSentenceSpeakingAction.RetryRequested)
+        runCurrent()
+        assertTrue(vm.uiState.value.progressFailed)
+        assertEquals(ASR.transcript, vm.uiState.value.transcript)
+        repo.discardSucceeds = true
+        vm.onAction(FullSentenceSpeakingAction.RetryRequested)
+        runCurrent()
+        assertFalse(vm.uiState.value.transcriptReadyForConfirmation)
+        assertEquals(listOf("new", "new"), repo.discarded)
+        assertTrue(vm.uiState.value.assisted)
+        assertEquals("", vm.uiState.value.transcript)
+        assertEquals(0, repo.starts)
+        assertTrue(repo.evaluations.isEmpty())
+    }
+
     @Test fun pendingAsrRequiresAnExplicitOriginalRequestRetryAndNoNewCapture() = runTest(dispatcher) {
         val repo = RecoveryRepository().apply { recovery[4] = FullSpeakingRecovery.TranscriptionPending }
         val vm = model(repo, MemoryProgress(snapshot(4)))
@@ -176,6 +233,9 @@ class FullSpeakingRecoveryViewModelTest {
         assertTrue(repo.evaluations.isEmpty())
         vm.onAction(FullSentenceSpeakingAction.TranscriptChanged("replacement"))
         vm.onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
+        vm.onAction(FullSentenceSpeakingAction.TranslationToggled)
+        assertFalse(vm.uiState.value.translationViewed)
+        assertTrue(repo.discarded.isEmpty())
         vm.onAction(FullSentenceSpeakingAction.StartRequested)
         assertEquals("already confirmed", vm.uiState.value.transcript)
         assertFalse(vm.uiState.value.answerAudioPlayed)
@@ -185,6 +245,30 @@ class FullSpeakingRecoveryViewModelTest {
         assertEquals(0, repo.starts)
         assertEquals(0, repo.transcriptions)
         assertEquals(listOf(SpeakingEvaluationDecision.PASS), repo.saved)
+    }
+
+    @Test fun failedCoachingSurvivesJournalRecoveryBeforeAndAfterTheLocalDecision() = runTest(dispatcher) {
+        val candidate = CANDIDATE.copy(decision = SpeakingEvaluationDecision.FAIL,
+            transcriptMeaningZh = "我含糊地表达了自己。", transcriptErrorText = "vaguely",
+            feedbackZh = "试着改成清楚地表达。")
+        val repo = RecoveryRepository().apply {
+            recovery[4] = FullSpeakingRecovery.EvaluationReady(candidate, "I expressed myself vaguely.", false)
+        }
+        val store = MemoryProgress(snapshot(4))
+        val first = model(repo, store)
+        runCurrent()
+        assertNull(first.uiState.value.transcriptErrorRange)
+        first.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+        runCurrent()
+        val second = model(repo, store)
+        runCurrent()
+        for (state in listOf(first.uiState.value, second.uiState.value)) {
+            assertEquals(SpeakingEvaluationDecision.FAIL, state.finalDecision)
+            assertEquals("我含糊地表达了自己。", state.transcriptMeaningZh)
+            assertEquals("vaguely", state.transcript.substring(requireNotNull(state.transcriptErrorRange)))
+        }
+        assertEquals(listOf(SpeakingEvaluationDecision.FAIL), repo.saved)
+        assertTrue(repo.evaluations.isEmpty())
     }
 
     @Test fun deliveredCandidateCanRetryOnlyLocalSaveAndHeardAnswerStillDisqualifiesPass() = runTest(dispatcher) {
@@ -507,6 +591,8 @@ class FullSpeakingRecoveryViewModelTest {
         val prepared = mutableListOf<Pair<String, Int>>()
         val trainingModes = mutableListOf<SpeakingTrainingMode>()
         val evaluations = mutableListOf<Pair<String, Boolean>>()
+        val discarded = mutableListOf<String?>()
+        var discardSucceeds = true
         val saved = mutableListOf<SpeakingEvaluationDecision>()
         var starts = 0
         var transcriptions = 0
@@ -532,6 +618,10 @@ class FullSpeakingRecoveryViewModelTest {
         override fun startCapture(): Boolean { starts++; current = FullSpeakingRecovery.None; return true }
         override fun cancelCapture() = Unit
         override fun currentRecordingId() = recordingId
+        override suspend fun discardTranscription(recordingId: String?): Boolean {
+            discarded += recordingId
+            return discardSucceeds
+        }
         override fun hasPendingTrainingRetry() = current == FullSpeakingRecovery.TrainingPending
         override fun hasPendingTranscriptionRetry() = current == FullSpeakingRecovery.TranscriptionPending
         override fun hasPendingEvaluationRetry() = current is FullSpeakingRecovery.EvaluationPending

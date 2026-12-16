@@ -101,13 +101,16 @@ class EncryptedFullSpeakingRecoveryJournal(
     }
 }
 
-/** Independent RLR6/version 3; versions 1 and 2 remain readable without inventing recognition text. */
+/** RLR6. Write v4 only for evaluated speech with coaching, keeping all other v3 snapshots unchanged. */
 internal object FullSpeakingRecoveryCodec {
     private const val MAGIC = 0x524c5236
-    private const val VERSION = 3
+    private const val COACHING_VERSION = 4
     private const val MAX_RECORDING_BYTES = 1024
     private const val MAX_BODY_BYTES = 12_000_000
     private const val MAX_PAYLOAD_BYTES = 15_000_000
+
+    private val SpeakingEvaluationCandidate.hasCoaching: Boolean
+        get() = transcriptMeaningZh != null || transcriptErrorText != null
 
     fun encode(snapshot: FullSpeakingRecoverySnapshot): ByteArray {
         validate(snapshot)
@@ -117,7 +120,7 @@ internal object FullSpeakingRecoveryCodec {
         return try {
             val output = DataOutputStream(bytes)
             output.writeInt(MAGIC)
-            output.writeInt(VERSION)
+            output.writeInt(if (snapshot.evaluation?.hasCoaching == true) COACHING_VERSION else 3)
             output.writeInt(snapshot.phase.code())
             output.writeText(snapshot.recordingId)
             output.writeOptionalText(snapshot.requestBody)
@@ -159,6 +162,10 @@ internal object FullSpeakingRecoveryCodec {
                 output.writeFlag(it.coreMeaningRecognizable)
                 output.writeFlag(it.pronunciationIntelligible)
                 output.writeText(it.feedbackZh)
+                if (it.hasCoaching) {
+                    output.writeOptionalText(it.transcriptMeaningZh)
+                    output.writeOptionalText(it.transcriptErrorText)
+                }
             }
             output.writeOptionalText(snapshot.confirmedTranscript)
             output.writeFlag(snapshot.answerAudioPlayed)
@@ -173,7 +180,7 @@ internal object FullSpeakingRecoveryCodec {
         return DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             require(input.readInt() == MAGIC)
             val version = input.readInt()
-            require(version in 1..VERSION)
+            require(version in 1..COACHING_VERSION)
             val phase = when (input.readInt()) {
                 1 -> FullSpeakingRecoveryPhase.TrainingPending
                 2 -> FullSpeakingRecoveryPhase.TrainingDelivered
@@ -239,8 +246,11 @@ internal object FullSpeakingRecoveryCodec {
                     3 -> SpeakingEvaluationDecision.INCONCLUSIVE
                     else -> error("Unknown evaluation decision")
                 }
-                SpeakingEvaluationCandidate(decision, input.readInt(), input.readFlag(), input.readFlag(), input.readText())
+                SpeakingEvaluationCandidate(decision, input.readInt(), input.readFlag(), input.readFlag(), input.readText(),
+                    if (version >= COACHING_VERSION) input.readOptionalText(MAX_PAYLOAD_BYTES) else null,
+                    if (version >= COACHING_VERSION) input.readOptionalText(MAX_PAYLOAD_BYTES) else null)
             } else null
+            require(version < COACHING_VERSION || evaluation?.hasCoaching == true)
             val confirmed = input.readOptionalText(MAX_PAYLOAD_BYTES)
             val played = input.readFlag()
             require(input.available() == 0)
@@ -264,7 +274,10 @@ internal object FullSpeakingRecoveryCodec {
         }
         require(snapshot.confirmedTranscript == null || snapshot.confirmedTranscript.isNotBlank())
         snapshot.transcription?.confidence?.let { require(it.isFinite() && it in 0.0..1.0) }
-        snapshot.evaluation?.let { require(it.completenessScore in 0..100 && it.feedbackZh.isNotBlank()) }
+        snapshot.evaluation?.let {
+            require(it.completenessScore in 0..100 && it.feedbackZh.isNotBlank())
+            require(it == it.verifiedFor(snapshot.confirmedTranscript.orEmpty()))
+        }
         val hasBody = snapshot.requestBody != null
         val hasTraining = snapshot.training != null
         val hasTranscription = snapshot.transcription != null
@@ -316,6 +329,10 @@ internal object FullSpeakingRecoveryCodec {
         snapshot.evaluation?.let {
             size += 4L + 4L + 1L + 1L
             addText(it.feedbackZh)
+            if (it.hasCoaching) {
+                addText(it.transcriptMeaningZh)
+                addText(it.transcriptErrorText)
+            }
         }
         addText(snapshot.confirmedTranscript)
         require(size <= MAX_PAYLOAD_BYTES)

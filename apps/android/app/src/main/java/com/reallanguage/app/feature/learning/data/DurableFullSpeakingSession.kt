@@ -88,6 +88,24 @@ internal class DurableFullSpeakingSession(
     @Synchronized fun blocked() = currentToken() != null && bound?.working?.phase == FullSpeakingRecoveryPhase.Blocked
     @Synchronized fun recordingId(): String? = bound?.takeIf { !it.unavailable && currentToken() != null }?.working?.recordingId
 
+    suspend fun discardTranscription(recordingId: String?): Boolean = guarded(false) {
+        val scope = bound?.takeIf { it.round == 4 } ?: return@guarded false
+        val stamp = synchronized(this) { generation }
+        if (!current(scope, stamp) || !fresh(scope)) return@guarded false
+        val draft = scope.working ?: return@guarded false
+        if (draft.recordingId != recordingId || draft.phase != FullSpeakingRecoveryPhase.TranscriptionDelivered ||
+            scope.stored?.snapshot != draft) return@guarded false
+        // Only a delivered, unsubmitted transcription can be discarded. A pending paid
+        // request still requires replay of the original command and audio.
+        scope.working = FullSpeakingRecoverySnapshot(draft.recordingId, FullSpeakingRecoveryPhase.Cleared)
+        if (!persist(scope) && !(fresh(scope) && scope.stored?.snapshot == scope.working)) {
+            scope.working = draft
+            return@guarded false
+        }
+        releaseAudio()
+        current(scope, stamp)
+    }
+
     suspend fun training(sentenceId: String, mode: SpeakingTrainingMode): ReadingFeedbackResult = guarded(ReadingFeedbackResult.Failed) {
         val scope = bound?.takeIf { it.sentenceId == sentenceId && it.round in 0..3 &&
             mode == if (it.round < 2) SpeakingTrainingMode.BILINGUAL_FOLLOW else SpeakingTrainingMode.ENGLISH_READING }
@@ -158,7 +176,7 @@ internal class DurableFullSpeakingSession(
         if (snapshot.phase != FullSpeakingRecoveryPhase.EvaluationPending || !persist(scope)) return@guarded SpeakingEvaluationResult.Failed
         val response = execute(scope, stamp, "/api/v1/learning/full-sentence-speaking-evaluations") ?: return@guarded SpeakingEvaluationResult.Failed
         if (!acceptResponse(scope, response)) return@guarded SpeakingEvaluationResult.Failed
-        val result = codec.evaluationResult(response.body)
+        val result = codec.evaluationResult(response.body, transcript)
         if (result !is SpeakingEvaluationResult.Ready || !current(scope, stamp)) return@guarded SpeakingEvaluationResult.Failed
         scope.working = snapshot.copy(phase = FullSpeakingRecoveryPhase.EvaluationDelivered, requestBody = null, evaluation = result.candidate)
         if (!persist(scope) || !current(scope, stamp)) return@guarded SpeakingEvaluationResult.Failed

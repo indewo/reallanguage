@@ -2088,6 +2088,16 @@ components:
         feedbackZh:
           type: string
           minLength: 1
+        transcriptMeaningZh:
+          description: On FAIL, a translation of the confirmed transcript retaining errors and omissions.
+          type: string
+          minLength: 1
+          maxLength: 2000
+        transcriptErrorText:
+          description: On FAIL, a unique whole word or phrase quoted verbatim from the confirmed transcript.
+          type: string
+          minLength: 1
+          maxLength: 120
         pronunciationConfidence:
           type: number
           minimum: 0

@@ -1,0 +1,116 @@
+package com.reallanguage.app.feature.learning.presentation
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.reallanguage.app.R
+import com.reallanguage.app.core.designsystem.EditorialFont
+import kotlin.math.roundToInt
+
+/** Share the chapter cards' deckled paper. Draw the ruling separately so the holes stay round. */
+@Composable
+internal fun RetellPaper(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(modifier) {
+        Image(
+            painterResource(R.drawable.rl_practice_paper), null,
+            Modifier.matchParentSize().graphicsLayer { scaleX = 1.035f; scaleY = 1.07f },
+            contentScale = ContentScale.FillBounds,
+        )
+        Canvas(Modifier.matchParentSize()) {
+            // The approved layout spans 92.7 design units, including the 2.38-unit binding.
+            val unit = (size.width / 92.7f).coerceIn(6.dp.toPx(), 14.dp.toPx())
+            val binding = 2.38f * unit
+            val stroke = (unit * .065f).coerceAtLeast(1f)
+            val lines = (size.height / (3 * unit)).toInt()
+            repeat(lines) { index ->
+                val y = (index + 1) * 3 * unit
+                drawLine(Color(0x19AA9678), Offset(binding, y), Offset(size.width - unit * .4f, y), stroke)
+            }
+            drawLine(Color(0x48BF7860), Offset(binding, 0f), Offset(binding, size.height), stroke)
+            val holes = (size.height / (unit * 2.53f)).roundToInt()
+            repeat(holes) { index ->
+                val center = Offset(binding / 2, (index + .5f) * size.height / holes)
+                drawCircle(Color(0xFFE1D4BF), unit * .37f, center)
+                drawCircle(Color(0xFFD5C6B0), unit * .29f, center)
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+internal fun RetellIllustration(label: String, round: String?, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val density = LocalDensity.current
+        val preferred = (maxWidth.value * .079f).coerceIn(16f, 22f).sp
+        // Four full-width glyphs, tracking and both tape margins must fit even at 2× text size.
+        val em = minOf(with(density) { preferred.toDp() }, maxWidth / 6.15f)
+        val fontSize = with(density) { em.toSp() }
+        val stacked = round != null && maxWidth < em * 9.6f
+        val bounded = constraints.hasBoundedHeight
+        val labelText: @Composable () -> Unit = {
+            Text(label, color = Color(0xFFFFFDF6), fontFamily = EditorialFont.Serif,
+                fontWeight = FontWeight.Bold, fontSize = fontSize, lineHeight = fontSize * 1.38f,
+                letterSpacing = fontSize * .045f)
+        }
+        val count: @Composable () -> Unit = {
+            if (round != null) Text(round, color = Color(0xFFFFFDF6), fontFamily = EditorialFont.Serif,
+                fontSize = fontSize * .86f, lineHeight = fontSize * 1.1f)
+        }
+        val artWidth = maxWidth
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            // Reserve the label's measured height before fitting the illustration.
+            Image(
+                painterResource(R.drawable.rl_practice_mic), null,
+                (if (bounded) Modifier.weight(1f, fill = false) else Modifier)
+                    .width(artWidth * .95f).height(artWidth * .504f),
+                contentScale = ContentScale.Fit,
+            )
+            Spacer(Modifier.height(em * .9f))
+            Box(contentAlignment = Alignment.Center) {
+                Image(
+                    painterResource(R.drawable.rl_practice_tape), null,
+                    Modifier.matchParentSize().graphicsLayer { scaleX = 1.12f; scaleY = 1.58f },
+                    contentScale = ContentScale.FillBounds,
+                    colorFilter = ColorFilter.tint(Color(0xFF658EAE), BlendMode.Modulate),
+                )
+                if (stacked) {
+                    Column(Modifier.padding(horizontal = em * .62f, vertical = em * .32f),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        labelText()
+                        count()
+                    }
+                } else {
+                    Row(Modifier.padding(horizontal = em * .9f, vertical = em * .34f),
+                        horizontalArrangement = Arrangement.spacedBy(em * .46f),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        labelText()
+                        if (round != null) {
+                            Spacer(Modifier.width(1.dp).height(em * .86f).background(Color(0x88FFFFFF)))
+                            count()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

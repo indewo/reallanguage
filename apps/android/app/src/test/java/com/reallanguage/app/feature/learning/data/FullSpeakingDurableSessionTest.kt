@@ -77,6 +77,52 @@ class FullSpeakingDurableSessionTest {
         }
     }
 
+    @Test fun onlyAnExplicitDiscardOfThisDeliveredTranscriptAllowsRecordingAgain() = runTest {
+        Fixture().use { f ->
+            f.deliverAsr()
+            val repo = f.repository()
+            val original = repo.restoreAttempt("s", 4) as FullSpeakingRecovery.TranscriptReady
+            assertFalse(repo.prepareCapture("s", 4))
+            assertFalse(repo.discardTranscription("different recording"))
+            assertFalse(repo.discardTranscription(null))
+            f.journal(4).writable = false
+            assertFalse(repo.discardTranscription(original.recordingId))
+            assertEquals(original, f.repository().restoreAttempt("s", 4))
+            f.journal(4).writable = true
+            f.journal(4).loseNextAckAndRead = true
+            assertTrue(repo.discardTranscription(original.recordingId))
+            assertNull(f.journal(4).current!!.snapshot.requestBody)
+            assertEquals(FullSpeakingRecovery.None, f.repository().restoreAttempt("s", 4))
+            assertTrue(repo.prepareCapture("s", 4))
+            assertTrue(repo.startCapture())
+            f.responses += HttpResponse(200, "asr")
+            assertTrue(repo.transcribeIndependentRetelling("s") is SpeakingTranscriptionResult.Ready)
+            assertNotEquals(original.recordingId, repo.currentRecordingId())
+            assertFalse(repo.discardTranscription(original.recordingId))
+            assertEquals(2, f.requests.size)
+        }
+    }
+
+    @Test fun pendingRequestsCannotBeDiscardedAsIfTheyWereUnsubmittedTranscripts() = runTest {
+        Fixture().use { f ->
+            val repo = f.repository()
+            repo.restoreAttempt("s", 4)
+            assertTrue(repo.prepareCapture("s", 4))
+            assertTrue(repo.startCapture())
+            f.responses += HttpResponse(503, "")
+            assertEquals(SpeakingTranscriptionResult.Failed, repo.transcribeIndependentRetelling("s"))
+            assertFalse(repo.discardTranscription(repo.currentRecordingId()))
+            assertTrue(repo.hasPendingTranscriptionRetry())
+            f.responses += HttpResponse(200, "asr")
+            assertTrue(repo.transcribeIndependentRetelling("s") is SpeakingTranscriptionResult.Ready)
+            f.responses += HttpResponse(503, "")
+            assertEquals(SpeakingEvaluationResult.Failed, repo.evaluateIndependentRetelling("s", "original", false))
+            assertFalse(repo.discardTranscription(repo.currentRecordingId()))
+            assertTrue(repo.hasPendingEvaluationRetry())
+            assertEquals(FullSpeakingRecovery.EvaluationPending("original", false), f.repository().restoreAttempt("s", 4))
+        }
+    }
+
     @Test fun deliveredAsrKeepsOriginalAudioEvidenceForEvaluationAfterReentry() = runTest {
         Fixture().use { f ->
             f.deliverAsr()

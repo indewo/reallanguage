@@ -4921,12 +4921,22 @@ private fun FullSpeakingPlaybackScreen(
         onDispose { playback?.cancel(); speaker.stop() }
     }
     fun sameRound() = speaking.uiState.value.let { it.currentFocusSentenceId == focus && it.attemptIndex == attempt }
-    FullSentenceSpeakingScreen(state.copy(answerPlaybackFailed = failed)) { action ->
+    LaunchedEffect(playback) {
+        val active = playback ?: return@LaunchedEffect
+        active.join()
+        if (playback === active) playback = null
+    }
+    FullSentenceSpeakingScreen(state.copy(answerPlaybackFailed = failed, answerPlaybackActive = playback != null)) { action ->
         if (!policy.isAllowed() || !sameRound()) return@FullSentenceSpeakingScreen
         val current = speaking.uiState.value
         when (action) {
+            FullSentenceSpeakingAction.StopAnswerAudio -> {
+                playback?.cancel()
+                playback = null
+                speaker.stop()
+            }
             FullSentenceSpeakingAction.AnswerAudioRequested, FullSentenceSpeakingAction.RegenerateAnswerAudioRequested -> {
-                if (!current.canPlayAnswer) return@FullSentenceSpeakingScreen
+                if (!current.canPlayAnswer || playback?.isActive == true) return@FullSentenceSpeakingScreen
                 if (action == FullSentenceSpeakingAction.RegenerateAnswerAudioRequested &&
                     (!failed || !speaker.requestRegeneration(text))) return@FullSentenceSpeakingScreen
                 playback?.cancel()

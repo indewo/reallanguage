@@ -1,20 +1,19 @@
 package com.reallanguage.app.core.app
 
-import android.Manifest
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.core.content.ContextCompat
+import com.reallanguage.app.feature.learning.presentation.fullSpeakingAttempt
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlPaperBackground
@@ -26,18 +25,27 @@ import com.reallanguage.app.core.session.SessionCredentialStore
 import com.reallanguage.app.core.session.SessionRuntime
 import com.reallanguage.app.core.session.StoredSession
 import com.reallanguage.app.feature.formation.data.FormationDatabase
+import com.reallanguage.app.feature.formation.data.fixedSourceAccountHash
 import com.reallanguage.app.feature.learning.data.AndroidExplanationCache
+import com.reallanguage.app.feature.learning.data.AndroidFullSpeakingPayloadKeys
+import com.reallanguage.app.feature.learning.data.AndroidFullSpeakingRecoveryJournal
 import com.reallanguage.app.feature.learning.data.AndroidLearningCheckpointRepository
 import com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore
+import com.reallanguage.app.feature.learning.data.AndroidSentenceSpeaker
 import com.reallanguage.app.feature.learning.data.CapturedReadSpeakAudio
+import com.reallanguage.app.feature.learning.data.FullSpeakingRecoveryLoad
+import com.reallanguage.app.feature.learning.data.FullSpeakingRecoveryPhase
 import com.reallanguage.app.feature.learning.data.ReadSpeakAudioCapture
+import com.reallanguage.app.feature.learning.data.SentenceSpeechEngine
 import com.reallanguage.app.feature.learning.domain.CheckpointSaveResult
 import com.reallanguage.app.feature.learning.domain.OrdinaryLearningCheckpoint
 import com.reallanguage.app.testing.IsolatedLearningDatabaseContext
 import java.io.File
 import java.util.Base64
 import java.util.Collections
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
@@ -49,10 +57,10 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Actual Graph/pages, real JSON codecs and real SQLite results. Only HTTP and capture are doubles.
+ * Actual Graph/pages, real JSON codecs and real SQLite results. HTTP, permission, speech and capture are doubles.
  * Synthetic bytes are deliberately NOT sound: no microphone, provider or pronunciation-quality claim.
  * Fixed source/targets/explanations are preaccepted fixtures, not proof of preceding diary formation.
- * The host must preserve/restore RECORD_AUDIO permission externally; this test never changes it.
+ * Only the fixture reports a granted permission. The host permission must remain unchanged.
  */
 class ProductionFullSpeakingModuleTransitionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -63,8 +71,7 @@ class ProductionFullSpeakingModuleTransitionTest {
     private val directory = File(base.cacheDir, "full-speaking-transition-$runId")
     private val preferences = Collections.synchronizedSet(mutableSetOf<String>())
     private val isolatedDb = IsolatedLearningDatabaseContext(base, "full-speaking-transition-$runId")
-    private val context = object : ContextWrapper(isolatedDb) {
-        override fun getApplicationContext(): Context = this
+    private val context = object : FullSpeakingFixtureContext(isolatedDb) {
         override fun getNoBackupFilesDir() = File(directory, "private")
         override fun getFilesDir() = File(directory, "files").apply { mkdirs() }
         override fun getCacheDir() = File(directory, "cache").apply { mkdirs() }
@@ -94,6 +101,20 @@ class ProductionFullSpeakingModuleTransitionTest {
     private val captureFinishes = AtomicInteger()
     private val attemptFiles = Collections.synchronizedList(mutableListOf<File>())
     private val transcribedAudio = mutableMapOf<String, String>()
+    private val examplePlaybacks = CopyOnWriteArrayList<Triple<String, Float, Locale>>()
+
+    // LR07 reads its example aloud on entry. Isolate the playback engine while keeping
+    // the real route, its choice of sentence, and the strict learning HTTP budget.
+    private inner class ExampleSpeaker : SentenceSpeechEngine {
+        override suspend fun awaitReady() = true
+        override fun start(text: String, rate: Float, locale: Locale, finished: (Boolean) -> Unit): Boolean {
+            examplePlaybacks += Triple(text, rate, locale)
+            finished(true)
+            return true
+        }
+        override fun stop() = Unit
+        override fun close() = Unit
+    }
 
     @After fun cleanOnlyThisUuidFixture() {
         if (mounted) {
@@ -101,6 +122,8 @@ class ProductionFullSpeakingModuleTransitionTest {
             compose.waitForIdle()
         }
         runBlocking(Dispatchers.IO) {
+            check(account == "full-speaking-transition-$runId")
+            AndroidFullSpeakingPayloadKeys().deleteAccount(fixedSourceAccountHash(account))
             context.deleteDatabase("real-language-learning.db")
             synchronized(preferences) { preferences.toList() }.forEach { name ->
                 check(name.startsWith("full-speaking-transition-$runId-"))
@@ -110,6 +133,7 @@ class ProductionFullSpeakingModuleTransitionTest {
             check(directory.name == "full-speaking-transition-$runId")
             check(!directory.exists() || directory.deleteRecursively())
         }
+        context.assertMicrophonePermissionUnchanged()
     }
 
     @Test(timeout = 180_000)
@@ -119,8 +143,6 @@ class ProductionFullSpeakingModuleTransitionTest {
     fun aSavedFirstDecisionRecoversItsFailedCheckpointWithoutRepeatingEvaluationOrResultSave() = runJourney(true)
 
     private fun runJourney(failFirstCompletedCheckpoint: Boolean) {
-        assertEquals("Host must explicitly preserve/restore microphone permission; no test-side grant",
-            PackageManager.PERMISSION_GRANTED, ContextCompat.checkSelfPermission(base, Manifest.permission.RECORD_AUDIO))
         val runtime = session()
         awaitIo { seedAcceptedFixedFacts(runtime) }
         awaitIo { installDecisionWriteAudit() }
@@ -131,11 +153,15 @@ class ProductionFullSpeakingModuleTransitionTest {
         compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         compose.activityRule.scenario.onActivity { configureFocusedLearningWindow(it.window) }
         host.value = firstGraph
-        compose.setContent { RlTheme { RlPaperBackground {
+        compose.setContent { CompositionLocalProvider(
+            LocalContext provides context,
+            LocalActivityResultRegistryOwner provides context,
+            LocalSentenceSpeakerFactory provides { _, allowed -> AndroidSentenceSpeaker(ExampleSpeaker(), allowed) },
+        ) { RlTheme { RlPaperBackground {
             host.value?.let { current -> key(current) {
                 HomeProductionFlow(current, initialRoute = HomeDiaryRoute.IncompleteLearning())
             } }
-        } } }
+        } } } }
         mounted = true
         openUnfinished()
 
@@ -144,7 +170,7 @@ class ProductionFullSpeakingModuleTransitionTest {
             waitTag("learning-focus-${focus.id}")
             assertEquals("Missing capture seam must stop the test before any start button", focusIndex + 1, captureCreations.get())
             repeat(4) { round ->
-                waitAttempt(if (round < 2) "中英跟读 · 第 ${round + 1} 次" else "英文朗读 · 第 ${round + 1} 次")
+                waitAttempt(if (round < 2) "中英跟读" else "英文朗读", round + 1)
                 compose.onNodeWithTag("learning-focus-${focus.id}").assertExists()
                 click(if (round < 2) R.string.full_sentence_speaking_start_follow else R.string.full_sentence_speaking_start_read)
                 waitTag("full-sentence-recording-status")
@@ -153,7 +179,7 @@ class ProductionFullSpeakingModuleTransitionTest {
                 assertEquals("Training cannot write an independent result", focuses.take(focusIndex).associate { it.id to 1 }, awaitIo { decisions() })
                 click(R.string.full_sentence_speaking_continue)
             }
-            waitAttempt("独立复述 · 第 5 次")
+            waitAttempt("独立复述", 5)
             click(R.string.full_sentence_speaking_start_retell)
             waitTag("full-sentence-recording-status")
             click(R.string.full_sentence_speaking_retell_finished)
@@ -162,7 +188,15 @@ class ProductionFullSpeakingModuleTransitionTest {
                 SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(focus.en)),
             )
             assertEquals("Transcription alone cannot save a judgment", focuses.take(focusIndex).associate { it.id to 1 }, awaitIo { decisions() })
-            assertTrue("The same attempt's bytes must remain until explicit transcript confirmation",
+            val journal = AndroidFullSpeakingRecoveryJournal(context, runtime, chapterId, focus.id, focus.en, 4)
+            val transcript = (awaitIo { journal.load() } as FullSpeakingRecoveryLoad.Loaded).snapshot
+            assertEquals(FullSpeakingRecoveryPhase.TranscriptionDelivered, transcript.phase)
+            assertEquals(focus.en, transcript.transcription?.transcript)
+            val savedRequest = requireNotNull(transcript.requestBody)
+            assertEquals(synchronized(requests) { requests.last().body }, savedRequest)
+            assertArrayEquals("The same attempt must survive in the encrypted journal until confirmation",
+                syntheticBytes(focus.id, 5), Base64.getDecoder().decode(JSONObject(savedRequest).getString("audioBase64")))
+            assertFalse("The original plaintext file is no longer needed after encrypted delivery",
                 synchronized(attemptFiles) { attemptFiles.last().exists() })
             if (failFirstCompletedCheckpoint && focusIndex == 0) awaitIo { rejectFirstCompletedCheckpoint() }
             click(R.string.full_sentence_speaking_confirm_transcript)
@@ -200,12 +234,16 @@ class ProductionFullSpeakingModuleTransitionTest {
                 assertEquals(5, captureFinishes.get())
             }
             assertFalse("Evaluated audio is temporary, not a permanent recording", synchronized(attemptFiles) { attemptFiles.any(File::exists) })
+            val delivered = (awaitIo { journal.load() } as FullSpeakingRecoveryLoad.Loaded).snapshot
+            assertEquals(FullSpeakingRecoveryPhase.EvaluationDelivered, delivered.phase)
+            assertEquals(transcript.recordingId, delivered.recordingId)
+            assertNull("The completed evaluation no longer retains encoded audio", delivered.requestBody)
             waitTag("full-sentence-evaluation-passed")
             compose.onNodeWithTag("learning-focus-${focus.id}").assertExists()
             click(R.string.full_sentence_speaking_continue)
         }
 
-        assertPatternFirstPage()
+        assertPatternFirstPage(expectedPlaybacks = 1)
         val savedPattern = awaitIo { withTimeout(15_000) {
             var saved: Map<String, String>?
             do {
@@ -235,7 +273,7 @@ class ProductionFullSpeakingModuleTransitionTest {
         assertEquals(expectedCheckpoint(), awaitIo { reopened.learningCheckpointRepository.read(chapterId) })
         compose.runOnIdle { host.value = reopened }
         openUnfinished()
-        assertPatternFirstPage()
+        assertPatternFirstPage(expectedPlaybacks = 2)
         awaitPatternCheckpoint(reopened)
         awaitIo { assertPatternBinding(reopened) }
         assertEquals(savedPattern, awaitIo { AndroidLearningProgressStore(context, newRuntime, chapterId, "s1", "LR-07").read() })
@@ -516,16 +554,19 @@ class ProductionFullSpeakingModuleTransitionTest {
         assertEquals(listOf(focuses.first().targetId), requireNotNull(graph.loadSpeakingPatterns(chapterId, "s1")).map { it.patternId })
         assertEquals(listOf(focuses.last().targetId), requireNotNull(graph.loadSpeakingPatterns(chapterId, "s2")).map { it.patternId })
     }
-    private fun assertPatternFirstPage() {
+    private fun assertPatternFirstPage(expectedPlaybacks: Int) {
         waitTag("pattern-speaking-workspace")
-        waitTag("learning-focus-s1")
-        compose.onNodeWithTag("learning-focus-s2").assertDoesNotExist()
+        // The notebook renders the target and its examples, not a bilingual focus-sentence row.
+        // assertPatternBinding also verifies that this exact target belongs to focus s1, not s2.
+        waitTag("pattern-reading-example-first-example")
         waitText(exampleEn)
-        compose.onNodeWithText(exampleEn).assertIsDisplayed()
-        compose.onNodeWithText(exampleZh).assertIsDisplayed()
+        val example = hasAnyAncestor(hasTestTag("pattern-reading-example-first-example"))
+        compose.onNode(example and hasText(exampleEn)).assertIsDisplayed()
+        compose.onNode(example and hasText(exampleZh)).assertIsDisplayed()
         compose.onNodeWithText(focuses.first().structure).assertIsDisplayed()
         compose.onNodeWithText(focuses.last().structure).assertDoesNotExist()
         compose.onNodeWithText(base.getString(R.string.pattern_speaking_start_responses)).assertIsNotEnabled()
+        assertEquals(List(expectedPlaybacks) { Triple(exampleEn, .82f, Locale.US) }, examplePlaybacks.toList())
     }
     private fun openUnfinished() { waitTag("incomplete-learning-resume-$chapterId"); compose.onNodeWithTag("incomplete-learning-resume-$chapterId").performClick() }
     private fun click(resource: Int) {
@@ -533,13 +574,13 @@ class ProductionFullSpeakingModuleTransitionTest {
         waitText(text)
         compose.onNodeWithText(text).assertIsDisplayed().assertIsEnabled().performClick()
     }
-    private fun waitAttempt(text: String) {
+    private fun waitAttempt(mode: String, round: Int) {
+        val attempt = fullSpeakingAttempt(mode, round)
         compose.waitUntil(15_000) {
             assertFixtureHealthy()
-            compose.onAllNodesWithTag("full-sentence-attempt").fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(attempt, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("full-sentence-attempt").assertTextEquals(text)
+        compose.onNode(attempt, useUnmergedTree = true).assertIsDisplayed()
     }
     private fun waitTag(tag: String) {
         compose.waitUntil(15_000) { assertFixtureHealthy(); compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }

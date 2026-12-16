@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>章节练习 · RealLanguage 交互设计稿</title>
+<style>
+@font-face{font-family:Source;src:url("../../../apps/android/app/src/main/res/font/source_serif_4_variable.ttf");font-weight:200 900}
+@font-face{font-family:Noto;src:url("../../../apps/android/app/src/main/res/font/noto_serif_sc_variable.ttf");font-weight:200 900}
+:root{
+  --ink:#071a33;--blue:#435f77;--rust:#ac5037;--olive:#50664a;--soft:#52616a;--line:#cbbca5;
+  color:var(--ink);background:#e2dacc;font-family:Source,Noto,"Songti SC",SimSun,serif;
+}
+*{box-sizing:border-box}
+[hidden],:empty:is(.status,.feedback,.tag,.subtle){display:none!important}
+body,h1,h2,p,figure,ol{margin:0}
+body{display:grid;place-items:center;width:100vw;height:100dvh;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+button{display:flex;align-items:center;justify-content:center;gap:.46em;border:0;background:transparent;cursor:pointer;padding:0;white-space:nowrap;font-weight:620;touch-action:manipulation}
+button:disabled{cursor:default}
+button:enabled:active{transform:translateY(1px)}
+button:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+svg{width:1.24em;height:1.24em;stroke:currentColor;stroke-width:1.84;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
+.flip{transform:rotate(180deg)}
+#device{position:absolute;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;container-type:size;overflow:hidden;width:100vw;height:100dvh;background:#f6eee2 url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_paper_background.png") center/cover}
+#board{
+  --u:min(1cqw,2.2222cqh);
+  --hit:max(44px,calc(5 * var(--u)));
+  --small:max(13px,calc(1.65 * var(--u)));
+  --normal:max(14px,calc(1.78 * var(--u)));
+  --copy:max(15px,calc(1.95 * var(--u)));
+  --rule:max(.6px,.07em) solid #c9b99e9c;
+  width:min(100%,110em);height:min(100%,54em);padding:0 3.2em 0 7.8em;
+  display:grid;grid-template-rows:8.4em minmax(0,1fr) 8.8em;
+  font-size:var(--u);font-weight:490;
+}
+header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.nav{justify-self:start;font-size:var(--copy);min-height:var(--hit);padding-inline:.9em;font-weight:590}
+h1{font-size:2.83em;line-height:1.28;font-weight:720;letter-spacing:.035em;position:relative;margin-bottom:.17em}
+h1:after{content:"";position:absolute;inset:94% -8% auto;height:.44em;background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_handdrawn_terracotta_underline.png") center/100% 100% no-repeat}
+#progress{justify-self:end;display:grid;gap:.34em;font-size:max(13px,1.55em);line-height:1.22;font-weight:560;text-align:start;min-height:var(--hit);align-content:center;min-width:9.15em}
+#progress span{font-variant-numeric:tabular-nums}
+.ticks{display:flex;gap:.25em}
+.ticks i{flex:1;height:max(3px,.23em);border-radius:3px;background:#cdc4b7}
+.ticks .past{background:#52728b}
+.ticks .now{background:var(--rust)}
+#sheet{position:relative;isolation:isolate;display:grid;min-height:0;min-width:0;grid-template-columns:30% minmax(0,1fr);padding:.45em 3.25em .6em 2.42em}
+#sheet:before{content:"";position:absolute;z-index:-2;inset:0;background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_practice_paper.png") center/103.5% 107% no-repeat}
+#sheet:after{
+  content:"";position:absolute;z-index:-1;inset:.4em .35em .58em .1em;
+  background:
+    radial-gradient(circle at center,#d0c1aa 0 .28em,#e4d7bf .31em,transparent .39em) 0 center/2.28em 2.53em repeat-y,
+    linear-gradient(#bf786048,#bf786048) 2.28em 0/max(.6px,.067em) 100% no-repeat,
+    repeating-linear-gradient(transparent 0 calc(2.85em - max(.6px,.065em)),#aa967818 0 2.85em) right top/calc(100% - 2.28em) 100% no-repeat;
+}
+figure{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.8em;padding:1.6em 1em 1.6em .6em;min-height:0}
+figure:after{content:"";position:absolute;right:0;top:14%;bottom:14%;border-right:var(--rule)}
+figure img{object-fit:contain;min-height:0;width:96%;height:12.5em}
+.tag{isolation:isolate;position:relative;color:#fffdf6;font-size:max(15px,1.91em);padding:.36em 1.05em;line-height:1.38;letter-spacing:.035em;font-weight:680;white-space:nowrap}
+.tag:before{content:"";position:absolute;inset:-13% -3%;background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_torn_blue.png") center/100% 100% no-repeat;z-index:-1}
+.tag b{font-size:.91em;font-weight:450;margin-inline-start:.5em;padding-inline-start:.48em;border-left:1px solid #fff8}
+.tag.small{font-size:max(13px,1.65em)}
+.page{min-height:0;min-width:0;padding:1.6em 0 1.6em 3.9em;display:grid;align-content:safe center;gap:1.6em;overflow:auto;overscroll-behavior:contain;scrollbar-color:#bdac93 transparent;scrollbar-width:thin}
+.en{font-weight:420;font-size:max(22px,3.9em);letter-spacing:-.027em;line-height:1.27;text-wrap:pretty}
+.zh{font-size:max(17px,2.21em);line-height:1.5;color:var(--soft)}
+.hero{font-size:max(21px,3.08em);line-height:1.47;font-weight:680}
+.subtle{font-size:var(--normal);line-height:1.54;color:var(--soft)}
+.accent,.error{color:var(--rust)}
+.good{color:var(--olive)}
+.status,.feedback{display:flex;align-items:center;gap:.55em;font-size:var(--normal);line-height:1.52;font-weight:560}
+.status{padding-top:1em;border-top:var(--rule);color:var(--blue)}
+.status svg{color:var(--blue)}
+.spinner{width:1.12em;height:1.12em;border-radius:50%;border:.12em solid #45678036;border-top-color:var(--blue);animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+footer{display:flex;gap:1.2em;align-items:center;justify-content:end}
+.back{margin-right:auto}
+.action{font-size:var(--normal);min-height:var(--hit);padding:.4em 1.05em;border:1px solid #b7a990;border-radius:.43em;background:#fffaf163}
+footer .action{min-width:calc(13.25 * var(--u))}
+footer .primary,.primary{color:#fffaf0;background:#ac5037;border-color:#a55038;box-shadow:0 .1em .14em #5531251f}
+footer .primary{min-width:calc(18.25 * var(--u))}
+.action:disabled{color:#85837c;border-color:#c5bdaea8}
+.primary:disabled{background:#e1d9cd;color:#656666;border-color:transparent;box-shadow:none}
+#board[data-view=unfinished] figure img{height:14.6em}
+#board[data-view=unfinished] .en{font-size:max(20px,3.52em)}
+.checklist{list-style:none;padding:0}
+.checklist li{display:flex;gap:.74em;align-items:center;font-size:max(16px,2.13em);padding:.68em 0}
+.checklist li+li{border-top:var(--rule)}
+.checklist svg{color:var(--olive)}
+/* Keep the sentence and its practice space on the same piece of paper. */
+#sheet.split{grid-template-rows:auto minmax(0,1fr);grid-template-columns:1fr;padding-inline:4.55em 2.85em}
+.sentence{display:grid;grid-template-columns:minmax(0,59%) 1fr;align-items:center;padding-block:.9em;border-bottom:var(--rule);min-height:6.37em}
+.sentence .zh{font-size:var(--copy);border-left:var(--rule);padding:.14em 0 .14em 2.1em;color:var(--ink)}
+.sentence .en{font-size:max(18px,2.66em);font-weight:490}
+.sentence button{display:inline;font-weight:490;color:var(--blue);border-bottom:1px dashed #68869a97;line-height:1.36;letter-spacing:inherit}
+.sentence button[aria-pressed=true]{background:#edd699a6;border-bottom-color:#ae8143;color:var(--ink)}
+.split .workspace{display:grid;grid-template-columns:43% minmax(0,1fr);gap:2.8em;padding-block:1.1em;min-height:0}
+.topic{background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_torn_blue.png") center/101% 114% no-repeat;color:#fffbf1;padding:1em 1.8em;display:grid;align-content:safe center;gap:.67em;min-height:0;overflow:auto;scrollbar-width:thin}
+.topic strong{font-size:max(15px,2em);line-height:1.25;text-wrap:balance;font-weight:620;letter-spacing:-.018em}
+.topic p{font-size:var(--small);line-height:1.47;text-wrap:pretty}
+.abilities{display:flex;gap:.8em;margin-top:.48em}
+.abilities button{flex:1;min-height:max(32px,2.12em);border:1px solid #fff9;border-radius:.4em;font-size:var(--small)}
+.abilities button:disabled{background:#fffbec29}
+.detail{padding:.3em 0;gap:.83em}
+.detail p{font-size:var(--normal);line-height:1.63;text-wrap:pretty}
+.detail h2{font-size:var(--copy);font-weight:680}
+.detail:has(.link){gap:.47em}
+.detail .example-heading{display:flex;align-items:center;justify-content:space-between}
+.detail .example-heading .link{font-size:var(--small)}
+.link{display:inline-flex;justify-self:start;min-height:2.1em;color:var(--blue);font-size:var(--normal)}
+/* Touch-drag follows whole words. Reserve a separate line for the reading cue. */
+#track{cursor:pointer;user-select:none;touch-action:none;display:block;text-align:left;white-space:normal;padding:.22em 0 .39em;border-bottom:2px solid #c4b79c;position:relative}
+#track span{position:relative}
+#track span.read{color:#334f65;background:linear-gradient(transparent 56%,#edd5969e 56% 94%,transparent 94%)}
+#track:after{content:"";position:absolute;bottom:0;left:0;width:var(--position,0);border-bottom:3px solid var(--rust);border-radius:1em}
+.live{font-size:var(--normal);display:flex;align-items:center;gap:.72em;color:var(--rust)}
+.live i{height:.7em;width:.7em;background:currentColor;border-radius:50%;box-shadow:0 0 0 .28em #ac503724}
+#sheet .writing{grid-template-columns:21% 1fr;gap:1.5em}
+.writing figure{padding:.3em 1.3em .3em 0;gap:.76em}
+.writing figure img{height:7.5em}
+.writing figure strong{text-align:center;font-size:var(--normal);line-height:1.46}
+.writing .subtle{font-size:var(--small);text-align:center;text-wrap:balance}
+.canvas{position:relative;min-height:0;isolation:isolate;background:linear-gradient(#fffcf4a8,#fffcf4a8),repeating-linear-gradient(transparent 0 calc(4.62em - 1px),#ad835b 0 4.62em);border-left:1px solid #bd806b80}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+/* Uniform input, hint and feedback placement for listening and writing. */
+[data-view=dictation] figure img{height:16.5em}
+.inputPage{gap:1em}
+.inputPage .hero{font-size:max(18px,2.65em)}
+.inputPage:has(.hint:not([hidden])):has(.feedback:not(:empty)){gap:.59em;padding-block:.8em}
+.inputPage:has(.hint:not([hidden])) .entry{padding-block:.65em}
+.inputPage:has(.hint:not([hidden])) .entry textarea{font-size:max(16px,2.18em)}
+.entry{display:flex;align-items:flex-start;border:1px solid #b6a88d;border-radius:.76em;gap:.5em;padding:1em 1.4em;background:#fffdf87a}
+.entry:focus-within{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.entry span,.entry textarea{font-size:max(18px,2.45em);line-height:1.42}
+textarea{color:var(--ink);resize:none;width:100%;min-width:0;display:block;padding:0;border:0;background:transparent;outline:none}
+textarea::placeholder{color:#777970;font-size:.86em}
+.hint{font-size:var(--small);margin:0;padding:.45em .8em;border-left:3px solid #7d926c;background:#7d926c12;color:var(--olive)}
+dialog{width:min(92vw,540px);max-height:91dvh;padding:23px 26px;color:var(--ink);border:1px solid var(--line);border-radius:12px;background:#fcf8ef;box-shadow:0 6px 30px #392d2238}
+dialog::backdrop{background:#1a1c1a66}
+dialog h2{font-size:21px}
+dialog p{font-size:14px;color:var(--soft);line-height:1.5;margin-top:10px}
+.close{position:absolute;top:12px;right:12px;width:44px;height:44px}
+dialog nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-block:16px}
+dialog button.action{font-size:15px;min-height:44px;min-width:0;padding-inline:.63em}
+dialog [aria-current=page]{background:var(--blue);color:white;border-color:var(--blue)}
+dialog label{display:flex;gap:12px;align-items:center}
+dialog select{min-width:0;flex:1;border-radius:5px;border:1px solid #baa88e;padding:9px;background:#fffdf7}
+.dialog-actions{margin-top:20px;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+@media(hover:hover){button:enabled:hover{filter:brightness(1.09)}.sentence button:hover{background:#eed69a84}}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+.sentence.formula{grid-template-columns:47% 1fr;min-height:5.7em;padding-block:.42em}
+.formula strong{font-size:max(16px,2.15em);color:var(--blue);line-height:1.3}
+.formula .zh{font-size:var(--small);padding-left:1.4em;text-wrap:balance}
+#sheet .pattern{grid-template-columns:42% 1fr;gap:2.6em}
+.pattern aside{border-right:var(--rule);padding:0 2.25em 0 .26em;gap:1.25em;justify-items:start}
+.pattern aside .en{font-size:max(14px,1.9em);line-height:1.32;letter-spacing:-.01em}
+.pattern .page{padding-block:.15em;gap:.85em}
+.pattern .abilities{margin-top:0;width:100%;gap:.8em}
+.pattern .abilities button{border:1px solid #b7a990;color:var(--blue)}
+.pattern .abilities button:disabled{border-color:#b3c1a5;color:var(--olive)}
+.pattern section{padding-inline:0;gap:1em}
+.pattern section .en{font-size:max(18px,2.62em)}
+.pattern section .zh{font-size:var(--normal)}
+.pattern .action{min-width:8.2em;justify-self:start}
+.pattern section:has(.live)>.subtle{display:none}
+.pattern section:has(.live){gap:.6em}
+.pattern section:has(.live) .entry{padding-block:.48em}
+.pattern section:has(.live) .feedback{line-height:1.15}
+.sample{display:flex;gap:1em;align-items:center}
+.sample button{font-size:var(--copy);width:var(--hit);height:var(--hit);color:var(--blue)}
+.transcript{align-items:center;gap:1.32em}
+.transcript .subtle{white-space:nowrap}
+.transcript textarea{font-size:max(16px,2.07em)}
+.scene{padding-inline:2em;gap:1.6em;border-right:var(--rule);justify-items:start}
+.scene .en{font-size:max(15px,2.05em);line-height:1.45;letter-spacing:-.012em}
+.dialogue .en{font-size:max(18px,2.65em);line-height:1.42}
+.dialogue .subtle{color:var(--blue)}
+.dialogue:has(.live){gap:.85em;padding-block:1em}
+.dialogue:has(.live)>.subtle{display:none}
+.feedback .live{padding-left:.35em}
+[data-view=scene] #sheet{grid-template-columns:33% 1fr}
+.chapter-exit{padding:1.5em 0 1.5em 1.2em;display:grid;align-content:safe center;overflow:auto;gap:1.2em;grid-column:1/-1}
+.choices{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;align-items:stretch}
+.choices article{display:grid;justify-items:center;align-items:center;grid-template-rows:8.75em 1fr auto;gap:.85em;padding-inline:1.5em}
+.choices article+article{border-left:var(--rule)}
+.choices img{height:100%;width:95%;object-fit:contain}
+.choices .action{min-width:8.9em}
+.choices article:last-child button{color:#983f2a;border-color:#bb745f}
+.choices .subtle{font-size:var(--small);text-wrap:balance}
+.chapter-exit>p{text-align:center;font-size:var(--normal)}
+.summary .hero{font-size:max(25px,3.6em)}
+.summary .en{font-size:max(20px,2.75em)}
+.summary .status{display:block;font-size:1em}
+.summary .zh{font-size:var(--copy)}
+#board[data-view=exit],#board[data-view=empty]{grid-template-rows:8.4em minmax(0,1fr) 2.75em}
+.ledger{padding-inline:2em 2.8em;border-right:var(--rule);gap:1.8em}
+.ledger h2{font-size:var(--copy);color:var(--olive);display:flex;align-items:center;gap:.5em}
+.ledger p{font-size:var(--normal);display:flex;justify-content:space-between;gap:.8em;align-items:center}
+.ledger strong{font-size:1.12em;font-weight:640;font-variant-numeric:tabular-nums}
+.review{gap:.9em}
+.review .en{font-size:max(17px,2.52em)}
+.review .subtle{font-size:var(--small)}
+.review h2{font-size:var(--normal);color:var(--blue)}
+.review article+article{padding-top:.9em;border-top:var(--rule)}
+.review article p{margin-top:.2em}
+.review .good{font-size:var(--small);font-weight:600}
+[data-view=result] #sheet{grid-template-columns:34% 1fr}
+@container (max-width:760px) and (orientation:landscape){
+  #board{padding-inline:4.1em 3em}
+  .topic{padding-inline:1.5em;gap:.52em}
+  #sheet.split{padding-inline:3.7em 2.25em}
+  .split .workspace{padding-block:.92em}
+  .detail p{font-size:13px;line-height:1.54}
+  .detail h2{font-size:14px}
+  .nav{padding-inline:.2em}
+  .page{padding-left:2.6em}
+  .pattern .page{gap:.7em}
+  #sheet .pattern{grid-template-columns:44% 1fr}
+  .pattern aside .en{font-size:14px;line-height:1.27}
+  .formula strong{font-size:15px}
+  .pattern .abilities button,.abilities button{min-height:29px}
+  .pattern section .action{min-height:39px}
+  .pattern .entry{padding-block:.7em}
+  .scene{padding-inline:1.65em}
+  .tag{font-size:14px}
+  .tag.small{font-size:12px}
+  .choices article{padding-inline:1.1em}
+  .choices article .action{min-height:40px}
+}
+@container (max-aspect-ratio:1/1) {
+  #board,#board[data-view=exit],#board[data-view=empty]{--u:1cqw;height:100%;padding:2em 3em 3em;grid-template-rows:16em minmax(0,1fr) auto;gap:2.6em}
+  header{grid-template-columns:1fr auto 1fr}
+  .nav{font-size:13px;padding-inline:0}
+  #progress{min-width:5.4em;font-size:12px;gap:.52em}
+  #progress .phase{display:none}
+  h1{font-size:5.2em}
+  #sheet,#sheet.split,[data-view=scene] #sheet,[data-view=result] #sheet{grid-template-columns:100%;grid-template-rows:auto auto;align-content:safe center;padding:6em 5em 7em 9em;overflow:auto}
+  #sheet:after{background-size:4.8em 5em,1px 100%,calc(100% - 4.8em) 100%;background-position:left,4.8em 0,right}
+  figure{padding:3em;gap:4em}
+  figure:after{display:none}
+  figure img,[data-view=dictation] figure img,#board[data-view=unfinished] figure img{height:26em}
+  .page{overflow:visible;padding:4em .4em;gap:3em}
+  .en{font-size:6.7em}
+  .sentence,.sentence.formula{grid-template-columns:1fr;gap:1.5em;padding-bottom:3.5em}
+  .sentence .zh{padding:0;border:none}
+  #sheet .workspace{grid-template-columns:100%;padding-block:3em}
+  .topic{padding:4em 5em;gap:2.5em}
+  .abilities{gap:3em}
+  .abilities button{min-height:40px}
+  .writing .canvas{height:65em}
+  .writing figure{display:flex;flex-flow:row wrap;gap:2em}
+  .writing figure img{display:none}
+  .pattern aside{gap:3.2em;border-right:none;border-bottom:var(--rule);padding-block:4em}
+  .pattern section{gap:2.5em}
+  .pattern section:has(.live){gap:2.5em}
+  .pattern section:has(.live) .feedback{line-height:1.45}
+  .scene,.ledger{border-right:0;border-bottom:var(--rule);gap:4em}
+  .choices{grid-template-columns:100%}
+  .choices article{grid-template-rows:18em auto auto;gap:2em;padding-block:3em}
+  .choices article+article{border-left:0;border-top:var(--rule)}
+  footer{flex-wrap:wrap;gap:1.8em}
+  footer .action{min-width:0;padding-inline:.68em;font-size:14px}
+  #screenMenu nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-height:285px) and (orientation:landscape){
+  #board{--u:min(1cqw,8px);grid-template-rows:0 minmax(0,1fr) 48px}
+  header{visibility:hidden}
+  #sheet:not(.split){grid-template-columns:1fr}
+  figure{display:none}
+  .page{padding-block:1em}
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-8-8 8 8-8 8"/></symbol>
+  <symbol id="audio" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3zm13-.5q3 3.5 0 7m3-10q6 6.5 0 13"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-3 0h6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 7C8 5 6 5 3 5v13q4-1 9 2 5-3 9-2V5q-4 0-9 2v13"/></symbol>
+  <symbol id="idea" viewBox="0 0 24 24"><path d="M9 16v-1a7 7 0 1 1 6 0v1H9Zm1 3h4m-3 3h2"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M5 4v17l7-5 7 5V4z"/></symbol>
+  <symbol id="pen" viewBox="0 0 24 24"><path d="M15 5 5 15l-1 5 5-1L20 8q2-2 0-4t-4 0Zm-1 1 4 4"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.8" fill="currentColor"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12q10-14 20 0-10 14-20 0Z"/><circle cx="12" cy="12" r="3.1"/></symbol>
+</svg>
+<div id="device">
+  <main id="board">
+    <header>
+      <button class="nav" id="exit"></button>
+      <h1 id="title"></h1>
+      <button id="progress" title="切换预览（V）" aria-haspopup="dialog"></button>
+    </header>
+    <section id="sheet" aria-labelledby="title"></section>
+    <footer></footer>
+  </main>
+</div>
+<dialog id="screenMenu" aria-labelledby="menuTitle">
+  <h2 id="menuTitle">设计预览</h2>
+  <button class="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+  <p>语音、转写、进度和结果均为演示。按 V 切换页面。</p>
+  <nav aria-label="切换页面"></nav>
+  <label>画面尺寸
+    <select id="size">
+      <option value="auto">跟随窗口</option>
+      <option value="800x360">2400 × 1080 · 3 倍屏</option>
+      <option value="740x360">2220 × 1080 · 3 倍屏</option>
+      <option value="667x320">1334 × 640 · 2 倍屏</option>
+      <option value="1024x600">1024 × 600</option>
+      <option value="390x844">390 × 844 · 竖屏</option>
+    </select>
+  </label>
+</dialog>
+<dialog id="question"><h2></h2><p></p><div class="dialog-actions"></div></dialog>
+<script>
+const $ = selector => document.querySelector(selector);
+const device = $('#device'), size = $('#size'), sheet = $('#sheet'), board = $('#board');
+const menu = $('#screenMenu'), question = $('#question'), footer = $('footer');
+const art = {
+  unfinished:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_incomplete_learning_book_collage_v2.png',
+  book:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_practice_book.png',
+  mic:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_practice_mic.png',
+  write:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_practice_write.png',
+  tape:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_v73_learning_cassette.png',
+  closed:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_v73_review_boundary_books.png',
+  resume:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_learning_exit_continue_v2.png',
+  pause:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_learning_exit_pause_v2.png',
+  abandon:'../../../apps/android/app/src/main/res/drawable-nodpi/rl_v73_learning_abandon_papers.png'
+};
+const en='Could you pick me up at six?', zh='你能六点来接我吗？';
+const formula='Could you + verb (infinitive) + …?', meaning='用于礼貌提出请求的固定句式，表示委婉地请对方做某事。';
+const pages = {
+  unfinished:['未完成学习',0],
+  preparing:['准备基础讲解',1],
+  basics:['基础讲解',1],
+  reading:['朗读',2],
+  copy:['手写抄写',3],
+  dictation:['音频听写',4],
+  first:['阶段小结',4,'小结 · 熟悉原句'],
+  pattern:['句式会说',6,'句式 · 例句指读'],
+  respond:['句式会说',6,'句式 · 具体回应'],
+  second:['阶段小结',6,'小结 · 开口表达'],
+  writing:['完整书写',7,'完整书写'],
+  silent:['完整书写',7,'书写 · 默写'],
+  final:['完整书写',7,'书写 · 连续'],
+  scene:['场景回应',8],
+  ending:['本章收尾',8],
+  result:['本章结果',0],
+  empty:['未完成学习',0,'未完成 · 空状态'],
+  exit:['要离开本章吗？',0,'退出学习']
+};
+let view, checkpoint, timer, activeVoice, copyCount=0, copyRound=1;
+const icon = (id,cls='') => '<svg aria-hidden="true" class="'+cls+'"><use href="#'+id+'"/></svg>';
+const button = (action,label,cls='action',disabled=false) =>
+  '<button data-do="'+action+'" class="'+cls+'"'+(disabled?' disabled':'')+'>'+label+'</button>';
+const primary = (action,label,disabled=false) => button(action,label,'action primary',disabled);
+const back = action => button(action,icon('arrow','flip')+'上一步','nav back');
+const skip = action => button(action,'跳过本步');
+const sound = (label='发音') => button('sound',icon('audio')+label);
+const tag = (label,count='',small=false) => '<span class="tag'+(small?' small':'')+'">'+label+(count?'<b>'+count+'</b>':'')+'</span>';
+const figure = (id,label,count='',small=false) => '<figure><img alt="" src="'+art[id]+'">'+tag(label,count,small)+'</figure>';
+const bilingual = '<div class="en" lang="en">'+en+'</div><p class="zh">'+zh+'</p>';
+const entry = '<label class="entry"><textarea aria-label="请输入完整英文" lang="en" rows="2" placeholder="请输入完整英文" autocomplete="off" spellcheck="false"></textarea><span aria-hidden="true">?</span></label>';
+const feedback = '<div class="feedback" role="status"></div>';
+function resize() {
+  if (size.value==='auto') return device.removeAttribute('style');
+  const [w,h]=size.value.split('x').map(Number);
+  device.style.width=w+'px';
+  device.style.height=h+'px';
+  device.style.transform='scale('+Math.min(innerWidth/w,innerHeight/h)+')';
+}
+function preview(title='设计预览') {
+  $('#menuTitle').textContent=title;
+  for (const b of menu.querySelectorAll('nav button')) b.setAttribute('aria-current',b.dataset.do===view?'page':'false');
+  menu.showModal();
+}
+function ask(title,message,cancel,label,action) {
+  question.querySelector('h2').textContent=title;
+  question.querySelector('p').textContent=message;
+  question.querySelector('.dialog-actions').innerHTML=button('cancel',cancel)+primary(action,label);
+  question.showModal();
+}
+function chrome() {
+  const [title,step]=pages[view];
+  const summary=['first','second','ending'].includes(view);
+  const label=step<=4?'熟悉原句':step<=6?'开口表达':'书写与应答';
+  $('#title').textContent=title;
+  const exit=$('#exit');
+  exit.style.visibility=['exit','result'].includes(view)?'hidden':'visible';
+  exit.innerHTML=icon('arrow','flip')+(!step||summary?'返回':'退出学习');
+  $('#progress').style.visibility=step?'visible':'hidden';
+  $('#progress').innerHTML='<span><span class="phase">'+label+' &nbsp; </span>'+step+' / 8 步</span><span class="ticks">'+
+    Array.from({length:8},(_,i)=>'<i class="'+(i+1===step?'now':i<step?'past':'')+'"></i>').join('')+'</span>';
+}
+function show(key) {
+  clearTimeout(timer);
+  stopSound();
+  view=key;
+  board.dataset.view=view;
+  chrome();
+  sheet.className='';
+  sheet.scrollTop=0;
+  sheet.innerHTML=footer.innerHTML='';
+  activeVoice=null;
+  switch(key) {
+    case 'unfinished': {
+      const status=checkpoint?pages[checkpoint][0]+' · 第 '+pages[checkpoint][1]+' / 8 步':'学习准备';
+      sheet.innerHTML=figure('unfinished','进行中','1')+'<div class="page"><p class="subtle">翻译 · 第 1 章</p><div class="en" lang="en">'+en+'</div><div class="status">'+icon('flag')+status+'</div></div>';
+      footer.innerHTML=primary(checkpoint||'preparing','继续 '+icon('arrow'));
+      break;
+    }
+    case 'preparing':
+      sheet.innerHTML=figure('book','熟悉原句')+'<div class="page"><div class="feedback"><i class="spinner"></i>正在准备本句讲解…</div><ol class="checklist"><li>'+icon('check')+'确认当前句子</li><li>'+icon('book')+'整理用法与例句</li><li>'+icon('audio')+'准备自然发音</li></ol></div>';
+      footer.innerHTML=back('unfinished');
+      timer=setTimeout(()=>{if(view==='preparing'&&!menu.open)show('basics')},3200);
+      break;
+    case 'basics': basicPage();break;
+    case 'reading': readingPage();break;
+    case 'copy': handwriting();break;
+    case 'dictation': dictation();break;
+    case 'first':case 'second': summaryPage(key==='first');break;
+    case 'pattern':case 'respond': patternPage(key==='respond');break;
+    case 'writing':case 'silent':case 'final': dictation();break;
+    case 'scene': scenePage();break;
+    case 'ending':
+      sheet.innerHTML=figure('closed','书写与应答')+'<div class="page summary"><p class="hero">练到这里，辛苦了！</p><div class="status">'+bilingual+'</div></div>';
+      footer.innerHTML=primary('result','查看本章结果');
+      break;
+    case 'result':
+      sheet.innerHTML='<div class="page ledger"><h2>'+icon('check')+'本次练习已归档</h2><p>整句能力<strong>1 / 3</strong></p><p>句式能力<strong>1 / 2</strong></p><p class="accent">未完成<strong>3 项</strong></p></div>'+
+        '<div class="page review"><h2>需要继续巩固</h2><article><div class="en" lang="en">'+en+'</div><p class="good">整句会说 · 场景回应</p></article>'+
+        '<article><div class="en" lang="en">'+formula+'</div><p class="subtle">'+meaning+'</p><p class="good">句式会说</p></article></div>';
+      footer.innerHTML=primary('home','返回首页');
+      break;
+    case 'empty':
+      sheet.innerHTML=figure('unfinished','进行中','0')+'<div class="page"><p class="hero">暂无未完成学习</p><p class="zh">当前没有可继续的普通学习。</p></div>';
+      break;
+    case 'exit': exitPage();break;
+  }
+}
+const abilities='<div class="abilities">'+button('assess','我会写','')+button('assess','我会说','')+'</div>';
+const terms=[
+  ['Could you','你能……吗？','用 Could you 开头，礼貌地请对方帮忙。','Could you open the window?','你能打开窗户吗？'],
+  ['pick me up','来接我','接人用 pick someone up。宾语是代词时，要放在 pick 和 up 之间。','Can you pick me up after work?','下班后来接我好吗？'],
+  ['at six','在六点','具体的钟点前用 at。','I’ll meet you at six.','我六点和你见面。']
+];
+function basicPage(){
+  sheet.className='split';
+  const words=terms.map(([term],i)=>button('term'+i,term,'')).join(' ');
+  sheet.innerHTML='<div class="sentence"><div class="en" lang="en">'+words+'?</div><p class="zh">'+zh+'</p></div>'+
+    '<div class="workspace"><aside class="topic"><strong></strong><p></p>'+abilities+'</aside><div class="page detail"></div></div>';
+  explain(-1);
+  footer.innerHTML=back('unfinished')+sound()+skip('reading')+primary('reading','我理解了');
+}
+function explain(index){
+  const selected=$('[data-do="term'+index+'"]')?.getAttribute('aria-pressed')==='true'?-1:index;
+  sheet.querySelectorAll('.sentence button').forEach((item,i)=>item.setAttribute('aria-pressed',i===selected));
+  const [term,gloss,usage,example,translation]=terms[selected]||[formula,meaning];
+  $('.topic strong').textContent=term;
+  $('.topic p').textContent=gloss;
+  $('.abilities').hidden=selected!==-1;
+  $('.detail').innerHTML=example?
+    '<div class="example-heading"><h2>用法</h2>'+button('example',icon('audio')+'例句发音','link')+'</div><p>'+usage+'</p><p lang="en">'+example+'</p><p class="subtle">'+translation+'</p>':
+    '<h2>基础讲解</h2><p>Could you + 动词原形 + …? 用于礼貌地请对方做某事。pick me up 意为“来接我”。pick 是动词原形，me 是宾语，要放在 pick 和 up 之间。</p>';
+  $('.detail').scrollTop=0;
+}
+function readingPage(){
+  sheet.innerHTML=figure('mic','朗读','1 / 1')+'<div class="page">'+
+    '<button class="en" id="track" lang="en">'+en.split(' ').map(word=>'<span>'+word+'</span>').join(' ')+'</button>'+
+    '<p class="zh">'+zh+'</p><div class="status" role="status">'+icon('mic')+'触摸并沿着英文句子滑动，录音会自动开始。</div></div>';
+  footer.innerHTML=back('basics')+sound('播放')+skip('copy')+primary('endRead','录完了',true);
+  const track=$('#track');
+  const highlight=x=>{
+    if(track.disabled)return;
+    const r=track.getBoundingClientRect();
+    track.style.setProperty('--position',Math.max(0,Math.min(100,100*(x-r.left)/r.width))+'%');
+    for(const word of track.children)word.classList.toggle('read',word.getBoundingClientRect().left<=x);
+  };
+  function start(x){
+    stopSound();
+    $('[data-do=sound]').disabled=true;
+    $('[data-do=endRead]').disabled=false;
+    $('.status').innerHTML='<span class="live"><i></i>正在录音，滑完后点击“录完了”。</span>';
+    highlight(x);
+  }
+  track.onpointerdown=e=>{track.setPointerCapture(e.pointerId);start(e.clientX)};
+  track.onpointermove=e=>{if(track.hasPointerCapture(e.pointerId))highlight(e.clientX)};
+  track.onclick=e=>{if(!e.detail)start(track.getBoundingClientRect().right)};
+}
+function endRead(){
+  $('#track').disabled=true;
+  $('.status').innerHTML=icon('check')+'已读完';
+  footer.innerHTML=back('basics')+sound('播放')+primary('copy','进入手写抄写');
+}
+let strokes=[],writingComplete=false;
+function handwriting(){
+  sheet.className='split';
+  sheet.innerHTML='<div class="sentence">'+bilingual+'</div>'+
+    '<div class="workspace writing"><figure><img alt="" src="'+art.write+'"><strong>照着当前句<br>完整抄写</strong><p class="subtle"></p></figure>'+
+    '<div class="canvas"><canvas aria-label="手写抄写区"></canvas></div></div>';
+  const canvas=$('canvas'),context=canvas.getContext('2d');
+  const redraw=()=>{
+    const r=canvas.getBoundingClientRect();
+    canvas.width=Math.round(r.width*devicePixelRatio);
+    canvas.height=Math.round(r.height*devicePixelRatio);
+    context.lineWidth=Math.max(2,canvas.height*.017);
+    context.strokeStyle='#38566b';
+    context.lineCap=context.lineJoin='round';
+    for(const stroke of strokes){
+      context.beginPath();
+      for(const [x,y] of stroke)context.lineTo(x*canvas.width,y*canvas.height);
+      context.stroke();
+    }
+  };
+  const point=e=>{
+    const r=canvas.getBoundingClientRect();
+    strokes.at(-1).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
+    redraw();
+    $('[data-do=clear]').disabled=false;
+    $('[data-do=written]').disabled=false;
+  };
+  canvas.onpointerdown=e=>{
+    if(writingComplete||!e.isPrimary)return;
+    canvas.setPointerCapture(e.pointerId);
+    strokes.push([]);
+    point(e);point(e);
+  };
+  canvas.onpointermove=e=>{if(e.isPrimary&&canvas.hasPointerCapture(e.pointerId))point(e)};
+  const observer=new ResizeObserver(()=>{if(canvas.isConnected)redraw();else observer.disconnect()});
+  observer.observe(canvas);
+  writingComplete=false;
+  $('.writing .subtle').textContent='第 '+copyRound+' 次 · 至少 1 次';
+  footer.innerHTML=back('reading')+button('clear','清空重写','action',!strokes.length)+skip('skipCopy')+primary('written','我已写完',!strokes.length);
+}
+function finishCopy(skipped){
+  if(skipped)strokes=[];
+  else copyCount++;
+  $('.writing .subtle').textContent=(skipped?'本遍已跳过 · ':'')+'已完成 '+copyCount+' 次';
+  writingComplete=true;
+  footer.innerHTML=back('reading')+button('again','再抄一遍')+primary('dictation','进入音频听写');
+}
+function dictation(){
+  const listening=view==='dictation';
+  const other=listening?button('hint',icon('idea')+'提示'):view!=='writing'?button('reveal',icon('eye')+'查看'):'';
+  const intro=listening?'请连续输入完整英文，大小写差异不算错。':view==='final'?'根据中文连续写出全部重点句。英文已隐藏。':'根据中文写出当前重点句。';
+  const prompt=listening?figure('tape','播放已停止','',true):view==='final'?figure('write','连续书写','1 / 1'):figure('write','英文已隐藏');
+  sheet.innerHTML=prompt+'<div class="page inputPage"><p class="hero">'+zh+'</p><p class="subtle">'+intro+'</p>'+
+    '<div class="hint" hidden></div>'+entry+feedback+'</div>';
+  const field=$('textarea'),suffix=$('.entry span');
+  suffix.hidden=!listening;
+  field.oninput=()=>{
+    suffix.hidden=!listening||/[?？]$/.test(field.value.trim());
+    $('.feedback').textContent='';
+  };
+  footer.innerHTML=back(listening?'copy':view==='writing'?'second':view==='silent'?'writing':'silent')+sound()+other+
+    skip(listening?'first':view==='writing'?'silent':view==='silent'?'final':'scene')+primary('submit','提交');
+}
+function toggleHint(b){
+  const hint=$('.hint'),isHint=b.dataset.do==='hint';
+  hint.hidden=!hint.hidden;
+  hint.textContent=isHint?'本句已选学习内容 · '+formula:en;
+  b.innerHTML=icon(isHint?'idea':'eye')+(hint.hidden?'':'收起')+(isHint?'提示':hint.hidden?'查看':'原句');
+  if(!isHint){
+    if(view!=='final')$('.tag').textContent=hint.hidden?'英文已隐藏':'提示已查看';
+    $('.inputPage .subtle').textContent='本次使用了帮助，只记录为有支持学习。';
+  }
+}
+function submit(){
+  const field=$('textarea'),result=$('.feedback');
+  const clean=value=>value.trim().replace(/[?？]$/,'').trim().toLowerCase().replace(/\s+/g,' ');
+  const correct=clean(field.value)===clean(en),listening=view==='dictation';
+  result.className='feedback '+(correct?'good':'error');
+  result.textContent=!field.value.trim()?'请先输入完整英文。':correct?listening?'本次听写内容正确。':'本次书写内容正确。':listening?'本次听写有误，请再听一遍。':'本次书写需要订正。';
+  if(correct){
+    field.readOnly=true;
+    $('[data-do=submit]').remove();
+    footer.lastElementChild.remove();
+    footer.insertAdjacentHTML('beforeend',listening?primary('first','继续'):
+      view==='final'?primary('scene','进入场景回应'):button(view,'再练本句')+primary(view==='writing'?'silent':'final','进入下一环节'));
+  }
+  result.scrollIntoView({block:'nearest'});
+}
+function patternPage(respond){
+  const context="You're running late. What should you say to your friend who is supposed to pick you up at six?";
+  sheet.className='split';
+  const mode=respond?tag('具体回应','1 / 1',true):tag('例句指读','0 / 1',true);
+  const prompt='<div class="sample">'+(respond?button('listen',icon('audio'),'link'):'')+'<div>'+bilingual+'</div></div>';
+  sheet.innerHTML='<div class="sentence formula"><strong lang="en">'+formula+'</strong><p class="zh">'+meaning+'</p></div>'+
+    '<div class="workspace pattern"><aside class="page">'+mode+'<p class="en" lang="en">'+context+'</p>'+abilities+'</aside><section class="page">'+
+    (respond?prompt+'<label class="entry transcript"><span class="subtle">本次转写</span><textarea rows="2" lang="en" spellcheck="false"></textarea></label>':
+      '<p class="subtle">先逐句指读，每个例句只读一遍。</p>'+prompt+primary('readSample',icon('mic')+'指读这一句'))+feedback+'</section></div>';
+  if(respond)$('[data-do=listen]').setAttribute('aria-label','播放例句');
+  footer.innerHTML=back(respond?'pattern':'approved')+sound()+skip(respond?'second':'respond')+
+    (respond?primary('record',icon('mic')+'开始回应'):primary('respond','开始具体回应',true));
+}
+function record(b){
+  const sample=b.dataset.do==='readSample';
+  stopSound();
+  const start=!b.dataset.recording;
+  if(start)b.dataset.recording='true';
+  else delete b.dataset.recording;
+  $('.feedback').innerHTML=start?'<span class="live"><i></i>正在收音</span>':'';
+  $('[data-do=sound]').disabled=start;
+  if(start)b.innerHTML=icon('stop')+'回应完毕';
+  if(sample){
+    if(!start){
+      b.textContent='已读完';
+      b.disabled=true;
+      $('.tag b').textContent='1 / 1';
+      $('.primary[data-do=respond]').disabled=false;
+    }
+    return;
+  }
+  $('[data-do=listen]').disabled=start;
+  $('textarea').readOnly=start;
+  if(!start){
+    if(!$('textarea').value.trim())$('textarea').value=en;
+    b.dataset.do='second';
+    b.textContent='继续';
+  }
+}
+function summaryPage(first){
+  const phase=first?'熟悉原句':'开口表达';
+  sheet.innerHTML=figure(first?'book':'mic',phase,'已结束')+'<div class="page summary">'+
+    '<p class="hero">继续加油！</p><div class="status">'+bilingual+'</div></div>';
+  footer.innerHTML=button('later','稍后继续')+primary(first?'approved':'writing',first?'进入整句会说':'进入完整书写');
+}
+function exitPage(){
+  const options=[
+    ['resume','继续学习','回到当前步骤'],
+    ['pause','暂时退出','保存当前学习步骤并返回首页'],
+    ['abandon','放弃本章','需要再次确认，不会直接删除']
+  ];
+  sheet.innerHTML='<div class="chapter-exit"><p>你可以继续学习、保存当前步骤后暂时退出，或进入放弃本章确认。</p><div class="choices">'+
+    options.map(([action,label,note])=>'<article><img src="'+art[action]+'" alt=""><p class="subtle">'+note+'</p>'+
+      (action==='resume'?primary(action,label):button(action,label))+'</article>').join('')+'</div></div>';
+}
+const previousLine="I’ll be there at six sharp. Don’t worry, I’ll wait outside the building.";
+function scenePage(){
+  sheet.innerHTML='<aside class="page scene">'+tag('场景情境','1 / 1',true)+
+    '<p class="en" lang="en">You’re running late for your dinner reservation, and you need a ride from the office to the restaurant.</p></aside>'+
+    '<section class="page dialogue"><p class="subtle">与对方对话</p><p class="en" lang="en">AI · '+previousLine+'</p>'+
+    '<label class="entry transcript"><span class="subtle">本次转写</span><textarea rows="2" lang="en" spellcheck="false"></textarea></label>'+feedback+'</section>';
+  footer.innerHTML=back('final')+sound('播放上一句')+button('scene','重新回应')+skip('end')+primary('startScene',icon('mic')+'开始回应');
+}
+function sceneAction(b){
+  const start=b.dataset.do==='startScene',input=$('textarea');
+  stopSound();
+  if(b.dataset.do==='confirmScene'){
+    if(input.value.trim())return show('ending');
+    $('.feedback').textContent='请先确认转写内容。';
+    return;
+  }
+  input.readOnly=start;
+  if(start)input.value='';
+  else input.value='Thanks! I’ll meet you outside at six.';
+  $('.feedback').innerHTML=start?'<span class="live"><i></i>正在收音</span>':'';
+  $('[data-do=sound]').disabled=start;
+  b.dataset.do=start?'finishScene':'confirmScene';
+  b.innerHTML=start?icon('stop')+'回应完毕':'确认转写并提交';
+}
+// This local prototype has no mic, recognition service, or account access.
+let voiceTimer, previous='basics', restore;
+function stopSound(){
+  clearTimeout(voiceTimer);
+  if(!activeVoice)return;
+  if('speechSynthesis' in window) speechSynthesis.cancel();
+  const {button,label}=activeVoice;
+  button.innerHTML=label;
+  if(view==='dictation'&&$('.tag'))$('.tag').textContent='播放已停止';
+  activeVoice=null;
+}
+function play(b){
+  const stop=!!activeVoice;
+  stopSound();
+  if(stop)return;
+  const slow=view==='dictation';
+  activeVoice={button:b,label:b.innerHTML};
+  b.innerHTML=icon('stop')+(b.dataset.do==='listen'?'':'静音');
+  if(slow)$('.tag').textContent='慢速播放中 · 共 2 遍';
+  if(['silent','final'].includes(view))$('.inputPage .subtle').textContent='本次使用了帮助，只记录为有支持学习。';
+  const voice=window.speechSynthesis?.getVoices().find(v=>v.localService&&v.lang==='en-US');
+  if(voice){
+    for(let i=0;i<(slow?2:1);i++){
+      const utterance=new SpeechSynthesisUtterance(view==='scene'?previousLine:b.dataset.do==='example'?$('.detail [lang=en]').textContent:en);
+      utterance.voice=voice;
+      utterance.rate=slow?.78:1;
+      utterance.lang='en-US';
+      speechSynthesis.speak(utterance);
+    }
+  }
+  voiceTimer=setTimeout(stopSound,slow?6300:3000);
+}
+function exit(){
+  if(view==='unfinished'||view==='empty')return preview('返回首页 · 预览结束');
+  if(view==='ending')return show('scene');
+  if(view==='first'||view==='second')return show(view==='first'?'dictation':'respond');
+  previous=view;
+  stopSound();
+  clearTimeout(timer);
+  const content=[...sheet.childNodes],actions=[...footer.childNodes],sheetClass=sheet.className;
+  restore=()=>{
+    view=previous;
+    board.dataset.view=view;
+    chrome();
+    sheet.className=sheetClass;
+    sheet.replaceChildren(...content);
+    footer.replaceChildren(...actions);
+    if(view==='copy'&&!writingComplete)handwriting();
+    if(view==='preparing')show('preparing');
+  };
+  show('exit');
+}
+function act(key,b){
+  if(question.open)question.close();
+  if(menu.open)menu.close();
+  if(key==='copy'&&view!=='copy'){strokes=[];copyCount=0;copyRound=1}
+  if(key==='exit'&&view!=='exit')return exit();
+  if(Object.hasOwn(pages,key))return show(key);
+  if(key.startsWith('term'))return explain(Number(key.slice(4)));
+  switch(key){
+    case 'assess': b.disabled=true;b.textContent='✓ '+b.textContent;break;
+    case 'sound':case 'example':case 'listen': play(b);break;
+    case 'endRead':endRead();break;
+    case 'clear':strokes=[];handwriting();break;
+    case 'again':strokes=[];copyRound++;handwriting();break;
+    case 'written':finishCopy(false);break;
+    case 'skipCopy':
+      if(strokes.length)ask('跳过这一遍抄写？','这一遍的笔迹会清空。','继续抄写','跳过这一遍','discard');
+      else finishCopy(true);
+      break;
+    case 'discard':finishCopy(true);break;
+    case 'submit':submit();break;
+    case 'hint':case 'reveal':toggleHint(b);break;
+    case 'readSample':case 'record':record(b);break;
+    case 'later':checkpoint=view==='first'?null:'writing';show('unfinished');break;
+    case 'resume':if(restore)restore();else show('basics');break;
+    case 'pause':checkpoint=previous;show('unfinished');break;
+    case 'abandon':
+      ask('确认放弃第 1 章？','确认后将删除本章已确认句子、学习目标、临时进度和临时结果。本章不会进入知识本、回顾或统计。此前已归档的章节和已有的共享学习记录不受影响。','取消','确认放弃','abandoned');
+      break;
+    case 'abandoned':preview('预览结束');break;
+    case 'approved': {
+      const original='../2026-12-14/full-sentence-speaking.html';
+      const uri=original.startsWith('data:')?
+        URL.createObjectURL(new Blob([Uint8Array.from(atob(original.split(',')[1]),x=>x.charCodeAt(0))],{type:'text/html;charset=UTF-8'})):original;
+      window.open(uri+'#single','_blank','noopener');
+      preview('接续预览 · 句式会说');
+      break;
+    }
+    case 'startScene':case 'finishScene':case 'confirmScene':sceneAction(b);break;
+    case 'end':show('ending');break;
+    case 'home':preview('返回首页 · 本次预览结束');break;
+  }
+}
+for(const [key,[title,,label]] of Object.entries(pages)){
+  menu.querySelector('nav').insertAdjacentHTML('beforeend',button(key,label||title));
+}
+$('#exit').onclick=exit;
+$('#progress').onclick=()=>preview();
+$('#title').ondblclick=()=>preview();
+menu.querySelector('.close').onclick=()=>menu.close();
+size.onchange=()=>{resize();menu.close()};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-do]');
+  if(b&&!b.disabled)act(b.dataset.do,b);
+});
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target.matches('textarea,select')||question.open)return;
+  if(e.key.toLowerCase()==='v')menu.open?menu.close():preview();
+});
+window.addEventListener('resize',resize);
+const firstKey=location.hash.slice(1);
+show(Object.hasOwn(pages,firstKey)?firstKey:'unfinished');
+</script>
+</body>
+</html>

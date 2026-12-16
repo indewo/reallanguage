@@ -100,6 +100,21 @@ class FullSentenceSpeakingRecoveryJournalTest {
         assertEquals(FullSpeakingRecoveryLoad.Loaded(3, delivered), f.journal().load())
     }
 
+    @Test fun optionalLearnerMeaningAndQuotedMistakeSurviveEncryptedRecoveryAndLegacyResults() = runBlocking {
+        val f = fixture()
+        val corrected = f.candidate.copy(decision = SpeakingEvaluationDecision.FAIL, transcriptMeaningZh = "她失去了勇气。",
+            transcriptErrorText = "lost", feedbackZh = "这里是鼓起勇气。")
+        val snapshot = f.evaluationDelivered.copy(evaluation = corrected, confirmedTranscript = "She lost her courage.")
+        assertEquals(0L, f.journal().save(null, snapshot))
+        assertEquals(4, ByteBuffer.wrap(f.plaintext()).getInt(4))
+        assertEquals(FullSpeakingRecoveryLoad.Loaded(0, snapshot), f.journal().load())
+        assertNull(f.journal().save(0, snapshot.copy(confirmedTranscript = "She worked up the courage.")))
+        assertEquals(FullSpeakingRecoveryLoad.Loaded(0, snapshot), f.journal().load())
+        assertEquals(1L, f.journal().save(0, f.evaluationDelivered))
+        assertEquals(3, ByteBuffer.wrap(f.plaintext()).getInt(4))
+        assertEquals(FullSpeakingRecoveryLoad.Loaded(1, f.evaluationDelivered), f.journal().load())
+    }
+
     @Test fun nullConfidenceEmptyAsrAndScoreBoundariesDoNotInventMasteryRestrictions() = runBlocking {
         for (confidence in listOf(null, 0.0, 1.0)) {
             val f = fixture()
@@ -237,6 +252,7 @@ class FullSentenceSpeakingRecoveryJournalTest {
             original.copyOf().also { ByteBuffer.wrap(it).putInt(0, 0x524c5233) },
             original.copyOf().also { ByteBuffer.wrap(it).putInt(4, 0) },
             original.copyOf().also { ByteBuffer.wrap(it).putInt(4, 4) },
+            original.copyOf().also { ByteBuffer.wrap(it).putInt(4, 5) },
             original.copyOf().also { ByteBuffer.wrap(it).putInt(8, 99) },
             original.copyOf().also { it[it.lastIndex] = 2 },
             original.copyOf().also { val offset = findBytes(it, "NOT_AUDIO"); it[offset] = 0xc3.toByte(); it[offset + 1] = 0x28 },

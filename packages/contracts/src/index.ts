@@ -1172,6 +1172,8 @@ export const fullSentenceSpeakingEvaluationResultSchema = z.object({
   coreMeaningRecognizable: z.boolean(),
   pronunciationIntelligible: z.boolean(),
   feedbackZh: z.string().min(1),
+  transcriptMeaningZh: z.string().min(1).max(2000).optional(),
+  transcriptErrorText: z.string().min(1).max(120).optional(),
   pronunciationConfidence: z.number().min(0).max(1),
 });
 

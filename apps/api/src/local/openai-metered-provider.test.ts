@@ -600,6 +600,9 @@ describe("LocalOpenAiMeteredProvider", () => {
       feedbackZh: "这次没听清，请再说一遍。",
     });
     const contentRequest = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(contentRequest.instructions).toContain("transcriptMeaningZh");
+    expect(contentRequest.instructions).toContain("transcriptErrorText");
     expect(
       JSON.parse(contentRequest.input).input.pronunciationEvidence.language,
     ).toBe("zh");

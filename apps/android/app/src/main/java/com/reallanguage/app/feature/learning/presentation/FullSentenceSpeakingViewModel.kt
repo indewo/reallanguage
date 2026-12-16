@@ -94,17 +94,19 @@ class FullSentenceSpeakingViewModel(
         if (mutableUiState.value.submitting) return
         when (action) {
             FullSentenceSpeakingAction.ContinueAfterEvaluation -> continueAfterEvaluation()
-            FullSentenceSpeakingAction.RegenerateAnswerAudioRequested -> Unit // The route obtains audio before reporting playback.
+            FullSentenceSpeakingAction.StopAnswerAudio,
+            FullSentenceSpeakingAction.RegenerateAnswerAudioRequested -> Unit // Playback is owned by the route.
             FullSentenceSpeakingAction.BackRequested -> send(
                 FullSentenceSpeakingEffect.ReturnToAudioDictation,
             )
             FullSentenceSpeakingAction.AnswerAudioRequested -> mutableUiState.update {
                 if (it.canPlayAnswer && it.isIndependentRetelling) it.copy(answerAudioPlayed = true) else it
             }
+            FullSentenceSpeakingAction.TranslationToggled -> toggleTranslation()
             FullSentenceSpeakingAction.StartRequested -> startCapture()
             FullSentenceSpeakingAction.FinishedRequested -> finishAttempt()
             is FullSentenceSpeakingAction.TranscriptChanged -> mutableUiState.update {
-                if (it.isIndependentRetelling && pendingCandidate == null && it.finalDecision == null &&
+                if (it.isIndependentRetelling && pendingCandidate == null && it.finalDecision == null && !it.practiceCompared &&
                     !it.technicalRetryPending && !it.technicalRetryBlocked) it.copy(transcript = action.value) else it
             }
             FullSentenceSpeakingAction.ConfirmTranscriptRequested -> evaluateConfirmedTranscript()
@@ -121,27 +123,12 @@ class FullSentenceSpeakingViewModel(
                     retryCompletedCheckpoint()
                     return
                 }
-                pendingCandidate = null
-                transcriptRecordingId = null
-                mutableUiState.update {
-                it.copy(
-                    recording = false,
-                    submitting = false,
-                    transcript = "",
-                    transcriptReadyForConfirmation = false,
-                    lowConfidenceSegments = emptyList(),
-                    feedbackZh = null,
-                    feedbackConfidence = null,
-                    feedbackDetails = emptyList(),
-                    feedbackTranscript = null,
-                    finalDecision = null,
-                    captureFailed = false,
-                    evaluationReceived = false,
-                    decisionSaveFailed = false,
-                    technicalRetryPending = false,
-                    technicalRetryBlocked = false,
-                )
-            }
+                val current = mutableUiState.value
+                if (current.transcriptReadyForConfirmation && !current.evaluationReceived) {
+                    finishTranscriptionLocally(compare = false)
+                } else {
+                    resetForRetry()
+                }
             }
             FullSentenceSpeakingAction.StopPractisingRequested -> send(
                 FullSentenceSpeakingEffect.ArchiveWrongAndContinue,
@@ -149,9 +136,64 @@ class FullSentenceSpeakingViewModel(
         }
     }
 
+    private fun toggleTranslation() {
+        val current = mutableUiState.value
+        if (!current.canToggleTranslation) return
+        val next = current.copy(translationViewed = true, translationExpanded = !current.translationExpanded)
+        if (current.translationViewed || progressStore == null) {
+            mutableUiState.value = next
+            return
+        }
+        // Persist the loss of independent eligibility before revealing any answer text.
+        mutableUiState.update { it.copy(submitting = true) }
+        viewModelScope.launch {
+            saveProgress(next, publishTarget = true)
+            mutableUiState.update { it.copy(submitting = false) }
+        }
+    }
+
+    private fun resetForRetry() {
+        pendingCandidate = null
+        transcriptRecordingId = null
+        mutableUiState.update {
+            it.copy(
+                recording = false, submitting = false, transcript = "", transcriptReadyForConfirmation = false,
+                transcriptMeaningZh = null, transcriptErrorText = null,
+                lowConfidenceSegments = emptyList(), feedbackZh = null, feedbackConfidence = null,
+                feedbackDetails = emptyList(), feedbackTranscript = null, finalDecision = null,
+                captureFailed = false, evaluationReceived = false, decisionSaveFailed = false,
+                technicalRetryPending = false, technicalRetryBlocked = false, practiceCompared = false,
+                needsNewRecording = false,
+            )
+        }
+    }
+
+    private fun finishTranscriptionLocally(compare: Boolean) {
+        val current = mutableUiState.value
+        mutableUiState.update { it.copy(submitting = true) }
+        viewModelScope.launch {
+            val compared = current.copy(transcript = current.transcript.trim(), transcriptReadyForConfirmation = false,
+                practiceCompared = true, captureFailed = false)
+            if (compare && !saveProgress(compared, publishTarget = true)) {
+                mutableUiState.update { it.copy(submitting = false) }
+                return@launch
+            }
+            val discarded = try { repository.discardTranscription(transcriptRecordingId) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { false }
+            if (!discarded) {
+                mutableUiState.value = current.copy(progressFailed = true)
+                return@launch
+            }
+            transcriptRecordingId = null
+            if (compare) mutableUiState.value = compared.copy(progressFailed = false) else resetForRetry()
+        }
+    }
+
     private fun startCapture() {
         val current = mutableUiState.value
-        if (current.recording || current.submitting || current.trainingCanContinue || current.transcriptReadyForConfirmation || current.finalDecision != null || current.technicalRetryPending) return
+        if (current.recording || current.submitting || current.trainingCanContinue || current.transcriptReadyForConfirmation ||
+            current.finalDecision != null || current.technicalRetryPending || current.practiceCompared) return
         if (!repository.requiresAttemptRecovery) {
             openMicrophone()
             return
@@ -191,6 +233,7 @@ class FullSentenceSpeakingViewModel(
             }
             mutableUiState.update {
                 it.copy(recording = true, captureFailed = false, feedbackZh = null,
+                    transcriptMeaningZh = null, transcriptErrorText = null,
                     feedbackConfidence = null, feedbackDetails = emptyList(), feedbackTranscript = null, needsNewRecording = false,
                     technicalRetryBlocked = false, technicalRetryPending = false,
                     transcript = if (repository.requiresAttemptRecovery) "" else it.transcript,
@@ -290,6 +333,12 @@ class FullSentenceSpeakingViewModel(
         if (!current.isIndependentRetelling || !current.transcriptReadyForConfirmation ||
             current.transcript.isBlank() || current.submitting || current.finalDecision != null || current.technicalRetryBlocked
         ) return
+        // The assessment API requires targetHidden=true. A revealed translation is
+        // practice only, with no paid assessment and no fabricated failure record.
+        if (current.translationViewed && !current.evaluationReceived && !current.technicalRetryPending) {
+            finishTranscriptionLocally(compare = true)
+            return
+        }
         mutableUiState.update { it.copy(submitting = true, captureFailed = false) }
         viewModelScope.launch {
             val result = pendingCandidate?.let { SpeakingEvaluationResult.Ready(it) } ?: try { repository.evaluateIndependentRetelling(
@@ -301,11 +350,14 @@ class FullSentenceSpeakingViewModel(
             when (result) {
                 is SpeakingEvaluationResult.Ready -> {
                     cancelAutomaticRetry(resetAttempt = true)
-                    val candidate = result.candidate
+                    val candidate = result.candidate.verifiedFor(current.transcript)
                     pendingCandidate = candidate
-                    mutableUiState.update { it.copy(evaluationReceived = true, technicalRetryPending = false, technicalRetryBlocked = false) }
+                    mutableUiState.update {
+                        it.copy(transcript = current.transcript.trim(), evaluationReceived = true,
+                            technicalRetryPending = false, technicalRetryBlocked = false)
+                    }
                     if (!saveProgress()) { mutableUiState.update { it.copy(submitting = false) }; return@launch }
-                    val eligiblePass = !current.answerAudioPlayed &&
+                    val eligiblePass = !current.assisted &&
                         candidate.completenessScore >= 80 &&
                         candidate.coreMeaningRecognizable &&
                         candidate.pronunciationIntelligible &&
@@ -328,7 +380,9 @@ class FullSentenceSpeakingViewModel(
                     ) {
                         SpeakingDecisionSaveResult.Saved -> {
                             mutableUiState.update {
-                                it.copy(submitting = false, feedbackZh = candidate.feedbackZh, finalDecision = decision, decisionSaveFailed = false, captureFailed = false)
+                                it.copy(submitting = false, feedbackZh = candidate.feedbackZh, finalDecision = decision,
+                                    transcriptMeaningZh = candidate.transcriptMeaningZh, transcriptErrorText = candidate.transcriptErrorText,
+                                    decisionSaveFailed = false, captureFailed = false)
                             }
                             if (decision == SpeakingEvaluationDecision.PASS) {
                                 saveProgress()
@@ -446,6 +500,9 @@ class FullSentenceSpeakingViewModel(
     private fun encodeProgress(state: FullSentenceSpeakingUiState): Map<String, String> = buildMap {
         put("version", "1"); put("attemptIndex", state.attemptIndex.toString())
         put("answerAudioPlayed", state.answerAudioPlayed.toString())
+        if (state.translationViewed) put("translationViewed", "true")
+        if (state.translationExpanded) put("translationExpanded", "true")
+        if (state.practiceCompared) put("practiceCompared", "true")
         put("transcript", state.transcript); put("feedbackZh", state.feedbackZh.orEmpty())
         if (state.isIndependentRetelling) transcriptRecordingId?.let { put("recordingId", it) }
         put("trainingCanContinue", state.trainingCanContinue.toString())
@@ -455,6 +512,8 @@ class FullSentenceSpeakingViewModel(
             put("candidateMeaning", candidate.coreMeaningRecognizable.toString())
             put("candidatePronunciation", candidate.pronunciationIntelligible.toString())
             put("candidateFeedback", candidate.feedbackZh)
+            candidate.transcriptMeaningZh?.let { put("candidateTranscriptMeaningZh", it) }
+            candidate.transcriptErrorText?.let { put("candidateTranscriptErrorText", it) }
         }
     }
 
@@ -478,23 +537,36 @@ class FullSentenceSpeakingViewModel(
                         SpeakingEvaluationCandidate(SpeakingEvaluationDecision.valueOf(decision),
                             saved.getValue("candidateScore").toInt().also { require(it in 0..100) },
                             saved.getValue("candidateMeaning").toBooleanStrict(),
-                            saved.getValue("candidatePronunciation").toBooleanStrict(), saved.getValue("candidateFeedback"))
+                            saved.getValue("candidatePronunciation").toBooleanStrict(), saved.getValue("candidateFeedback"),
+                            saved["candidateTranscriptMeaningZh"], saved["candidateTranscriptErrorText"])
+                            .verifiedFor(saved.getValue("transcript"))
                     }
+                    val compared = saved["practiceCompared"]?.toBooleanStrict() ?: false
                     restored = restored.copy(attemptIndex = round,
                         answerAudioPlayed = saved.getValue("answerAudioPlayed").toBooleanStrict(),
+                        translationViewed = saved["translationViewed"]?.toBooleanStrict() ?: false,
+                        translationExpanded = saved["translationExpanded"]?.toBooleanStrict() ?: false,
+                        practiceCompared = compared,
                         transcript = saved.getValue("transcript"), feedbackZh = saved.getValue("feedbackZh").ifEmpty { null },
                         trainingCanContinue = saved.getValue("trainingCanContinue").toBooleanStrict() ||
                             (round < 4 && saved.getValue("feedbackZh").isNotBlank()),
                         finalDecision = saved.getValue("finalDecision").takeIf { it.isNotEmpty() }?.let(SpeakingEvaluationDecision::valueOf),
                         transcriptReadyForConfirmation = pendingCandidate != null,
                         evaluationReceived = pendingCandidate != null,
-                        needsNewRecording = round == 4 && pendingCandidate == null && saved.getValue("transcript").isNotBlank(),
+                        needsNewRecording = round == 4 && !compared && pendingCandidate == null && saved.getValue("transcript").isNotBlank(),
                     )
+                    require(!restored.translationViewed || round == 4)
+                    require(!restored.translationExpanded || restored.translationViewed)
+                    require(!compared || (restored.translationViewed && pendingCandidate == null && restored.transcript.isNotBlank()))
                     require(!restored.trainingCanContinue || round < 4)
                     require(restored.finalDecision == null || pendingCandidate != null)
+                    if (restored.finalDecision == SpeakingEvaluationDecision.FAIL) {
+                        restored = restored.copy(transcriptMeaningZh = pendingCandidate?.transcriptMeaningZh,
+                            transcriptErrorText = pendingCandidate?.transcriptErrorText)
+                    }
                     if (restored.finalDecision == SpeakingEvaluationDecision.PASS) {
                         val candidate = requireNotNull(pendingCandidate)
-                        require(!restored.answerAudioPlayed && candidate.decision == SpeakingEvaluationDecision.PASS &&
+                        require(!restored.assisted && candidate.decision == SpeakingEvaluationDecision.PASS &&
                             candidate.completenessScore >= 80 && candidate.coreMeaningRecognizable && candidate.pronunciationIntelligible)
                     }
                 }
@@ -579,10 +651,11 @@ class FullSentenceSpeakingViewModel(
         val previousCandidate = pendingCandidate
         pendingCandidate = null
         val clean = state.copy(recording = false, transcript = "", transcriptReadyForConfirmation = false,
+            transcriptMeaningZh = null, transcriptErrorText = null,
             lowConfidenceSegments = emptyList(), feedbackZh = null, feedbackConfidence = null,
             feedbackDetails = emptyList(), feedbackTranscript = null, trainingCanContinue = false,
             finalDecision = null, captureFailed = false, needsNewRecording = false, evaluationReceived = false,
-            decisionSaveFailed = false, technicalRetryPending = false, technicalRetryBlocked = false)
+            decisionSaveFailed = false, technicalRetryPending = false, technicalRetryBlocked = false, practiceCompared = false)
         return when (recovery) {
             FullSpeakingRecovery.None, FullSpeakingRecovery.Unavailable -> error("Handled above")
             FullSpeakingRecovery.Blocked -> clean.copy(technicalRetryBlocked = true, captureFailed = true)
@@ -607,6 +680,11 @@ class FullSentenceSpeakingViewModel(
                 val originalId = recovery.recordingId?.takeIf { it.isNotBlank() }
                 transcriptRecordingId = originalId
                 val ownsEdit = originalId != null && savedRecordingId == originalId
+                if (state.practiceCompared && ownsEdit && repository.discardTranscription(originalId)) {
+                    // Recovery between the local comparison checkpoint and audio release.
+                    transcriptRecordingId = null
+                    return state
+                }
                 clean.copy(transcript = if (ownsEdit) state.transcript else recovery.value.transcript,
                     lowConfidenceSegments = recovery.value.lowConfidenceSegments,
                     transcriptReadyForConfirmation = true)
@@ -620,11 +698,13 @@ class FullSentenceSpeakingViewModel(
             is FullSpeakingRecovery.EvaluationReady -> {
                 require(state.attemptIndex == 4)
                 transcriptRecordingId = repository.currentRecordingId()?.takeIf { it.isNotBlank() }
-                pendingCandidate = recovery.candidate
-                val sameDeliveredResult = previousCandidate == recovery.candidate &&
+                pendingCandidate = recovery.candidate.verifiedFor(recovery.confirmedTranscript)
+                val sameDeliveredResult = previousCandidate == pendingCandidate &&
                     state.transcript == recovery.confirmedTranscript && state.answerAudioPlayed == recovery.answerAudioPlayed
                 clean.copy(transcript = recovery.confirmedTranscript, answerAudioPlayed = recovery.answerAudioPlayed,
                     transcriptReadyForConfirmation = true, evaluationReceived = true, feedbackZh = recovery.candidate.feedbackZh,
+                    transcriptMeaningZh = state.transcriptMeaningZh.takeIf { sameDeliveredResult },
+                    transcriptErrorText = state.transcriptErrorText.takeIf { sameDeliveredResult },
                     finalDecision = state.finalDecision.takeIf { sameDeliveredResult })
             }
         }

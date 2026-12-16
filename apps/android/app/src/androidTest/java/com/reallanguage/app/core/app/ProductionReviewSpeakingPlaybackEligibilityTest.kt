@@ -1,16 +1,10 @@
 package com.reallanguage.app.core.app
 
-import android.Manifest
 import android.content.ContentValues
-import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.database.Cursor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.ActivityResultRegistry
-import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
@@ -18,8 +12,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.AnnotatedString
-import androidx.core.app.ActivityOptionsCompat
-import androidx.core.content.ContextCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlPaperBackground
@@ -34,6 +26,7 @@ import com.reallanguage.app.feature.learning.data.AndroidSentenceSpeaker
 import com.reallanguage.app.feature.learning.data.CapturedReadSpeakAudio
 import com.reallanguage.app.feature.learning.data.ReadSpeakAudioCapture
 import com.reallanguage.app.feature.learning.data.SentenceSpeechEngine
+import com.reallanguage.app.feature.learning.presentation.fullSpeakingAttempt
 import com.reallanguage.app.feature.review.data.AndroidReviewChapterRepository
 import com.reallanguage.app.feature.review.domain.ReviewAbilityModule
 import com.reallanguage.app.feature.review.domain.ReviewChapterLoadResult
@@ -60,20 +53,7 @@ class ProductionReviewSpeakingPlaybackEligibilityTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val base = InstrumentationRegistry.getInstrumentation().targetContext
     private val fixture = ReviewNoJudgmentFixture(base)
-    private val originalPermission = ContextCompat.checkSelfPermission(base, Manifest.permission.RECORD_AUDIO)
-    private val context = object : ContextWrapper(fixture.context) {
-        override fun getApplicationContext() = this
-        override fun checkPermission(permission: String, pid: Int, uid: Int): Int =
-            if (permission == Manifest.permission.RECORD_AUDIO) PackageManager.PERMISSION_GRANTED
-            else super.checkPermission(permission, pid, uid)
-    }
-    private val permissionOwner = object : ActivityResultRegistryOwner {
-        override val activityResultRegistry = object : ActivityResultRegistry() {
-            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
-                error("The isolated granted permission must never open a platform permission dialog")
-            }
-        }
-    }
+    private val context = FullSpeakingFixtureContext(fixture.context)
     private val visible = mutableStateOf(false)
     private var mounted = false
     private val calls = CopyOnWriteArrayList<HttpRequest>()
@@ -91,17 +71,23 @@ class ProductionReviewSpeakingPlaybackEligibilityTest {
             compose.waitForIdle()
         }
         fixture.close()
-        assertEquals("Never mutate the real microphone permission", originalPermission,
-            ContextCompat.checkSelfPermission(base, Manifest.permission.RECORD_AUDIO))
+        context.assertMicrophonePermissionUnchanged()
     }
 
     @Test(timeout = 120_000)
-    fun rejectedAnswerPlaybackDoesNotForfeitFifthRoundIndependentReview() = runBoundary(startAccepted = false)
+    fun rejectedAnswerPlaybackDoesNotForfeitFifthRoundIndependentReview() = runBoundary(Help.REJECTED_AUDIO)
 
     @Test(timeout = 120_000)
-    fun acceptedAnswerPlaybackStillForfeitsFifthRoundIndependentReview() = runBoundary(startAccepted = true)
+    fun acceptedAnswerPlaybackStillForfeitsFifthRoundIndependentReview() = runBoundary(Help.STARTED_AUDIO)
 
-    private fun runBoundary(startAccepted: Boolean) {
+    @Test(timeout = 120_000)
+    fun revealedAndCollapsedTranslationAllowsLocalComparisonWithoutSendingAnEvaluation() =
+        runBoundary(Help.TRANSLATION)
+
+    private enum class Help { REJECTED_AUDIO, STARTED_AUDIO, TRANSLATION }
+
+    private fun runBoundary(help: Help) {
+        val startAccepted = help == Help.STARTED_AUDIO
         val reviewId = awaitIo { seedReview() }
         val graph = ProductionAppGraph(context, fixture.runtime, HttpTransport { request ->
             try { response(request) } catch (cancelled: CancellationException) { throw cancelled }
@@ -129,7 +115,7 @@ class ProductionReviewSpeakingPlaybackEligibilityTest {
         visible.value = true
         compose.setContent { CompositionLocalProvider(
             LocalContext provides context,
-            LocalActivityResultRegistryOwner provides permissionOwner,
+            LocalActivityResultRegistryOwner provides context,
             LocalSentenceSpeakerFactory provides { _, allowed -> AndroidSentenceSpeaker(object : SentenceSpeechEngine {
                 override suspend fun awaitReady() = true
                 override fun start(text: String, rate: Float, locale: Locale, finished: (Boolean) -> Unit): Boolean {
@@ -149,7 +135,7 @@ class ProductionReviewSpeakingPlaybackEligibilityTest {
         assertEquals("Never fall back to a real microphone", 1, captureCreations.get())
         val before = awaitIo { rows() }
         repeat(4) { index ->
-            waitAttempt(if (index < 2) "中英跟读 · 第 ${index + 1} 次" else "英文朗读 · 第 ${index + 1} 次")
+            waitAttempt(if (index < 2) "中英跟读" else "英文朗读", index + 1)
             tap(if (index < 2) R.string.full_sentence_speaking_start_follow else R.string.full_sentence_speaking_start_read)
             waitTag("full-sentence-recording-status")
             tap(if (index < 2) R.string.full_sentence_speaking_follow_finished else R.string.full_sentence_speaking_read_finished)
@@ -158,33 +144,65 @@ class ProductionReviewSpeakingPlaybackEligibilityTest {
             assertEquals("Training is not a formal independent result", before, awaitIo { rows() })
             tap(R.string.full_sentence_speaking_continue)
         }
-        waitAttempt("独立复述 · 第 5 次")
+        waitAttempt("独立复述", 5)
         assertTrue("The fifth-round route must not play the answer automatically", speechCalls.isEmpty())
         compose.onNodeWithText(ENGLISH).assertDoesNotExist()
-        tap(R.string.full_sentence_speaking_play_answer)
+        compose.onNodeWithText("查看英文译文").assertIsDisplayed().performClick()
         compose.onNodeWithText("先自己试试").assertIsDisplayed().performClick()
-        assertTrue("Cancelling must not play the answer", speechCalls.isEmpty())
-        compose.onNodeWithText(base.getString(R.string.full_sentence_speaking_answer_disqualifies)).assertDoesNotExist()
-        tap(R.string.full_sentence_speaking_play_answer)
-        compose.onNodeWithText("听原句").assertIsDisplayed().performClick()
-        assertEquals(listOf(ENGLISH to .82f), speechCalls.toList())
-        if (!startAccepted) {
-            compose.onNodeWithText("音频播放失败，请点“播放”重试。")
-                .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(ENGLISH).assertDoesNotExist()
+        waitAttempt("独立复述", 5)
+        if (help == Help.TRANSLATION) {
+            compose.onNodeWithText("查看英文译文").assertIsDisplayed().performClick()
+            compose.onNodeWithText("看译文").assertIsDisplayed().performClick()
+            waitAttempt("复述练习", 5)
+            compose.onNodeWithText(ENGLISH).assertIsDisplayed()
+            compose.onNodeWithText("收起译文").performClick()
+            compose.onNodeWithText(ENGLISH).assertDoesNotExist()
+            waitAttempt("复述练习", 5)
+            assertTrue(speechCalls.isEmpty())
+        } else {
             tap(R.string.full_sentence_speaking_play_answer)
-            assertEquals(listOf(ENGLISH to .82f, ENGLISH to .82f), speechCalls.toList())
+            compose.onNodeWithText("先自己试试").assertIsDisplayed().performClick()
+            assertTrue("Cancelling must not play the answer", speechCalls.isEmpty())
+            waitAttempt("独立复述", 5)
+            tap(R.string.full_sentence_speaking_play_answer)
+            compose.onNode(hasText("听原句") and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+            assertEquals(listOf(ENGLISH to .82f), speechCalls.toList())
+            if (!startAccepted) {
+                compose.onNodeWithText(base.getString(R.string.full_sentence_speaking_answer_failed))
+                    .performScrollTo().assertIsDisplayed()
+                tap(R.string.full_sentence_speaking_play_answer)
+                compose.onNode(hasText("听原句") and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
+                assertEquals(listOf(ENGLISH to .82f, ENGLISH to .82f), speechCalls.toList())
+            }
+            waitAttempt(if (startAccepted) "复述练习" else "独立复述", 5)
         }
-        val disqualified = compose.onNodeWithText(base.getString(R.string.full_sentence_speaking_answer_disqualifies))
-        if (startAccepted) disqualified.performScrollTo().assertIsDisplayed() else disqualified.assertDoesNotExist()
-        assertEquals("A playback interaction cannot settle any review data", before, awaitIo { rows() })
+        assertEquals("Requesting help cannot settle any review data", before, awaitIo { rows() })
 
         tap(R.string.full_sentence_speaking_start_retell)
         waitTag("full-sentence-recording-status")
         tap(R.string.full_sentence_speaking_retell_finished)
-        waitText(base.getString(R.string.full_sentence_speaking_confirm_transcript))
+        waitText(if (help == Help.TRANSLATION) "确认并对照" else base.getString(R.string.full_sentence_speaking_confirm_transcript))
         compose.onNode(hasSetTextAction()).performScrollTo().assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(ENGLISH)))
         assertEquals(before, awaitIo { rows() })
+        if (help == Help.TRANSLATION) {
+            compose.onNodeWithText("确认并对照").assertIsDisplayed().assertIsEnabled().performTouchInput { click(center) }
+            waitText(base.getString(R.string.full_sentence_speaking_retry))
+            compose.onNodeWithText(ENGLISH).assertIsDisplayed()
+            compose.onNodeWithTag("full-sentence-evaluation-passed").assertDoesNotExist()
+            compose.onNodeWithTag("review-result-summary").assertDoesNotExist()
+            assertEquals(before, awaitIo { rows() })
+            tap(R.string.full_sentence_speaking_retry)
+            waitText(base.getString(R.string.full_sentence_speaking_start_retell))
+            waitAttempt("复述练习", 5)
+            assertEquals(listOf(TRAINING, TRAINING, TRAINING, TRAINING, TRANSCRIPTION), calls.map { it.path })
+            assertEquals(5, starts.get()); assertEquals(5, finishes.get())
+            assertFalse(captureFile.exists())
+            assertTrue(speechCalls.isEmpty())
+            healthy()
+            return
+        }
         tap(R.string.full_sentence_speaking_confirm_transcript)
         compose.waitUntil(15_000) { healthy(); calls.size == 6 }
         val evaluation = JSONObject(calls.last().body)
@@ -296,7 +314,14 @@ class ProductionReviewSpeakingPlaybackEligibilityTest {
         compose.onNodeWithTag(tag).assertIsDisplayed()
     }
     private fun waitText(text: String) { compose.waitUntil(15_000) { healthy(); compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
-    private fun waitAttempt(text: String) { waitText(text); compose.onNodeWithTag("full-sentence-attempt").assertTextEquals(text) }
+    private fun waitAttempt(mode: String, round: Int) {
+        val badge = fullSpeakingAttempt(mode, round)
+        compose.waitUntil(15_000) {
+            healthy()
+            compose.onAllNodes(badge, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(badge, useUnmergedTree = true).assertIsDisplayed()
+    }
     private fun healthy() { problem.get()?.let { throw AssertionError("Isolated review speaking fixture failed", it) } }
     private fun <T> awaitIo(block: suspend () -> T): T {
         val result = AtomicReference<Result<T>?>(null)

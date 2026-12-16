@@ -107,6 +107,39 @@ describe("full sentence speaking HTTP adapter", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(evaluate).toHaveBeenCalledWith({ accountId: "account", ...payload });
+    expect(response.json()).not.toHaveProperty("transcriptMeaningZh");
+    expect(response.json()).not.toHaveProperty("transcriptErrorText");
+  });
+
+  it("returns the learner's meaning and quote with the evaluation", async () => {
+    app = await createHttpApp(TestModule);
+    const result = {
+      decision: "FAIL",
+      completenessScore: 70,
+      coreMeaningRecognizable: false,
+      pronunciationIntelligible: true,
+      feedbackZh: "试试把七点改成六点。",
+      pronunciationConfidence: 0.95,
+      transcriptMeaningZh: "你能七点来接我吗？",
+      transcriptErrorText: "seven",
+    };
+    evaluate.mockResolvedValueOnce(result);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/learning/full-sentence-speaking-evaluations",
+      headers: { authorization: "Bearer token" },
+      payload: {
+        ...audioPayload,
+        targetTextEn: "Could you pick me up at six?",
+        confirmedTranscript: "Could you pick me up at seven?",
+        targetHidden: true,
+        answerAudioPlayed: false,
+        userTranscriptConfirmed: true,
+      },
+    });
+    expect(evaluate).toHaveBeenCalledTimes(1);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(result);
   });
 });
 

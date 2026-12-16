@@ -1,11 +1,7 @@
 package com.reallanguage.app.core.app
 
-import android.Manifest
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.Cursor
 import android.graphics.Bitmap
@@ -18,7 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.core.content.ContextCompat
+import com.reallanguage.app.feature.learning.presentation.fullSpeakingAttempt
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlPaperBackground
@@ -61,7 +57,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
-/** Actual Home/Graph/route/codecs and UUID SQLite. Only transport, capture and speech are doubles.
+/** Actual Home/Graph/route/codecs and UUID SQLite. Transport, permission, capture and speech are doubles.
  * The first three rounds and fixed sentences are seeded inputs, not a preceding-learning claim.
  * NOT_AUDIO bytes prove identity and lifecycle only; no real microphone, TTS, server or AI. */
 class ProductionFullTrainingRetryJourneyTest {
@@ -74,8 +70,7 @@ class ProductionFullTrainingRetryJourneyTest {
     private val directory = File(base.cacheDir, prefix)
     private val privateDb = IsolatedLearningDatabaseContext(base, prefix)
     private val preferences = Collections.synchronizedSet(mutableSetOf<String>())
-    private val context = object : ContextWrapper(privateDb) {
-        override fun getApplicationContext(): Context = this
+    private val context = object : FullSpeakingFixtureContext(privateDb) {
         override fun getFilesDir() = File(directory, "files").apply { mkdirs() }
         override fun getNoBackupFilesDir() = File(directory, "private").apply { mkdirs() }
         override fun getCacheDir() = File(directory, "cache").apply { mkdirs() }
@@ -102,8 +97,6 @@ class ProductionFullTrainingRetryJourneyTest {
 
     @Test(timeout = 120_000)
     fun fourthTrainingUnknownDeliveryRetriesThenRestoresFeedbackBeforeExplicitFifthRound() {
-        assertEquals("Host owns permission; this fixture never changes system permission", PackageManager.PERMISSION_GRANTED,
-            ContextCompat.checkSelfPermission(base, Manifest.permission.RECORD_AUDIO))
         check(directory.canonicalFile.parentFile == base.cacheDir.canonicalFile && directory.mkdir())
         compose.activityRule.scenario.onActivity {
             it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -116,13 +109,14 @@ class ProductionFullTrainingRetryJourneyTest {
         val first = graph(runtime)
         host.value = first
         compose.setContent { CompositionLocalProvider(LocalContext provides context,
-            LocalActivityResultRegistryOwner provides compose.activity,
+            LocalActivityResultRegistryOwner provides context,
             LocalSentenceSpeakerFactory provides { _, allowed -> AndroidSentenceSpeaker(SilentEngine(), allowed) }) {
             RlTheme { RlPaperBackground { host.value?.let { current -> key(current) {
                 HomeProductionFlow(current, initialRoute = route())
             } } } }
         } }
-        waitAttempt("英文朗读 · 第 4 次")
+        waitAttempt("英文朗读", 4)
+        assertEquals("Never start without the injected capture seam", 1, creations.get())
         tap(R.string.full_sentence_speaking_start_read)
         compose.waitUntil(10_000) { assertHealthy(); active.get() && starts.get() == 1 &&
             compose.onAllNodesWithTag("full-sentence-recording-status").fetchSemanticsNodes().isNotEmpty() }
@@ -175,7 +169,7 @@ class ProductionFullTrainingRetryJourneyTest {
         assertNotSame(runtime, newRuntime)
         assertEquals(saved, awaitIo { progress(newRuntime).read() })
         compose.runOnIdle { host.value = reopened }
-        waitAttempt("英文朗读 · 第 4 次")
+        waitAttempt("英文朗读", 4)
         waitText(FEEDBACK)
         compose.onNodeWithText(FEEDBACK).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("full-sentence-recording-status").assertDoesNotExist()
@@ -183,7 +177,7 @@ class ProductionFullTrainingRetryJourneyTest {
         assertEquals(saved, awaitIo { progress(newRuntime).read() })
         captureIfRequested("restored")
         tap(R.string.full_sentence_speaking_continue)
-        waitAttempt("独立复述 · 第 5 次")
+        waitAttempt("独立复述", 5)
         val next = awaitProgress(newRuntime, "4", trainingDone = false)
         assertEquals("", next["feedbackZh"])
         assertEquals("", next["finalDecision"])
@@ -290,7 +284,10 @@ class ProductionFullTrainingRetryJourneyTest {
         requireNotNull(saved)
     } }
     private fun waitText(text: String) = compose.waitUntil(10_000) { assertHealthy(); compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-    private fun waitAttempt(text: String) { waitText(text); compose.onNodeWithTag("full-sentence-attempt").assertTextEquals(text) }
+    private fun waitAttempt(mode: String, round: Int) {
+        waitText("$round / 5")
+        compose.onNode(fullSpeakingAttempt(mode, round), useUnmergedTree = true).assertIsDisplayed()
+    }
     private fun tap(resource: Int) {
         val text = base.getString(resource)
         compose.waitUntil(10_000) { assertHealthy()
@@ -339,6 +336,7 @@ class ProductionFullTrainingRetryJourneyTest {
         synchronized(preferences) { preferences.toList() }.forEach { name -> check(name.startsWith("$prefix-")); base.deleteSharedPreferences(name) }
         check(directory.canonicalFile.parentFile == base.cacheDir.canonicalFile && directory.name == prefix)
         check(!directory.exists() || directory.deleteRecursively())
+        context.assertMicrophonePermissionUnchanged()
     }
     private companion object {
         const val SENTENCE = "s1"
