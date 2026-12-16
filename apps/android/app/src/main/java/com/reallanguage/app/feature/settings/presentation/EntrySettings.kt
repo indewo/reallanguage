@@ -44,7 +44,7 @@ internal fun LanguageDefaults(value: EntryPreferences, enabled: Boolean, change:
     Text("在翻译页切换语言，不会改变这里的设置。", Modifier.padding(top = 10.dp),
         fontSize = 13.sp, color = RlColor.Ink.copy(alpha = .7f))
     editingSource?.let { source ->
-        AlertDialog(onDismissRequest = { editingSource = null }, shape = RlShape.Small,
+        RlAlertDialog(onDismissRequest = { editingSource = null }, shape = RlShape.Small,
             containerColor = androidx.compose.ui.graphics.Color(0xfffcfaf6),
             title = { Text(if (source) "原文语言" else "译文语言", fontFamily = EditorialFont.Serif) },
             text = {

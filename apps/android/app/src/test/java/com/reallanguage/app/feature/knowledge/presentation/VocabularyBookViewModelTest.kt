@@ -27,20 +27,24 @@ class VocabularyBookViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    @Test fun filtersCurrentScopeWithoutMutatingRepositoryRecords() = runTest(dispatcher) {
-        val repository = FakeRepository(VocabularyLoadResult.Ready(setOf("CET4"), sampleRecords))
+    @Test fun includesAllPersonalSensesWithoutMutatingLegacyScopesOrRecords() = runTest(dispatcher) {
+        val records = sampleRecords.toMutableList()
+        val repository = FakeRepository(VocabularyLoadResult.Ready(setOf("CET4"), records))
         val viewModel = VocabularyBookViewModel(repository)
         advanceUntilIdle()
-        assertEquals(listOf("run-business", "run-move"), viewModel.uiState.value.entries.single().senses.map { it.senseId })
-        assertEquals(3, repository.records.size)
+        val entries = viewModel.uiState.value.entries
+        assertEquals(listOf("run", "allocate"), entries.map { it.englishForm })
+        assertEquals(sampleRecords, entries.flatMap { it.senses })
+        assertEquals(sampleRecords, records)
         assertEquals("CET4", viewModel.uiState.value.currentScope)
     }
 
     @Test fun groupsSameEnglishFormAndKeepsEachMeaningOnItsOwnRow() = runTest(dispatcher) {
         val viewModel = VocabularyBookViewModel(FakeRepository(VocabularyLoadResult.Ready(setOf("CET4"), sampleRecords)))
         advanceUntilIdle()
-        val entry = viewModel.uiState.value.entries.single()
+        val entry = viewModel.uiState.value.entries.single { it.englishForm == "run" }
         assertEquals("run", entry.englishForm)
+        assertEquals(listOf("run-business", "run-move"), entry.senses.map { it.senseId })
         assertEquals(listOf("经营业务", "跑步"), entry.senses.map { it.meaningZh })
     }
 
@@ -62,9 +66,13 @@ class VocabularyBookViewModelTest {
     @Test fun learnedSenseRemainsVisibleWithIndependentEffectiveCount() = runTest(dispatcher) {
         val viewModel = VocabularyBookViewModel(FakeRepository(VocabularyLoadResult.Ready(setOf("CET4"), sampleRecords)))
         advanceUntilIdle()
-        val learned = viewModel.uiState.value.entries.single().senses.first()
+        val run = viewModel.uiState.value.entries.single { it.englishForm == "run" }
+        val learned = run.senses.single { it.senseId == "run-business" }
         assertEquals(KnowledgeStatus.MASTERED, learned.status)
         assertEquals(2, learned.effectiveLearnedCount)
+        val learning = run.senses.single { it.senseId == "run-move" }
+        assertEquals(KnowledgeStatus.LEARNING, learning.status)
+        assertEquals(0, learning.effectiveLearnedCount)
     }
 
     @Test fun selectingAnotherMeaningReplacesInlineExpansionAndCollapseKeepsList() = runTest(dispatcher) {
@@ -95,7 +103,6 @@ class VocabularyBookViewModelTest {
     }
 
     private class FakeRepository(var result: VocabularyLoadResult) : VocabularyBookRepository {
-        val records = sampleRecords.toMutableList()
         var calls = 0
         override suspend fun loadAllRecords(): VocabularyLoadResult {
             calls++
@@ -125,7 +132,9 @@ class VocabularyBookViewModelTest {
         viewModel.onAction(VocabularyBookAction.RetryRequested)
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.loadFailed)
-        assertEquals(1, viewModel.uiState.value.entries.size)
+        assertEquals(2, calls)
+        assertEquals(listOf("run", "allocate"), viewModel.uiState.value.entries.map { it.englishForm })
+        assertEquals(sampleRecords, viewModel.uiState.value.entries.flatMap { it.senses })
     }
 
     @Test fun searchAndClearUseOfflinePagesAndLoadMoreAppendsTheNextWordBatch() = runTest(dispatcher) {

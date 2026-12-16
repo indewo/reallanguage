@@ -1,5 +1,6 @@
 package com.reallanguage.app.feature.recording.presentation
 
+import com.reallanguage.app.core.designsystem.RlAlertDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -63,7 +64,7 @@ fun RecordingCaptureEntry(
         }
     }
     BackHandler(onBack = goBack)
-    if (confirmDiscard) AlertDialog(onDismissRequest = { confirmDiscard = false },
+    if (confirmDiscard) RlAlertDialog(onDismissRequest = { confirmDiscard = false },
         title = { Text("放弃这次录音？") }, text = { Text("这段录音将被删除。") },
         dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("取消") } },
         confirmButton = { TextButton(onClick = {

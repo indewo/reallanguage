@@ -419,6 +419,7 @@ import com.reallanguage.app.feature.settings.domain.InitialSettingsDraft
 import com.reallanguage.app.feature.settings.domain.SettingsSourceContext
 import com.reallanguage.app.feature.settings.presentation.ConfirmedInitialSettingsValidator
 import com.reallanguage.app.feature.settings.presentation.InitialSettingsEffect
+import com.reallanguage.app.feature.settings.presentation.DeviceSettingsStore
 import com.reallanguage.app.feature.settings.presentation.InitialSettingsScreen
 import com.reallanguage.app.feature.settings.presentation.InitialSettingsViewModel
 import com.reallanguage.app.feature.settings.presentation.SettingsEffectScopeEffect
@@ -432,6 +433,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.reallanguage.app.feature.review.domain.ReviewPatternEntryLease
 import com.reallanguage.app.feature.review.domain.PatternIndependentReceiptIdentity
@@ -721,7 +723,10 @@ class ProductionAppGraph(
         )
     }
     fun subsequentSettingsFactory(route: HomeDiaryRoute.Settings) = viewModelFactory {
-        SubsequentSettingsViewModel(subsequentSettingsRepository, route.entryId, reminderSettingsRepository())
+        val entries = entryStore()
+        val plans = studyPlans()
+        SubsequentSettingsViewModel(subsequentSettingsRepository, route.entryId, reminderSettingsRepository(),
+            DeviceSettingsStore(entries.read(), plans::loadPracticeDefaults, plans::savePracticeDefaults, entries::save))
     }
     private fun reminderSettingsRepository(): com.reallanguage.app.feature.settings.domain.ReminderSettingsRepository {
         val identity = RuntimeReminderLocalIdentity(sessionRuntime)
@@ -736,7 +741,7 @@ class ProductionAppGraph(
             }
         }
     }
-    fun settingsEffectFactory(route: HomeDiaryRoute.SettingsEffect) = viewModelFactory {
+    fun settingsEffectFactory(route: HomeDiaryRoute.SettingsEffect, saveDevice: (suspend () -> Boolean)? = null) = viewModelFactory {
         SettingsEffectScopeViewModel(
             route.original,
             route.proposed,
@@ -746,6 +751,7 @@ class ProductionAppGraph(
             reminderRepository = reminderSettingsRepository(),
             originalReminder = route.originalReminder,
             proposedReminder = route.proposedReminder,
+            saveDevice = saveDevice,
         )
     }
     fun emailVerificationFactory(
@@ -2072,7 +2078,7 @@ internal fun HomeProductionFlow(
     } else Modifier)) {
     CompositionLocalProvider(
         LocalConnectionPlaybackPolicy provides ConnectionPlaybackPolicy(playbackEligible, playbackInterrupted),
-        LocalSentenceSpeakerFactory provides remember(graph) { { _, allowed -> graph.remoteSentenceSpeaker(allowed) } },
+        LocalSentenceSpeakerFactory providesDefault remember(graph) { { _, allowed -> graph.remoteSentenceSpeaker(allowed) } },
         LocalLearningExitAction provides checkpoint?.let {
             { if (!advancing || route !is HomeDiaryRoute.PatternSpeaking) showLearningExit = true }
         },
@@ -3530,33 +3536,12 @@ private fun SubsequentSettingsRoute(
     onHomeRequestHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val chapterPlans = remember(graph) { graph.studyPlans() }
-    val entryStore = remember(route.entryId) { graph.entryStore() }
-    var savedEntry by remember(route.entryId) { mutableStateOf(entryStore.read()) }
-    var draftEntry by remember(route.entryId) { mutableStateOf(savedEntry) }
-    var savedPractice by remember(route.entryId) { mutableStateOf<Map<String, Int>?>(null) }
-    var draftPractice by remember(route.entryId) { mutableStateOf<Map<String, Int>?>(null) }
-    var practiceSaving by remember(route.entryId) { mutableStateOf(false) }
-    var practiceFailed by remember(route.entryId) { mutableStateOf(false) }
-    var practiceRetry by remember(route.entryId) { mutableStateOf(0) }
-    LaunchedEffect(chapterPlans, route.entryId, practiceRetry) {
-        practiceFailed = false
-        try {
-            val counts = chapterPlans.loadPracticeDefaults()
-            savedPractice = counts
-            draftPractice = counts
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            practiceFailed = true
-        }
-    }
     val settings: SubsequentSettingsViewModel = viewModel(
         key = "settings-${route.entryId}",
         factory = graph.subsequentSettingsFactory(route),
     )
     val state by settings.uiState.collectAsState()
+    val device by settings.deviceDraft.collectAsState()
     val owner = remember(route.entryId) { graph.reminderOwner() }
     var awaitingReminderPermission by remember(route.entryId) { mutableStateOf(false) }
     var permissionEntryActive by remember(route.entryId) { mutableStateOf(true) }
@@ -3570,8 +3555,8 @@ private fun SubsequentSettingsRoute(
                 com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReminderEnabledChanged(true))
         }
     }
-    LaunchedEffect(homeRequestId, state.saving, state.loading, practiceSaving) {
-        if (homeRequestId != null && !state.saving && !state.loading && !practiceSaving) {
+    LaunchedEffect(homeRequestId, state.saving, state.loading) {
+        if (homeRequestId != null && !state.saving && !state.loading) {
             settings.onAction(com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReturnRequested)
             onHomeRequestHandled()
         }
@@ -3586,37 +3571,8 @@ private fun SubsequentSettingsRoute(
             }
         }
     }
-    BackHandler {
-        if (!practiceSaving) settings.onAction(com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReturnRequested)
-    }
     ReminderSchedulingEntry(owner, graph::reminderOwner, graph::reconcileReminder) { schedulingMessage ->
-    SubsequentSettingsScreen(state.copy(saving = state.saving || practiceSaving), reminderSchedulingMessage = schedulingMessage, onAction = { action ->
-        val counts = draftPractice
-        if (action == com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.SaveRequested &&
-            (draftEntry != savedEntry || counts != null && counts != savedPractice) && !practiceSaving) {
-            practiceSaving = true
-            scope.launch {
-                try {
-                    if (counts != null && counts != savedPractice) {
-                        chapterPlans.savePracticeDefaults(counts)
-                        savedPractice = counts
-                    }
-                    if (draftEntry != savedEntry) {
-                        entryStore.save(draftEntry)
-                        savedEntry = draftEntry
-                    }
-                    if (state.changed) settings.onAction(action)
-                    else settings.onAction(com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReturnRequested)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    android.widget.Toast.makeText(context, "设置未全部保存，请重试。", android.widget.Toast.LENGTH_SHORT).show()
-                } finally {
-                    practiceSaving = false
-                }
-            }
-            return@SubsequentSettingsScreen
-        }
+    SubsequentSettingsScreen(state, reminderSchedulingMessage = schedulingMessage, onAction = { action ->
         if (action is com.reallanguage.app.feature.settings.presentation.SubsequentSettingsAction.ReminderEnabledChanged && !action.enabled)
             awaitingReminderPermission = false
         settings.onAction(action)
@@ -3629,14 +3585,12 @@ private fun SubsequentSettingsRoute(
                 reminderPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else android.widget.Toast.makeText(context, "请在系统设置中允许 RealLanguage 发送通知。", android.widget.Toast.LENGTH_SHORT).show()
         }
-    }, entryPreferences = draftEntry, onEntryChange = { draftEntry = it }, entryChanged = draftEntry != savedEntry,
-    onPracticeRetry = if (practiceFailed) ({ practiceRetry++ }) else null,
-    practiceCounts = draftPractice, onPracticeCountChange = { module, count ->
-        val option = chapterPracticeRepetitions[module]
-        if (!practiceSaving && option != null && count in 0..option.maximum) {
-            draftPractice = draftPractice?.plus(module to count)
-        }
-    }, practiceChanged = draftPractice != savedPractice, openPracticeSettings = route.practiceReturn != null)
+    }, entryPreferences = device.entry, onEntryChange = settings::changeEntry,
+    initialGroup = settings.lastGroup, onGroupSelected = { settings.lastGroup = it },
+    entryChanged = device.entry != device.savedEntry,
+    onPracticeRetry = if (device.practiceLoadFailed) settings::retryPractice else null,
+    practiceCounts = device.practice, onPracticeCountChange = settings::changePractice,
+    practiceChanged = device.practice != device.savedPractice, openPracticeSettings = route.practiceReturn != null)
     }
 }
 
@@ -3649,9 +3603,12 @@ private fun SettingsEffectRoute(
     homeRequestId: String? = null,
     onHomeRequestHandled: () -> Unit = {},
 ) {
+    val editor = (route.returnRoute as? HomeDiaryRoute.Settings)?.let {
+        viewModel<SubsequentSettingsViewModel>(key = "settings-${it.entryId}", factory = graph.subsequentSettingsFactory(it))
+    }
     val settings: SettingsEffectScopeViewModel = viewModel(
         key = "settings-effect-${route.entryId}",
-        factory = graph.settingsEffectFactory(route),
+        factory = graph.settingsEffectFactory(route, editor?.pendingDeviceSave()),
     )
     val state by settings.uiState.collectAsState()
     BackHandler { settings.onAction(com.reallanguage.app.feature.settings.presentation.SettingsEffectScopeAction.CancelRequested) }
@@ -3664,7 +3621,10 @@ private fun SettingsEffectRoute(
     LaunchedEffect(settings) {
         settings.effects.collect { effect ->
             when (effect) {
-                SettingsEffectScopeEffect.ReturnToSettings -> onReturn()
+                SettingsEffectScopeEffect.ReturnToSettings -> {
+                    editor?.onScopeReturned(settings.uiState.value)
+                    onReturn()
+                }
                 SettingsEffectScopeEffect.OpenHome -> onHome()
                 is SettingsEffectScopeEffect.OpenReprocessing -> onHome()
             }
@@ -4357,11 +4317,7 @@ private fun ReviewSpeakingAbilityRoute(
         key = "review-speaking:${route.entryId}:${route.ability.abilityId}",
         factory = viewModelFactory { FullSentenceSpeakingViewModel(chapter, route.ability.sentenceId, repository) },
     )
-    val state by speaking.uiState.collectAsState()
-    val speaker = rememberConnectionAwareSentenceSpeaker(repository) { _, allowed -> graph.remoteSentenceSpeaker(allowed) }
-    var answerPlaybackFailed by remember(speaker, state.attemptIndex) { mutableStateOf(false) }
-    val answerPlaybackScope = androidx.compose.runtime.rememberCoroutineScope()
-    var answerPlaybackJob by remember(speaker) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val speaker = rememberConnectionAwareSentenceSpeaker(repository)
     val capturePolicy = LocalConnectionPlaybackPolicy.current
     var pendingCapturePermit by remember(repository) { mutableStateOf<(() -> Boolean)?>(null) }
     LaunchedEffect(speaking, capturePolicy.interrupted) {
@@ -4390,31 +4346,11 @@ private fun ReviewSpeakingAbilityRoute(
             }
         }
     }
-    FullSentenceSpeakingScreen(state.copy(answerPlaybackFailed = answerPlaybackFailed)) { action ->
-        if (!capturePolicy.isAllowed()) return@FullSentenceSpeakingScreen
-        when (action) {
-            FullSentenceSpeakingAction.AnswerAudioRequested, FullSentenceSpeakingAction.RegenerateAnswerAudioRequested -> {
-                if (state.submitting || state.evaluationReceived || state.technicalRetryPending || state.technicalRetryBlocked) return@FullSentenceSpeakingScreen
-                val text = chapter.sentences.first { it.sentenceId == route.ability.sentenceId }.textEn.normalizedEnglishTypography()
-                if (action == FullSentenceSpeakingAction.RegenerateAnswerAudioRequested && (!answerPlaybackFailed || !speaker.requestRegeneration(text))) return@FullSentenceSpeakingScreen
-                answerPlaybackJob?.cancel()
-                answerPlaybackFailed = false
-                answerPlaybackJob = answerPlaybackScope.launch {
-                    val played = speaker.play(text, speechRate = 0.82f)
-                    answerPlaybackFailed = !played
-                    if (played) speaking.onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
-                }
-            }
-            FullSentenceSpeakingAction.StartRequested -> {
-                answerPlaybackJob?.cancel()
-                speaker.stop()
-                val permit = graph.connectionGate.interactionPermit() ?: return@FullSentenceSpeakingScreen
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    if (permit()) speaking.onAction(action)
-                } else { pendingCapturePermit = permit; permission.launch(Manifest.permission.RECORD_AUDIO) }
-            }
-            else -> speaking.onAction(action)
-        }
+    FullSpeakingPlaybackScreen(speaking, speaker, speechRate = 0.82f) {
+        val permit = graph.connectionGate.interactionPermit() ?: return@FullSpeakingPlaybackScreen
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            if (permit()) speaking.onAction(FullSentenceSpeakingAction.StartRequested)
+        } else { pendingCapturePermit = permit; permission.launch(Manifest.permission.RECORD_AUDIO) }
     }
 }
 
@@ -4920,10 +4856,6 @@ private fun FullSentenceSpeakingRoute(
         factory = graph.fullSentenceSpeakingFactory(route, repository, count),
         repositoryIdentity = repository,
     )
-    val state by speaking.uiState.collectAsState()
-    var answerPlaybackFailed by remember(repository, state.attemptIndex) { mutableStateOf(false) }
-    val answerPlaybackScope = androidx.compose.runtime.rememberCoroutineScope()
-    var answerPlaybackJob by remember(repository) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val capturePolicy = LocalConnectionPlaybackPolicy.current
     var pendingCapturePermit by remember(repository) { mutableStateOf<(() -> Boolean)?>(null) }
     LaunchedEffect(speaking, capturePolicy.interrupted) {
@@ -4932,10 +4864,7 @@ private fun FullSentenceSpeakingRoute(
             speaking.interruptUnsubmittedCapture()
         }
     }
-    val sentenceText = remember(route.chapter, route.focusSentenceId) {
-        route.chapter.sentences.first { it.sentenceId == route.focusSentenceId }.textEn.normalizedEnglishTypography()
-    }
-    val speaker = rememberConnectionAwareSentenceSpeaker(repository) { _, allowed -> graph.remoteSentenceSpeaker(allowed) }
+    val speaker = rememberConnectionAwareSentenceSpeaker(repository)
     DisposableEffect(speaker) {
         onDispose {
             pendingCapturePermit = null
@@ -4962,34 +4891,63 @@ private fun FullSentenceSpeakingRoute(
             }
         }
     }
-    FullSentenceSpeakingScreen(state.copy(answerPlaybackFailed = answerPlaybackFailed)) { action ->
-        if (!capturePolicy.isAllowed()) return@FullSentenceSpeakingScreen
+    FullSpeakingPlaybackScreen(speaking, speaker, speechRate = 1f) {
+        val permit = graph.connectionGate.interactionPermit() ?: return@FullSpeakingPlaybackScreen
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            if (permit()) speaking.onAction(FullSentenceSpeakingAction.StartRequested)
+        } else { pendingCapturePermit = permit; permission.launch(Manifest.permission.RECORD_AUDIO) }
+    }
+}
+
+/** A training demonstration must never carry answer evidence into the independent round. */
+@Composable
+private fun FullSpeakingPlaybackScreen(
+    speaking: FullSentenceSpeakingViewModel,
+    speaker: AndroidSentenceSpeaker,
+    speechRate: Float,
+    onStartCapture: () -> Unit,
+) {
+    val state by speaking.uiState.collectAsState()
+    val attempt = state.attemptIndex
+    val focus = state.currentFocusSentenceId
+    val policy = LocalConnectionPlaybackPolicy.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val text = remember(speaking, focus) {
+        state.chapter.sentences.first { it.sentenceId == focus }.textEn.normalizedEnglishTypography()
+    }
+    var failed by remember(speaker, focus, attempt) { mutableStateOf(false) }
+    var playback by remember(speaker, focus, attempt) { mutableStateOf<Job?>(null) }
+    DisposableEffect(speaker, focus, attempt) {
+        onDispose { playback?.cancel(); speaker.stop() }
+    }
+    fun sameRound() = speaking.uiState.value.let { it.currentFocusSentenceId == focus && it.attemptIndex == attempt }
+    FullSentenceSpeakingScreen(state.copy(answerPlaybackFailed = failed)) { action ->
+        if (!policy.isAllowed() || !sameRound()) return@FullSentenceSpeakingScreen
+        val current = speaking.uiState.value
         when (action) {
             FullSentenceSpeakingAction.AnswerAudioRequested, FullSentenceSpeakingAction.RegenerateAnswerAudioRequested -> {
-                if (!state.submitting && !state.evaluationReceived && !state.technicalRetryPending && !state.technicalRetryBlocked) {
-                    if (action == FullSentenceSpeakingAction.RegenerateAnswerAudioRequested && (!answerPlaybackFailed || !speaker.requestRegeneration(sentenceText))) return@FullSentenceSpeakingScreen
-                    answerPlaybackJob?.cancel()
-                    answerPlaybackFailed = false
-                    answerPlaybackJob = answerPlaybackScope.launch {
-                        val played = speaker.play(sentenceText)
-                        answerPlaybackFailed = !played
-                        if (played) speaking.onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
-                    }
+                if (!current.canPlayAnswer) return@FullSentenceSpeakingScreen
+                if (action == FullSentenceSpeakingAction.RegenerateAnswerAudioRequested &&
+                    (!failed || !speaker.requestRegeneration(text))) return@FullSentenceSpeakingScreen
+                playback?.cancel()
+                failed = false
+                playback = scope.launch {
+                    val completed = speaker.play(text, speechRate, onStarted = {
+                        // Download failure isn't help. Once playback starts, interrupting it cannot undo that help.
+                        if (isActive && current.isIndependentRetelling && sameRound()) {
+                            speaking.onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
+                        }
+                    })
+                    if (isActive && sameRound() && policy.isAllowed()) failed = !completed
                 }
             }
-            FullSentenceSpeakingAction.StartRequested -> {
-                answerPlaybackJob?.cancel()
+            is FullSentenceSpeakingAction.TranscriptChanged -> speaking.onAction(action)
+            else -> {
+                playback?.cancel()
                 speaker.stop()
-                val permit = graph.connectionGate.interactionPermit() ?: return@FullSentenceSpeakingScreen
-                if (
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED
-                ) { if (permit()) speaking.onAction(action) } else {
-                    pendingCapturePermit = permit
-                    permission.launch(Manifest.permission.RECORD_AUDIO)
-                }
+                failed = false
+                if (action == FullSentenceSpeakingAction.StartRequested) onStartCapture() else speaking.onAction(action)
             }
-            else -> speaking.onAction(action)
         }
     }
 }

@@ -2,6 +2,8 @@ package com.reallanguage.app.feature.settings.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reallanguage.app.core.app.EntryPreferences
+import com.reallanguage.app.core.app.chapterPracticeRepetitions
 import com.reallanguage.app.feature.settings.domain.InitialSettingsDraft
 import com.reallanguage.app.feature.settings.domain.SubsequentSettingsLoadResult
 import com.reallanguage.app.feature.settings.domain.SubsequentSettingsRepository
@@ -18,10 +20,28 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+class DeviceSettingsStore(
+    val initialEntry: EntryPreferences,
+    val loadPractice: suspend () -> Map<String, Int>,
+    val savePractice: suspend (Map<String, Int>) -> Unit,
+    val saveEntry: suspend (EntryPreferences) -> Unit,
+)
+
+internal data class DeviceSettingsDraft(
+    val savedEntry: EntryPreferences,
+    val entry: EntryPreferences = savedEntry,
+    val savedPractice: Map<String, Int>? = null,
+    val practice: Map<String, Int>? = null,
+    val practiceLoadFailed: Boolean = false,
+) {
+    val changed get() = entry != savedEntry || practice != savedPractice
+}
+
 class SubsequentSettingsViewModel(
     private val repository: SubsequentSettingsRepository,
     private val saveCommandId: String,
     private val reminderRepository: ReminderSettingsRepository? = null,
+    private val deviceStore: DeviceSettingsStore? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(SubsequentSettingsUiState())
     val uiState: StateFlow<SubsequentSettingsUiState> = mutableUiState.asStateFlow()
@@ -29,12 +49,92 @@ class SubsequentSettingsViewModel(
     val effects = effectChannel.receiveAsFlow()
     private var loadInFlight = false
     private var effectScopeOpened = false
+    // The scope picker temporarily replaces this screen, but belongs to the same editor.
+    internal var lastGroup: Int? = null
     private var saveSequence = 0
     private val remoteCommands = mutableMapOf<Pair<InitialSettingsDraft, InitialSettingsDraft>, String>()
     private var pendingSave: SettingsSaveCoordinator? = null
     private var versionConflict = false
+    private val device = MutableStateFlow(DeviceSettingsDraft(deviceStore?.initialEntry ?: EntryPreferences()))
+    internal val deviceDraft = device.asStateFlow()
 
-    init { load() }
+    init {
+        load()
+        loadPractice()
+    }
+
+    private fun loadPractice() {
+        val store = deviceStore ?: return
+        device.update { it.copy(practiceLoadFailed = false) }
+        viewModelScope.launch {
+            try {
+                val counts = store.loadPractice()
+                device.update { it.copy(savedPractice = counts, practice = counts) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                device.update { it.copy(practiceLoadFailed = true) }
+            }
+        }
+    }
+
+    internal fun retryPractice() {
+        if (device.value.practiceLoadFailed) loadPractice()
+    }
+
+    internal fun changeEntry(value: EntryPreferences) = editDevice { copy(entry = value) }
+
+    internal fun changePractice(module: String, count: Int) {
+        val option = chapterPracticeRepetitions[module] ?: return
+        if (count in 0..option.maximum) editDevice { copy(practice = practice?.plus(module to count)) }
+    }
+
+    private fun editDevice(change: DeviceSettingsDraft.() -> DeviceSettingsDraft) {
+        val state = mutableUiState.value
+        if (deviceStore == null || state.draft == null || state.loading || state.saving || effectScopeOpened ||
+            state.error == SubsequentSettingsError.VERSION_CONFLICT) return
+        val next = device.value.change()
+        if (next == device.value) return
+        device.value = next
+        pendingSave = null
+        mutableUiState.update { it.copy(error = null, saveProgress = null) }
+    }
+
+    // Both the editor and the scope picker use this entry's draft. A successful write
+    // is acknowledged immediately so retrying the other store never repeats it.
+    internal fun pendingDeviceSave(): (suspend () -> Boolean)? {
+        val store = deviceStore ?: return null
+        val draft = device.value.takeIf { it.changed } ?: return null
+        return {
+            val counts = draft.practice
+            if (counts != null && counts != device.value.savedPractice) {
+                store.savePractice(counts)
+                device.update { it.copy(savedPractice = counts) }
+            }
+            if (draft.entry != device.value.savedEntry) {
+                store.saveEntry(draft.entry)
+                device.update { it.copy(savedEntry = draft.entry) }
+            }
+            true
+        }
+    }
+
+    internal fun onScopeReturned(scope: SettingsEffectScopeUiState) {
+        val progress = scope.saveProgress ?: return
+        pendingSave = null
+        mutableUiState.update {
+            it.copy(
+                original = if (progress.settingsSaved) scope.proposedSettings else it.original,
+                originalReminder = if (progress.reminderSaved) it.reminderDraft else it.originalReminder,
+                saveProgress = progress,
+                error = when {
+                    scope.error == SettingsEffectScopeError.VERSION_CONFLICT -> SubsequentSettingsError.VERSION_CONFLICT
+                    progress.partiallySaved -> SubsequentSettingsError.SAVE_FAILED
+                    else -> null
+                },
+            )
+        }
+    }
 
     /** The same ViewModel survives while the scope picker is on top of this page. */
     fun onEntryVisible() {
@@ -140,14 +240,15 @@ class SubsequentSettingsViewModel(
         val state = mutableUiState.value
         val original = state.original ?: return
         val proposed = state.draft ?: return
-        if (state.loading || state.saving || !state.changed || effectScopeOpened) return
+        if (state.loading || state.saving || (!state.changed && !device.value.changed) || effectScopeOpened) return
         if (original.generationFields() != proposed.generationFields()) {
             effectScopeOpened = true
             effectChannel.trySend(SubsequentSettingsEffect.OpenEffectScope(original, proposed,
                 state.originalReminder, state.reminderDraft))
             return
         }
-        val normalized = proposed.copy(autoPlayEnabled = proposed.voiceEnabled == true && proposed.autoPlayEnabled == true)
+        val normalized = if (proposed == original) original else
+            proposed.copy(autoPlayEnabled = proposed.voiceEnabled == true && proposed.autoPlayEnabled == true)
         val originalReminder = state.originalReminder
         val proposedReminder = state.reminderDraft
         val coordinator = pendingSave ?: run {
@@ -168,6 +269,7 @@ class SubsequentSettingsViewModel(
                     originalReminder != null && proposedReminder != null &&
                         reminderRepository?.save(originalReminder, proposedReminder) == true
                 },
+                saveDevice = pendingDeviceSave(),
             ).also { pendingSave = it }
         }
         mutableUiState.update { it.copy(saving = true, error = null) }

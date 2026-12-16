@@ -263,7 +263,7 @@ const icon=id=>'<svg class="line-icon" aria-hidden="true"><use href="#'+id+'"/><
 function button(label,action,id,primary=false,disabled=false) {
  return '<button type="button" class="action'+(primary?' primary':'')+'" data-action="'+action+'"'+(disabled?' disabled':'')+'>'+(id?icon(id):'')+label+'</button>'
 }
-let round=1, total=5, phrase=examples[0], state='ready', transcript='', played=false, speaking=false, timer, delay, startedAt=0
+let round=1, total=5, phrase=examples[0], state='ready', transcript='', played=false, speaking=false, timer, delay, startedAt=0, audioId=0
 const final=()=>round===total, train=()=>!final() && round<3
 function preview(id){
  const [,r,t,s,k=0]=previews[id]||previews.follow
@@ -307,7 +307,7 @@ function render(s,offset=0) {
  }
  if(s==='pass'||s==='fail'||s==='practice'){
   const success=s==='pass'
-  info=(success?lead('复述通过！'):s==='fail'?lead(transcript.trim()===phrase.bad?phrase.tip:'再试一次，把句子的意思说完整。','warn','again'):lead('本轮已听原句，再独立说一次吧。','blue','again'))+'<p lang="en" id="answer"></p>'
+  info=(success?lead('复述通过！'):s==='fail'?lead(transcript.trim()===phrase.bad?phrase.tip:'再试一次，把句子的意思说完整。','warn','again'):lead('已听过原句，本次只作练习。','blue','again'))+'<p lang="en" id="answer"></p>'
   actions=success?button('继续','advance','next',true):button('暂不练习','archive')+button('再练一次','redo','again',true)
  }
  $('.state').innerHTML=info
@@ -343,18 +343,20 @@ function tour(){
  dialog('整句会说 · 设计预览','录音和反馈使用示例。按 V 可切换状态。',Object.entries(previews).map(([id,item])=>button(item[0],'preview-'+id)).join(''),true)
 }
 function stopAudio(){
+ audioId++
  speaking=false
  if('speechSynthesis' in window) speechSynthesis.cancel()
 }
 function playback(){
  if(speaking){stopAudio();render(state);return}
- if(final())played=true
+ const request=++audioId
  speaking=true
  render(state)
- const end=()=>{if(speaking){speaking=false;render(state)}}
+ const end=()=>{if(request===audioId&&speaking){speaking=false;render(state)}}
  if('speechSynthesis' in window) {
   const audio=new SpeechSynthesisUtterance(phrase.en)
   audio.lang='en-US'; audio.rate=.9
+  audio.onstart=()=>{if(request===audioId&&speaking&&final()){played=true;render(state)}}
   audio.onend=end;audio.onerror=end;speechSynthesis.speak(audio)
  }else setTimeout(end,1800)
 }
@@ -371,7 +373,7 @@ function action(id){
  switch(id){
  case 'tour':tour();break
  case 'listen':
-  if(final()&&!played&&!speaking)dialog('要听原句吗？','听过原句后，这一轮只能练习，不能算独立复述通过。',button('先自己试试','close')+button('听原句','play','sound',true))
+  if(final()&&!played&&!speaking)dialog('要听原句吗？','听过原句后，这次只能练习，重新录音也不算独立通过。',button('先自己试试','close')+button('听原句','play','sound',true))
   else playback()
   break
  case 'play':playback();break
@@ -384,7 +386,7 @@ function action(id){
   delay=setTimeout(()=>render(played?'practice':normalize(transcript)===normalize(phrase.en)?'pass':'fail'),850)
   break
  }
- case 'redo':stopAudio();played=false;transcript='';render('ready');break
+ case 'redo':stopAudio();transcript='';render('ready');break
  case 'skip':
   if(final())dialog('跳过整句会说？','接下来进入句式会说。',button('继续练习','close')+button('跳过本步','advance','next',true))
   else action('advance')

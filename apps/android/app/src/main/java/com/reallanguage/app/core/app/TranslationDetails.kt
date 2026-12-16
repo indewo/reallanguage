@@ -27,7 +27,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.*
 import com.reallanguage.app.feature.knowledge.domain.VocabularyKind
@@ -108,7 +107,7 @@ internal fun TranslationDetails(
             }
         }
     }
-    if (senses && lexical != null) Dialog(onDismissRequest = { senses = false }) {
+    if (senses && lexical != null) RlDialog(onDismissRequest = { senses = false }) {
         Surface(color = TranslationCream, shape = RoundedCornerShape(9.dp)) {
             Column(Modifier.widthIn(max = 495.dp).padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

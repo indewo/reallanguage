@@ -28,6 +28,7 @@ class SettingsEffectScopeViewModel(
     private val reminderRepository: ReminderSettingsRepository? = null,
     private val originalReminder: ReminderSettingsDraft? = null,
     private val proposedReminder: ReminderSettingsDraft? = null,
+    private val saveDevice: (suspend () -> Boolean)? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         SettingsEffectScopeUiState(originalSettings, proposedSettings, sourceContext),
@@ -97,6 +98,7 @@ class SettingsEffectScopeViewModel(
                 originalReminder != null && proposedReminder != null &&
                     reminderRepository?.save(originalReminder, proposedReminder) == true
             },
+            saveDevice = saveDevice,
         ).also { pendingSave = it }
         mutableUiState.update { it.copy(applying = true, error = null) }
         viewModelScope.launch {

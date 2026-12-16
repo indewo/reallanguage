@@ -23,6 +23,7 @@ internal fun SubsequentSettingsFrame(
     modifier: Modifier = Modifier,
     scrollState: ScrollState,
     onBack: () -> Unit,
+    backEnabled: Boolean,
     navigation: @Composable (horizontal: Boolean) -> Unit,
     note: @Composable (Modifier) -> Unit,
     footer: @Composable () -> Unit,
@@ -33,7 +34,7 @@ internal fun SubsequentSettingsFrame(
             val wide = maxWidth >= 560.dp
             val sidebarWidth = maxOf(152.dp, (54 + 64 * LocalDensity.current.fontScale).dp)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (maxHeight < 400.dp) 4.dp else 10.dp)) {
-                EditorialPageHeader("设置", onBack)
+                EditorialPageHeader("设置", onBack, backEnabled = backEnabled)
                 if (wide) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Column(Modifier.width(sidebarWidth).fillMaxHeight().verticalScroll(rememberScrollState()).testTag("subsequent-settings-sidebar")) { navigation(false) }
                     Column(Modifier.weight(2f).fillMaxHeight()

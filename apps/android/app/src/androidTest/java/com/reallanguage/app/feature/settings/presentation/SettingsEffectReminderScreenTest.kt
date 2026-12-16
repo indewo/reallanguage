@@ -93,6 +93,6 @@ class SettingsEffectReminderScreenTest {
         composeRule.onNodeWithTag("settings-effect-cancel").assertTextEquals("返回").performClick()
         assertEquals(listOf(SettingsEffectScopeAction.CancelRequested), actions)
         composeRule.runOnIdle { current.value = state() }
-        composeRule.onNodeWithTag("settings-effect-cancel").assertTextEquals("取消修改")
+        composeRule.onNodeWithTag("settings-effect-cancel").assertTextEquals("返回编辑")
     }
 }

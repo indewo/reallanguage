@@ -19,6 +19,10 @@ internal interface SentenceSpeechEngine {
     fun requestRegeneration(text: String): Boolean = false
     suspend fun awaitReady(): Boolean
     fun start(text: String, rate: Float, locale: Locale, finished: (Boolean) -> Unit): Boolean
+    /** Asynchronous loaders must signal started only after playback has actually started. */
+    fun startObserved(
+        text: String, rate: Float, locale: Locale, started: () -> Unit, finished: (Boolean) -> Unit,
+    ): Boolean = start(text, rate, locale, finished).also { if (it) started() }
     fun stop()
     fun close()
 }
@@ -40,7 +44,9 @@ class AndroidSentenceSpeaker internal constructor(
     }
 
     /** True means the engine reported onDone, not merely accepted a queue request. */
-    suspend fun play(text: String, speechRate: Float = 1f, locale: Locale = Locale.US): Boolean =
+    suspend fun play(
+        text: String, speechRate: Float = 1f, locale: Locale = Locale.US, onStarted: (() -> Unit)? = null,
+    ): Boolean =
         withContext(Dispatchers.Main.immediate) {
             stop()
             if (!isPlaybackAllowed() || text.isBlank()) return@withContext false
@@ -59,9 +65,13 @@ class AndroidSentenceSpeaker internal constructor(
                 }
                 if (!ready || current != request || !isPlaybackAllowed()) return@withContext false
                 val accepted = try {
-                    engine.start(text, speechRate, locale) { success ->
+                    val finished: (Boolean) -> Unit = { success ->
                         completion.complete(success && current == request && isPlaybackAllowed())
                     }
+                    if (onStarted == null) engine.start(text, speechRate, locale, finished)
+                    else engine.startObserved(text, speechRate, locale, started = {
+                        if (current == request && activeCompletion === completion && isPlaybackAllowed()) onStarted()
+                    }, finished = finished)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (_: Exception) { false }
                 if (!accepted) completion.complete(false)

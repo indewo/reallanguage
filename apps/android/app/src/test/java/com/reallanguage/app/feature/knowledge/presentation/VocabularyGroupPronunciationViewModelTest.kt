@@ -3,6 +3,7 @@ package com.reallanguage.app.feature.knowledge.presentation
 import com.reallanguage.app.MainDispatcherRule
 import com.reallanguage.app.feature.knowledge.domain.KnowledgeStatus
 import com.reallanguage.app.feature.knowledge.domain.VocabularyBookRepository
+import com.reallanguage.app.feature.knowledge.domain.VocabularyKind
 import com.reallanguage.app.feature.knowledge.domain.VocabularyLoadResult
 import com.reallanguage.app.feature.knowledge.domain.VocabularySenseRecord
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,7 +27,8 @@ class VocabularyGroupPronunciationViewModelTest {
     @Test fun nonFirstGroupPlaysItsExactStoredWordWithoutExpandingOrChangingLearningRecords() = runTest {
         val (vm, effects) = observedViewModel()
         val before = vm.uiState.value.entries
-        assertEquals(listOf("run", "CALM", "steady", "silent-null", "silent-empty", "silent-blank"), before.map { it.englishForm })
+        assertEquals(listOf("run", "CALM", "steady", "silent-null", "silent-empty", "silent-blank", "call it a day"),
+            before.map { it.englishForm })
 
         vm.onAction(VocabularyBookAction.SensePronunciationRequested("calm-state"))
         advanceUntilIdle()
@@ -38,9 +40,13 @@ class VocabularyGroupPronunciationViewModelTest {
         assertEquals(before, vm.uiState.value.entries)
     }
 
-    @Test fun unknownAndScopeHiddenSenseIdsDoNotProducePlaybackOrFailure() = runTest {
+    @Test fun unknownAndKindFilteredSenseIdsDoNotProducePlaybackOrFailure() = runTest {
         val (vm, effects) = observedViewModel()
+        assertTrue(vm.uiState.value.entries.any { entry -> entry.senses.any { it.senseId == "hidden-sense" } })
+        vm.onAction(VocabularyBookAction.FilterChanged(VocabularyKind.WORD))
+        advanceUntilIdle()
         val before = vm.uiState.value
+        assertEquals(6, before.entries.size)
         assertFalse(before.entries.any { entry -> entry.senses.any { it.senseId == "hidden-sense" } })
 
         listOf("missing-sense", "hidden-sense", "").forEach { id ->
@@ -50,6 +56,17 @@ class VocabularyGroupPronunciationViewModelTest {
 
         assertTrue(effects.isEmpty())
         assertEquals(before, vm.uiState.value)
+    }
+
+    @Test fun matchingKindPlaysTheWholeExpressionRegardlessOfLegacyScope() = runTest {
+        val (vm, effects) = observedViewModel()
+        vm.onAction(VocabularyBookAction.FilterChanged(VocabularyKind.FIXED_EXPRESSION))
+        advanceUntilIdle()
+        val expression = vm.uiState.value.entries.single().senses.single()
+        assertEquals("hidden-sense", expression.senseId)
+        vm.onAction(VocabularyBookAction.SensePronunciationRequested(expression.senseId))
+        advanceUntilIdle()
+        assertEquals(listOf(VocabularyBookEffect.PlayPronunciation("call it a day", 0)), effects)
     }
 
     @Test fun nullEmptyAndWhitespaceStoredPronunciationDoNotFallBackToDisplayOrFirstWord() = runTest {
@@ -115,6 +132,8 @@ class VocabularyGroupPronunciationViewModelTest {
 
     @Test fun rejectedGroupRequestCannotReplaceAnActiveValidRequestOrItsRetryIdentity() = runTest {
         val (vm, effects) = observedViewModel()
+        vm.onAction(VocabularyBookAction.FilterChanged(VocabularyKind.WORD))
+        advanceUntilIdle()
         vm.onAction(VocabularyBookAction.SensePronunciationRequested("calm-state"))
         advanceUntilIdle()
         assertEquals(listOf(VocabularyBookEffect.PlayPronunciation("calm", 0)), effects)
@@ -150,7 +169,8 @@ class VocabularyGroupPronunciationViewModelTest {
             record("silent-null", "silent-null", "隔离空值", null, 4),
             record("silent-empty", "silent-empty", "隔离空文", "", 5),
             record("silent-blank", "silent-blank", "隔离空白", " \t ", 6),
-            record("hidden-sense", "hidden", "隔离不可见", "hidden", 7).copy(learningScopes = setOf("CET6")),
+            record("hidden-sense", "call it a day", "今天就到这里", "call it a day", 7)
+                .copy(learningScopes = setOf("CET6"), kind = VocabularyKind.FIXED_EXPRESSION),
         )
 
         private fun record(id: String, english: String, meaning: String, pronunciation: String?, order: Long) =
@@ -162,6 +182,7 @@ class VocabularyGroupPronunciationViewModelTest {
                 effectiveLearnedCount = 2,
                 learningScopes = setOf("CET4"),
                 enteredOrder = order,
+                kind = VocabularyKind.WORD,
                 pronunciationText = pronunciation,
                 focusOccurrenceCount = 3,
                 contextOccurrenceCount = 4,

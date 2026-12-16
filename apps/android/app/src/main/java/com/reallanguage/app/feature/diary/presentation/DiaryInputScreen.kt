@@ -1,5 +1,6 @@
 package com.reallanguage.app.feature.diary.presentation
 
+import com.reallanguage.app.core.designsystem.RlAlertDialog
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -111,7 +111,7 @@ fun DiaryInputScreen(
     }
 
     if (state.showDiscardConfirmation) {
-        AlertDialog(
+        RlAlertDialog(
             onDismissRequest = { onAction(DiaryInputAction.ContinueEditingRequested) },
             title = { Text(stringResource(R.string.diary_discard_title)) },
             text = { Text(stringResource(R.string.diary_discard_explanation)) },

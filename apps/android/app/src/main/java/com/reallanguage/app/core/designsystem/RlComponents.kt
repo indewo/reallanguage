@@ -25,10 +25,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,6 +52,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.ContentScale
@@ -754,11 +759,11 @@ fun RlEditorialDialog(
 }
 
 @Composable
-fun RlImmersiveDialogWindow(dimAmount: Float? = null) {
+fun RlImmersiveDialogWindow(dimAmount: Float? = null, matchParent: Boolean = true) {
     val view = LocalView.current
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        if (matchParent) window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         dimAmount?.let(window::setDimAmount)
         window.statusBarColor = AndroidColor.TRANSPARENT
         window.navigationBarColor = AndroidColor.TRANSPARENT
@@ -768,6 +773,82 @@ fun RlImmersiveDialogWindow(dimAmount: Float? = null) {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
+}
+
+/** Center editable sheets in the space left by the keyboard and the display cutout. */
+@Composable
+internal fun RlSheetDialog(
+    onDismissRequest: () -> Unit,
+    maxWidth: Dp,
+    dismissible: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+            dismissOnBackPress = dismissible, dismissOnClickOutside = dismissible,
+        ),
+    ) {
+        RlImmersiveDialogWindow()
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // With a full-window dialog, taps outside the sheet are still inside the window.
+            if (dismissible) Box(Modifier.matchParentSize().pointerInput(onDismissRequest) {
+                detectTapGestures { onDismissRequest() }
+            })
+            Box(Modifier.safeDrawingPadding().padding(horizontal = 12.dp, vertical = 6.dp)
+                .widthIn(max = maxWidth).fillMaxWidth()
+                .pointerInput(Unit) { detectTapGestures { /* Absorb taps on blank paper. */ } }) {
+                content()
+            }
+        }
+    }
+}
+
+// Keep the system bars hidden when focus moves to a floating window. Leave its size
+// to Compose so outside taps, the keyboard and the platform's dialog width still work.
+@Composable
+internal fun RlDialog(
+    onDismissRequest: () -> Unit,
+    dismissible: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            dismissOnBackPress = dismissible,
+            dismissOnClickOutside = dismissible,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        RlImmersiveDialogWindow(matchParent = false)
+        content()
+    }
+}
+
+@Composable
+internal fun RlAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: @Composable () -> Unit,
+    shape: Shape = AlertDialogDefaults.shape,
+    containerColor: Color = AlertDialogDefaults.containerColor,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+        title = title,
+        text = {
+            RlImmersiveDialogWindow(matchParent = false)
+            text()
+        },
+        shape = shape,
+        containerColor = containerColor,
+        properties = DialogProperties(decorFitsSystemWindows = false),
+    )
 }
 
 @Composable

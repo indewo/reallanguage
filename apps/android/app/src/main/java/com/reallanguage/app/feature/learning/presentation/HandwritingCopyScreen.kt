@@ -1,5 +1,6 @@
 package com.reallanguage.app.feature.learning.presentation
 
+import com.reallanguage.app.core.designsystem.RlAlertDialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -194,7 +195,7 @@ private fun HandwritingControls(state: HandwritingCopyUiState, onAction: (Handwr
   val markSkipped = LocalStudyPartialSkip.current
   val skipCopy = { onAction(HandwritingCopyAction.SkipCopyRequested) }
   if (confirmSkip.value) {
-      androidx.compose.material3.AlertDialog(
+      RlAlertDialog(
           onDismissRequest = { confirmSkip.value = false },
           title = { Text("跳过这一遍抄写？") },
           text = { Text("这一遍的笔迹会清空。") },

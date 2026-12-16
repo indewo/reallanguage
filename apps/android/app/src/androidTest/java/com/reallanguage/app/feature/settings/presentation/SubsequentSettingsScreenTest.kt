@@ -88,6 +88,26 @@ class SubsequentSettingsScreenTest {
     }
 
     @Test
+    fun versionConflictBlocksBothSaveButtonsButAllowsDiscard() {
+        val settings = InitialSettingsDraft(formalityLevel = 2)
+        val actions = mutableListOf<SubsequentSettingsAction>()
+        composeRule.setContent { RlTheme {
+            SubsequentSettingsScreen(
+                state = SubsequentSettingsUiState(
+                    original = settings, draft = settings.copy(formalityLevel = 4),
+                    loading = false, error = SubsequentSettingsError.VERSION_CONFLICT,
+                ),
+                onAction = actions::add, practiceCounts = defaultPracticeCounts, practiceChanged = true,
+            )
+        } }
+        composeRule.onNodeWithTag("subsequent-settings-save").assertIsNotEnabled()
+        composeRule.onNodeWithTag("editorial-page-back").performClick()
+        composeRule.onNodeWithText("保存并返回").assertIsNotEnabled()
+        composeRule.onNodeWithText("放弃修改").performClick()
+        composeRule.runOnIdle { assertEquals(listOf(SubsequentSettingsAction.ReturnRequested), actions) }
+    }
+
+    @Test
     fun retryPracticeReadLeavesOtherDraftSettingsUntouched() {
         val settings = InitialSettingsDraft(formalityLevel = 2, basicVocabulary = BasicVocabulary.CET_6)
         val loaded = mutableStateOf(false)

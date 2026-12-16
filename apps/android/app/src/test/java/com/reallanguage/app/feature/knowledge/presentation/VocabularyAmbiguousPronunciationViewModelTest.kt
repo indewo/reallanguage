@@ -154,26 +154,26 @@ class VocabularyAmbiguousPronunciationViewModelTest {
     }
 
     @Test
-    fun loadedConflictOutsideCurrentScopeStillBlocksWordWhileTheVisibleListStaysFiltered() = runTest {
-        val visible = leadRecords[0]
-        val hidden = leadRecords[1].copy(learningScopes = setOf("CET_6"))
-        val allRecords = listOf(visible, hidden)
-        val fixture = observed(allRecords, visibleRecords = listOf(visible))
+    fun bothLegacyScopesRemainVisibleButConflictingWordPronunciationsStayBlocked() = runTest {
+        val allRecords = listOf(leadRecords[0], leadRecords[1].copy(learningScopes = setOf("CET_6")))
+        val fixture = observed(allRecords)
         val vm = fixture.vm
         assertEquals("四级单词", vm.uiState.value.currentScope)
         assertEquals("The repository delivered both saved pronunciations", allRecords, fixture.repository.records)
-        assertEquals(listOf(visible.senseId), vm.uiState.value.entries.flatMap { entry -> entry.senses.map { it.senseId } })
+        assertEquals(allRecords, vm.uiState.value.entries.single().senses)
 
-        vm.onAction(VocabularyBookAction.SensePronunciationRequested(visible.senseId))
-        advanceUntilIdle()
-        assertTrue("Scope filtering must not erase already loaded conflicting pronunciation evidence", fixture.plays.isEmpty())
-        assertTrue(vm.uiState.value.pronunciationFailed)
-        assertFalse(vm.uiState.value.pronunciationBusy)
-        repeat(2) { vm.onAction(VocabularyBookAction.RetryPronunciationRequested) }
-        advanceUntilIdle()
-        assertTrue(fixture.plays.isEmpty())
-        assertTrue(vm.uiState.value.pronunciationFailed)
-        assertFalse(vm.uiState.value.pronunciationBusy)
+        for (sense in allRecords) {
+            vm.onAction(VocabularyBookAction.SensePronunciationRequested(sense.senseId))
+            advanceUntilIdle()
+            assertTrue("Text-only playback must not guess between two pronunciations", fixture.plays.isEmpty())
+            assertTrue(vm.uiState.value.pronunciationFailed)
+            assertFalse(vm.uiState.value.pronunciationBusy)
+            repeat(2) { vm.onAction(VocabularyBookAction.RetryPronunciationRequested) }
+            advanceUntilIdle()
+            assertTrue(fixture.plays.isEmpty())
+            assertTrue(vm.uiState.value.pronunciationFailed)
+            assertFalse(vm.uiState.value.pronunciationBusy)
+        }
         assertEquals(allRecords, fixture.repository.records)
         fixture.assertKnowledgeUnchanged()
     }
@@ -217,10 +217,7 @@ class VocabularyAmbiguousPronunciationViewModelTest {
         }
     }
 
-    private suspend fun TestScope.observed(
-        records: List<VocabularySenseRecord>,
-        visibleRecords: List<VocabularySenseRecord> = records,
-    ): Fixture {
+    private suspend fun TestScope.observed(records: List<VocabularySenseRecord>): Fixture {
         val repository = FixtureRepository(records)
         val vm = VocabularyBookViewModel(repository)
         val effects = mutableListOf<VocabularyBookEffect>()
@@ -229,7 +226,7 @@ class VocabularyAmbiguousPronunciationViewModelTest {
         assertFalse(vm.uiState.value.loading)
         assertFalse(vm.uiState.value.loadFailed)
         assertTrue(effects.isEmpty())
-        return Fixture(vm, effects, repository, visibleRecords).also { it.assertKnowledgeUnchanged() }
+        return Fixture(vm, effects, repository, records).also { it.assertKnowledgeUnchanged() }
     }
 
     private class FixtureRepository(val records: List<VocabularySenseRecord>) : VocabularyBookRepository {

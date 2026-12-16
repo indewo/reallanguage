@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlColor
+import com.reallanguage.app.core.designsystem.RlAlertDialog
 import com.reallanguage.app.core.designsystem.RlPrimaryButton
 import com.reallanguage.app.core.designsystem.RlShape
 import com.reallanguage.app.core.designsystem.RlSpace
@@ -112,31 +113,44 @@ fun SubsequentSettingsScreen(
     entryChanged: Boolean = false,
     onEntryChange: (EntryPreferences) -> Unit = {},
     onPracticeRetry: (() -> Unit)? = null,
+    initialGroup: Int? = null,
+    onGroupSelected: (Int) -> Unit = {},
 ) {
     var showUnsaved by remember { mutableStateOf(false) }
+    val dirty = state.changed || practiceChanged || entryChanged
+    val canSave = dirty && !state.saving && !state.loading && state.draft != null &&
+        state.error != SubsequentSettingsError.VERSION_CONFLICT
     val requestReturn: () -> Unit = {
         if (!state.saving) {
-            if (state.changed || practiceChanged || entryChanged) showUnsaved = true else onAction(SubsequentSettingsAction.ReturnRequested)
+            if (dirty) showUnsaved = true else onAction(SubsequentSettingsAction.ReturnRequested)
         }
     }
     BackHandler(onBack = requestReturn)
-    if (showUnsaved) androidx.compose.material3.AlertDialog(
+    if (showUnsaved) RlAlertDialog(
         onDismissRequest = { showUnsaved = false },
-        title = { Text("保存修改？") }, text = { Text("当前设置尚未保存。") },
-        confirmButton = { TextButton(onClick = { showUnsaved = false; onAction(SubsequentSettingsAction.SaveRequested) }) { Text("保存并返回") } },
+        title = { Text("保存修改？") },
+        text = {
+            Text(if (state.error == SubsequentSettingsError.VERSION_CONFLICT)
+                stringResource(R.string.settings_version_conflict) else "当前设置尚未保存。")
+        },
+        confirmButton = { TextButton(enabled = canSave, onClick = { showUnsaved = false; onAction(SubsequentSettingsAction.SaveRequested) }) { Text("保存并返回") } },
         dismissButton = { Row { TextButton(onClick = { showUnsaved = false }) { Text("继续编辑") }; TextButton(onClick = { showUnsaved = false; onAction(SubsequentSettingsAction.ReturnRequested) }) { Text("放弃修改") } } },
     )
     val scrollState = rememberScrollState()
-    var selectedGroup by rememberSaveable(openPracticeSettings) { mutableStateOf(if (openPracticeSettings) 3 else 4) }
+    var selectedGroup by rememberSaveable(openPracticeSettings) {
+        mutableStateOf(initialGroup ?: if (openPracticeSettings) 3 else 4)
+    }
     LaunchedEffect(selectedGroup) { scrollState.scrollTo(0) }
     val navigationEnabled = !state.loading && state.draft != null && !state.saving
     SubsequentSettingsFrame(
         modifier = modifier,
         scrollState = scrollState,
         onBack = requestReturn,
+        backEnabled = !state.saving,
         navigation = { horizontal ->
             SubsequentSettingsNavigation(selectedGroup, navigationEnabled, horizontal) { index ->
                 selectedGroup = index
+                onGroupSelected(index)
             }
         },
         note = {},
@@ -147,8 +161,7 @@ fun SubsequentSettingsScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
                     Button(
-                        enabled = (state.changed || practiceChanged || entryChanged) && !state.saving && !state.loading &&
-                            state.error != SubsequentSettingsError.VERSION_CONFLICT,
+                        enabled = canSave,
                         onClick = { onAction(SubsequentSettingsAction.SaveRequested) },
                         modifier = Modifier.width(156.dp).heightIn(min = 36.dp).testTag("subsequent-settings-save"), shape = RlShape.Small,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFAD583A)),
@@ -341,6 +354,7 @@ private fun SettingsSaveStatus(state: SubsequentSettingsUiState) {
 }
 
 internal fun settingsSaveMessageResource(progress: SettingsSaveProgress?, fallback: Int): Int = when {
+        progress?.deviceSaved == false && progress.settingsSaved && progress.reminderSaved -> R.string.settings_device_save_failed
         progress?.partiallySaved == true && progress.settingsSaved -> R.string.settings_saved_reminder_unconfirmed
         progress?.reminderRequired == true && !progress.settingsRequired -> R.string.settings_reminder_save_unconfirmed
         progress?.reminderRequired == true && !progress.settingsSaved -> R.string.settings_mixed_save_unconfirmed

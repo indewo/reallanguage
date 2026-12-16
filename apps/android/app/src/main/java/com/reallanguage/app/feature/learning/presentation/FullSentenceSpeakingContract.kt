@@ -32,6 +32,8 @@ data class FullSentenceSpeakingUiState(
     val plannedRounds: Int = 5,
 ) {
     val isIndependentRetelling: Boolean get() = attemptIndex == 4
+    val canPlayAnswer: Boolean get() = !recording && !submitting && !evaluationReceived && finalDecision == null &&
+        !technicalRetryPending && !technicalRetryBlocked
     val currentRoundIndex: Int get() = if (isIndependentRetelling) plannedRounds - 1 else attemptIndex
     val trainingMode: SpeakingTrainingMode?
         get() = when (attemptIndex) {

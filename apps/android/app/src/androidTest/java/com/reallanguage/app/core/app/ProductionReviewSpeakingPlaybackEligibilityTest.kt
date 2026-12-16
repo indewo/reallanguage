@@ -162,6 +162,11 @@ class ProductionReviewSpeakingPlaybackEligibilityTest {
         assertTrue("The fifth-round route must not play the answer automatically", speechCalls.isEmpty())
         compose.onNodeWithText(ENGLISH).assertDoesNotExist()
         tap(R.string.full_sentence_speaking_play_answer)
+        compose.onNodeWithText("先自己试试").assertIsDisplayed().performClick()
+        assertTrue("Cancelling must not play the answer", speechCalls.isEmpty())
+        compose.onNodeWithText(base.getString(R.string.full_sentence_speaking_answer_disqualifies)).assertDoesNotExist()
+        tap(R.string.full_sentence_speaking_play_answer)
+        compose.onNodeWithText("听原句").assertIsDisplayed().performClick()
         assertEquals(listOf(ENGLISH to .82f), speechCalls.toList())
         if (!startAccepted) {
             compose.onNodeWithText("音频播放失败，请点“播放”重试。")
@@ -187,7 +192,8 @@ class ProductionReviewSpeakingPlaybackEligibilityTest {
             evaluation.getBoolean("answerAudioPlayed"))
         if (startAccepted) {
             waitText(base.getString(R.string.full_sentence_speaking_retry))
-            compose.onNodeWithText(base.getString(R.string.full_sentence_speaking_stop)).performScrollTo().assertIsDisplayed()
+            // This action lives in the fixed footer and must be reachable without scrolling.
+            compose.onNodeWithText(base.getString(R.string.full_sentence_speaking_stop)).assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithTag("review-result-summary").assertDoesNotExist()
             assertEquals("A helped attempt remains in this review until the existing explicit decision to continue", before, awaitIo { rows() })
         } else {

@@ -34,18 +34,44 @@ class InitialSettingsViewModelTest {
     }
 
     @Test
-    fun `step one requires explicit confirmed selections`() {
+    fun `step one requires both expression choices and no vocabulary scope`() {
         val viewModel = viewModel()
 
         viewModel.onAction(InitialSettingsAction.FormalityChanged(3))
-        viewModel.onAction(InitialSettingsAction.SlangChanged(true))
         assertFalse(viewModel.uiState.value.continueEnabled)
+        viewModel.onAction(InitialSettingsAction.ContinueRequested)
+        assertEquals(InitialSettingsStep.EXPRESSION_BASICS, viewModel.uiState.value.step)
 
-        viewModel.onAction(
-            InitialSettingsAction.BasicVocabularyChanged(BasicVocabulary.CET_6),
-        )
-
+        viewModel.onAction(InitialSettingsAction.SlangChanged(true))
         assertTrue(viewModel.uiState.value.continueEnabled)
+        viewModel.onAction(InitialSettingsAction.ContinueRequested)
+        assertEquals(InitialSettingsStep.VOICE_SETTINGS, viewModel.uiState.value.step)
+        assertNull(viewModel.uiState.value.draft.basicVocabulary)
+        assertTrue(viewModel.uiState.value.draft.purposeVocabularies.isEmpty())
+
+        val missingFormality = this.viewModel()
+        missingFormality.onAction(InitialSettingsAction.SlangChanged(false))
+        assertFalse(missingFormality.uiState.value.continueEnabled)
+        missingFormality.onAction(InitialSettingsAction.FormalityChanged(2))
+        assertTrue(missingFormality.uiState.value.continueEnabled)
+    }
+
+    @Test
+    fun `two step setup saves the confirmed expression and voice preferences without a vocabulary scope`() = runTest {
+        val repository = FakeInitialSettingsRepository()
+        val vm = viewModel(repository)
+        vm.onAction(InitialSettingsAction.FormalityChanged(2))
+        vm.onAction(InitialSettingsAction.SlangChanged(false))
+        vm.onAction(InitialSettingsAction.ContinueRequested)
+        vm.onAction(InitialSettingsAction.VoiceChanged(true))
+        vm.onAction(InitialSettingsAction.AutoPlayChanged(false))
+        vm.onAction(InitialSettingsAction.SpeechSpeedChanged(3))
+        vm.onAction(InitialSettingsAction.CompleteRequested)
+        advanceUntilIdle()
+
+        assertEquals(InitialSettingsDraft(formalityLevel = 2, slangEnabled = false,
+            voiceEnabled = true, autoPlayEnabled = false, speechSpeedLevel = 3), repository.savedDrafts.single())
+        assertEquals(InitialSettingsEffect.OpenHome, vm.effects.first())
     }
 
     @Test

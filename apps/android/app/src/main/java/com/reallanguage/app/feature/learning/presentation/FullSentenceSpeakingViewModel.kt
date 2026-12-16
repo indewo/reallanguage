@@ -99,8 +99,7 @@ class FullSentenceSpeakingViewModel(
                 FullSentenceSpeakingEffect.ReturnToAudioDictation,
             )
             FullSentenceSpeakingAction.AnswerAudioRequested -> mutableUiState.update {
-                if (it.technicalRetryPending || it.technicalRetryBlocked) it
-                else it.copy(answerAudioPlayed = it.answerAudioPlayed || it.isIndependentRetelling)
+                if (it.canPlayAnswer && it.isIndependentRetelling) it.copy(answerAudioPlayed = true) else it
             }
             FullSentenceSpeakingAction.StartRequested -> startCapture()
             FullSentenceSpeakingAction.FinishedRequested -> finishAttempt()

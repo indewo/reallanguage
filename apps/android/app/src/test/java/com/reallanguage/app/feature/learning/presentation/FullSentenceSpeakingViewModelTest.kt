@@ -46,6 +46,33 @@ class FullSentenceSpeakingViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun answerPlaybackAffectsOnlyAnEligibleIndependentRound() = runTest(dispatcher) {
+        for (count in 1..5) {
+            val model = FullSentenceSpeakingViewModel(chapter, "s1", FakeRepository(), plannedRounds = count)
+            repeat(count - 1) {
+                model.onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
+                assertFalse(model.uiState.value.answerAudioPlayed)
+                model.onAction(FullSentenceSpeakingAction.SkipTrainingRequested)
+            }
+            assertTrue(model.uiState.value.isIndependentRetelling)
+            assertTrue(model.uiState.value.canPlayAnswer)
+            model.onAction(FullSentenceSpeakingAction.StartRequested)
+            assertTrue(model.uiState.value.recording)
+            assertFalse(model.uiState.value.canPlayAnswer)
+            model.onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
+            assertFalse(model.uiState.value.answerAudioPlayed)
+            model.onAction(FullSentenceSpeakingAction.FinishedRequested)
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.canPlayAnswer)
+            model.onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
+            assertTrue(model.uiState.value.answerAudioPlayed)
+            model.onAction(FullSentenceSpeakingAction.ConfirmTranscriptRequested)
+            advanceUntilIdle()
+            assertFalse(model.uiState.value.canPlayAnswer)
+            assertEquals(SpeakingEvaluationDecision.FAIL, model.uiState.value.finalDecision)
+        }
+    }
+
     @Test fun shortenedPlanKeepsItsLastRoundIndependent() = runTest(dispatcher) {
         val repository = FakeRepository()
         val model = FullSentenceSpeakingViewModel(chapter, "s1", repository, plannedRounds = 4)

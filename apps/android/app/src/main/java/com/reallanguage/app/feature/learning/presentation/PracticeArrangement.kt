@@ -29,13 +29,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.reallanguage.app.core.app.chapterModuleLabels
 import com.reallanguage.app.core.app.chapterPracticeRepetitions
 import com.reallanguage.app.core.app.chapterStudyPhases
 import com.reallanguage.app.core.designsystem.EditorialFont
 import com.reallanguage.app.core.designsystem.RlColor
+import com.reallanguage.app.core.designsystem.RlSheetDialog
 
 internal val practiceInks = listOf(Color(0xFF596647), Color(0xFF4D697F), Color(0xFFAD523B))
 private val forest = practiceInks.first()
@@ -267,8 +266,8 @@ private fun PracticeDialog(
     title: String, duration: String?, onDismiss: () -> Unit, maxWidth: Dp = 486.dp,
     footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = maxWidth).fillMaxWidth()
+    RlSheetDialog(onDismiss, maxWidth) {
+        Column(Modifier.fillMaxWidth()
             .background(cream, RoundedCornerShape(10.dp)).border(1.dp, line, RoundedCornerShape(10.dp))
             .padding(horizontal = 19.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

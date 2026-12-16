@@ -7,6 +7,7 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
@@ -82,7 +83,7 @@ class FormationRecoveryFileStore(
                 }
                 require(readTombstone(tombstone) == expectedRevision && allowed())
                 Files.deleteIfExists(target.toPath())
-                forceDirectory(accountDirectory)
+                syncDirectoryChange(accountDirectory, tombstone)
                 require(!target.exists() && readTombstone(tombstone) == expectedRevision && allowed())
                 FormationPayloadRemoval.Removed
             }
@@ -104,7 +105,7 @@ class FormationRecoveryFileStore(
                     (PAYLOAD_NAME.matches(file.name) || TOMBSTONE_NAME.matches(file.name) || PRESERVED_NAME.matches(file.name) ||
                         (file.name.startsWith(".formation-") && file.name.endsWith(".pending"))) })
                 files.forEach { file -> require(allowed()); Files.delete(file.toPath()) }
-                forceDirectory(accountDirectory)
+                syncDirectoryChange(accountDirectory)
                 require(accountDirectory.listFiles()?.all { it.name == LOCK_FILE } == true && allowed())
                 cipher.deleteAccountKey(accountSubjectHash)
                 require(accountDirectory.listFiles()?.all { it.name == LOCK_FILE } == true && allowed())
@@ -161,7 +162,7 @@ class FormationRecoveryFileStore(
                 require(allowed())
                 val preserved = firstPreservedFile(accountDirectory, target)
                 Files.move(target.toPath(), preserved.toPath(), StandardCopyOption.ATOMIC_MOVE)
-                forceDirectory(accountDirectory)
+                syncDirectoryChange(accountDirectory, preserved)
                 require(!target.exists() && preserved.isFile && allowed())
                 FormationPayloadPreservation.Preserved
             }
@@ -346,12 +347,21 @@ private object AtomicFormationFileCommitter : FormationAtomicFileCommitter {
             FileOutputStream(temporary).use { stream -> stream.write(envelope); stream.fd.sync() }
             check(canCommit())
             Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            // The rename and directory entry are durable before a save may be reported.
-            forceDirectory(directory)
+            syncDirectoryChange(directory, target)
         } finally { if (temporary.exists()) check(temporary.delete()) }
     }
 }
 
-private fun forceDirectory(directory: File) {
-    FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+private fun syncDirectoryChange(directory: File, retained: File? = null) {
+    if (File.separatorChar != '\\') {
+        // Android and Unix must sync the directory entry after renames and deletions.
+        FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        return
+    }
+    // Windows NIO rejects opening directories as FileChannels. Flush the retained
+    // file under its final name and let the caller verify the result under lock.
+    // After account cleanup there is no payload left and the caller re-lists the directory.
+    if (retained != null) {
+        FileChannel.open(retained.toPath(), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS).use { it.force(true) }
+    }
 }

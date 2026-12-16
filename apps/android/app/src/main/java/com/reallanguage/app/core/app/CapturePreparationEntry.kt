@@ -1,5 +1,7 @@
 package com.reallanguage.app.core.app
 
+import com.reallanguage.app.core.designsystem.RlDialog
+import com.reallanguage.app.core.designsystem.RlAlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.Row
@@ -23,11 +25,10 @@ internal fun CapturePreparationEntry(key: Any, generate: suspend () -> HomeDiary
         catch (blocked: CaptureContentBlocked) { currentBlocked(blocked.caseId) }
         catch (e: Exception) { failure = e.localizedMessage ?: "中英对照生成失败，请重试。" }
     }
-    if (failure != null) AlertDialog(onDismissRequest = onReturn, text = { Text(failure.orEmpty()) },
+    if (failure != null) RlAlertDialog(onDismissRequest = onReturn, text = { Text(failure.orEmpty()) },
         dismissButton = { TextButton(onClick = onReturn) { Text("返回") } },
         confirmButton = { TextButton(onClick = { failure = null; attempt++ }) { Text("重试") } })
-    else androidx.compose.ui.window.Dialog(onDismissRequest = {},
-        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+    else RlDialog(onDismissRequest = {}, dismissible = false) {
         Surface(shape = MaterialTheme.shapes.medium) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator()

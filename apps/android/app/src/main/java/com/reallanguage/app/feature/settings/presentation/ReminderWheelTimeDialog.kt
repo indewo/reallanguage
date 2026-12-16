@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.viewinterop.AndroidView
 import com.reallanguage.app.core.designsystem.*
 import java.time.LocalTime
@@ -24,7 +23,7 @@ import java.time.LocalTime
 internal fun ReminderWheelTimeDialog(initial: LocalTime, onDismiss: () -> Unit, onConfirm: (LocalTime) -> Unit) {
     var hour by remember { mutableIntStateOf(initial.hour) }
     var minute by remember { mutableIntStateOf(initial.minute) }
-    Dialog(onDismissRequest = onDismiss) {
+    RlDialog(onDismissRequest = onDismiss) {
         Surface(Modifier.widthIn(max = 300.dp), shape = RlShape.Small, color = RlColor.PaperWarm,
             border = BorderStroke(.6.dp, RlColor.Border), shadowElevation = 4.dp) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

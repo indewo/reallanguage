@@ -100,6 +100,39 @@ class ChapterEntryScreenTest {
         composeRule.onNodeWithTag("chapter_entry_stage_LR-08").performScrollTo().assertIsOff()
     }
 
+    @Test fun practiceWindowsKeepTheLessonInPlaceThroughEditsAndDismissals() {
+        val chapter = FixedLearningChapter("c1", 1,
+            listOf(FixedLearningSentence("s1", "I feel ready.", "我准备好了。", true)))
+        val counts = mutableStateOf(defaultPracticeCounts)
+        composeRule.setContent { RlTheme {
+            ChapterEntryScreen(ChapterEntryUiState(chapter = chapter), {}, counts = counts.value,
+                onRepetitionChange = { id, n -> counts.value = counts.value + (id to n) })
+        } }
+        fun positions() = listOf("sentences", "phase_0", "phase_1", "phase_2", "start").associateWith {
+            composeRule.onNodeWithTag("chapter_entry_$it").fetchSemanticsNode().boundsInRoot
+        }
+        val initial = positions()
+        fun assertStable(action: String) {
+            composeRule.waitForIdle()
+            org.junit.Assert.assertEquals(action, initial, positions())
+        }
+        composeRule.onNodeWithTag("chapter_entry_phase_0").performClick()
+        composeRule.onNodeWithTag("practice-editor-LR-03-1").performScrollTo().performClick()
+        assertStable("修改朗读次数")
+        composeRule.onNodeWithTag("practice-editor-LR-03-0").performClick()
+        composeRule.onNodeWithTag("chapter_entry_repeat_LR-03_2").assertIsDisplayed()
+        assertStable("打开次数选择器")
+        composeRule.onNodeWithTag("chapter_entry_repeat_LR-03_2").performClick()
+        assertStable("关闭次数选择器")
+        composeRule.onNodeWithTag("practice-editor-done").performClick()
+        assertStable("完成调整")
+        composeRule.onNodeWithTag("chapter_entry_phase_0").performClick()
+        composeRule.onNodeWithTag("practice-editor-LR-03--1").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("取消调整").performClick()
+        assertStable("取消调整")
+        composeRule.runOnIdle { org.junit.Assert.assertEquals(defaultPracticeCounts + ("LR-03" to 2), counts.value) }
+    }
+
     @Test fun stageEditorAllowsCancelAndCommitsOnlyExplicitChanges() {
         val chapter = FixedLearningChapter("c1", 1,
             listOf(FixedLearningSentence("s1", "I feel ready.", "我准备好了。", true)))

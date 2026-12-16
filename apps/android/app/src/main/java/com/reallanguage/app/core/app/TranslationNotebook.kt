@@ -1,5 +1,6 @@
 package com.reallanguage.app.core.app
 
+import com.reallanguage.app.core.designsystem.RlSheetDialog
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -31,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.EditorialFont
 import com.reallanguage.app.core.designsystem.RlColor
@@ -407,29 +407,33 @@ internal fun TranslationConfirmation(
     voice: Boolean, text: String, onChange: (String) -> Unit, onClose: () -> Unit,
     onRetry: () -> Unit, onConfirm: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onClose) {
+    RlSheetDialog(onDismissRequest = onClose, maxWidth = 450.dp) {
         Surface(color = TranslationCream, shape = RoundedCornerShape(9.dp)) {
-            Column(Modifier.widthIn(max = 450.dp).verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (voice) "确认语音转写" else "确认图片文字", Modifier.weight(1f),
-                        fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 19.sp, color = RlColor.Ink)
-                    IconButton(onClose, Modifier.size(34.dp)) { Icon(Icons.Outlined.Close, "关闭") }
-                }
-                if (voice) Canvas(Modifier.width(188.dp).height(41.dp).align(Alignment.CenterHorizontally)) {
-                    val bars = listOf(2,5,3,7,8,6,3,5,2,8,11,6,4,5,8,9,6,4,2,7,5,3,5,2,7,11,6,4,3,4,6,4,2)
-                    bars.forEachIndexed { i, bar ->
-                        val x = size.width * i / bars.size
-                        val h = size.height * bar / 22
-                        drawLine(TranslationSage, Offset(x, center.y - h), Offset(x, center.y + h), 2.dp.toPx(), StrokeCap.Round)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // The focused field can scroll above the keyboard without moving the actions.
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (voice) "确认语音转写" else "确认图片文字", Modifier.weight(1f),
+                            fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 19.sp, color = RlColor.Ink)
+                        IconButton(onClose, Modifier.size(34.dp)) { Icon(Icons.Outlined.Close, "关闭") }
                     }
+                    if (voice) Canvas(Modifier.width(188.dp).height(41.dp).align(Alignment.CenterHorizontally)) {
+                        val bars = listOf(2,5,3,7,8,6,3,5,2,8,11,6,4,5,8,9,6,4,2,7,5,3,5,2,7,11,6,4,3,4,6,4,2)
+                        bars.forEachIndexed { i, bar ->
+                            val x = size.width * i / bars.size
+                            val h = size.height * bar / 22
+                            drawLine(TranslationSage, Offset(x, center.y - h), Offset(x, center.y + h), 2.dp.toPx(), StrokeCap.Round)
+                        }
+                    }
+                    OutlinedTextField(value = text, onValueChange = onChange,
+                        modifier = Modifier.fillMaxWidth().testTag("translation-confirm-text"),
+                        minLines = 2, maxLines = 4, isError = text.length > TranslationLimit,
+                        textStyle = TextStyle(fontFamily = EditorialFont.Serif, fontSize = 16.sp, color = RlColor.Ink))
+                    if (text.length > TranslationLimit) Text("请缩短到 $TranslationLimit 字以内", color = RlColor.Error)
                 }
-                OutlinedTextField(value = text, onValueChange = onChange,
-                    modifier = Modifier.fillMaxWidth().testTag("translation-confirm-text"),
-                    minLines = 2, maxLines = 4, isError = text.length > TranslationLimit,
-                    textStyle = TextStyle(fontFamily = EditorialFont.Serif, fontSize = 16.sp, color = RlColor.Ink))
-                if (text.length > TranslationLimit) Text("请缩短到 $TranslationLimit 字以内", color = RlColor.Error)
-                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DeskAction(if (voice) "重新录音" else "重新拍照", onRetry, outline = true)
                     DeskAction("确认并翻译", onConfirm, text.isNotBlank() && text.length <= TranslationLimit,
                         color = TranslationCream, background = TranslationRed)

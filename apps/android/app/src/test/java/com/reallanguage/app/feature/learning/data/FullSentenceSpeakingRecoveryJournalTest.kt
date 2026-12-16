@@ -231,11 +231,12 @@ class FullSentenceSpeakingRecoveryJournalTest {
         val original = source.plaintext()
         // The versioned LR06 format starts with magic/version/phase and ends with a strict played byte.
         assertEquals(0x524c5236, ByteBuffer.wrap(original).int)
-        assertEquals(2, ByteBuffer.wrap(original, 4, 4).int)
+        assertEquals(3, ByteBuffer.wrap(original, 4, 4).int)
         val invalid = listOf(
             byteArrayOf(0), original.copyOf(original.size - 1), original + byteArrayOf(0),
             original.copyOf().also { ByteBuffer.wrap(it).putInt(0, 0x524c5233) },
-            original.copyOf().also { ByteBuffer.wrap(it).putInt(4, 3) },
+            original.copyOf().also { ByteBuffer.wrap(it).putInt(4, 0) },
+            original.copyOf().also { ByteBuffer.wrap(it).putInt(4, 4) },
             original.copyOf().also { ByteBuffer.wrap(it).putInt(8, 99) },
             original.copyOf().also { it[it.lastIndex] = 2 },
             original.copyOf().also { val offset = findBytes(it, "NOT_AUDIO"); it[offset] = 0xc3.toByte(); it[offset + 1] = 0x28 },

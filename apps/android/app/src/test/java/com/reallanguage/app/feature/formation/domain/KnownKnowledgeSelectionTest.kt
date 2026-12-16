@@ -7,10 +7,15 @@ class KnownKnowledgeSelectionTest {
     private fun entry(id: String, status: Int = 1, count: Long = 0, order: Long = 1, type: KnownKnowledgeType = KnownKnowledgeType.PATTERN, scopes: Set<String> = emptySet(), display: String = "used to + verb", meaning: String = "过去习惯") =
         KnownKnowledgeEntry(KnownKnowledgeCandidate("${type.name}:$id", type, display, meaning), status, count, order, scopes)
 
-    @Test fun `vocabulary is in current scope while every supplied active pattern status remains eligible`() {
+    @Test fun `legacy scopes do not exclude personal vocabulary or any active pattern status`() {
         val entries = listOf(entry("outside", type = KnownKnowledgeType.VOCABULARY, scopes = setOf("OTHER")),
+            entry("personal", type = KnownKnowledgeType.VOCABULARY),
             entry("inside", type = KnownKnowledgeType.VOCABULARY, scopes = setOf("DAILY_CORE"))) + (0..3).map { entry("p$it", it) }
-        assertEquals(setOf("VOCABULARY:inside", "PATTERN:p0", "PATTERN:p1", "PATTERN:p2", "PATTERN:p3"), KnownKnowledgeSelection().select(entries, setOf("DAILY_CORE")).map { it.ref }.toSet())
+        val selection = KnownKnowledgeSelection()
+        val expected = entries.map { it.candidate }.toSet()
+        for (legacyScopes in listOf(emptySet(), setOf("DAILY_CORE"), setOf("OTHER"))) {
+            assertEquals(expected, selection.select(entries, legacyScopes).toSet())
+        }
     }
     @Test fun `sorts by existing status occurrence and entry order without inventing times`() {
         val entries = listOf(entry("late", 1, 1, 9), entry("many", 1, 4, 1), entry("pending", 0, 50, 99), entry("early", 1, 1, 2), entry("verified", 3))

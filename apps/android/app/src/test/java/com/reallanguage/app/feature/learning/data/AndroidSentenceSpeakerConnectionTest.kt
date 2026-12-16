@@ -18,6 +18,50 @@ import org.junit.Test
 class AndroidSentenceSpeakerConnectionTest {
     @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
+    @Test fun hearingEvidenceFollowsPlaybackStartNotDownloadOrCompletion() = runTest {
+        val starts = mutableListOf<() -> Unit>()
+        val finishes = mutableListOf<(Boolean) -> Unit>()
+        val speaker = AndroidSentenceSpeaker(object : SentenceSpeechEngine {
+            override suspend fun awaitReady() = true
+            override fun start(text: String, rate: Float, locale: Locale, finished: (Boolean) -> Unit) =
+                error("The remote load alone is not playback")
+            override fun startObserved(
+                text: String, rate: Float, locale: Locale, started: () -> Unit, finished: (Boolean) -> Unit,
+            ): Boolean {
+                starts += started
+                finishes += finished
+                return true
+            }
+            override fun stop() = Unit
+            override fun close() = Unit
+        })
+        val heard = mutableListOf<Int>()
+        fun request(index: Int) = async { speaker.play(TEXT, onStarted = { heard += index }) }
+        try {
+            val failed = request(0)
+            runCurrent()
+            finishes[0](false)
+            runCurrent()
+            assertFalse(failed.await())
+            val previousRound = request(1)
+            runCurrent()
+            speaker.stop()
+            val independent = request(2)
+            runCurrent()
+            starts[1]()
+            finishes[1](true)
+            assertFalse(previousRound.await())
+            assertTrue("No evidence on failure or a late callback from another round", heard.isEmpty())
+            starts[2]()
+            assertEquals(listOf(2), heard)
+            assertFalse(independent.isCompleted)
+            speaker.stop()
+            runCurrent()
+            assertFalse(independent.await())
+            assertEquals("Stopping playback cannot undo hearing the answer", listOf(2), heard)
+        } finally { speaker.close() }
+    }
+
     @Test fun deniedStartCannotReachTheEngine() {
         val engine = Engine()
         val speaker = AndroidSentenceSpeaker(engine, isPlaybackAllowed = { false })

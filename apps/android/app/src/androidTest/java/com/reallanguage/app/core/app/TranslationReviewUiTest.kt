@@ -32,10 +32,11 @@ class TranslationReviewUiTest {
         submit.assertIsNotEnabled()
         compose.runOnIdle { text.value = "a".repeat(TranslationLimit + 1) }
         submit.assertIsNotEnabled()
-        compose.onNodeWithText(if (voice) "重新录音" else "重新拍照").performScrollTo().performClick()
+        compose.onNodeWithText(if (voice) "重新录音" else "重新拍照").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, retries); assertNull(submitted); text.value = "星期五" }
-        field.performTextReplacement("周五下午方便吗？")
-        submit.assertIsEnabled().performScrollTo().performClick()
+        field.performScrollTo().performTextReplacement("周五下午方便吗？")
+        field.assertTextContains("周五下午方便吗？")
+        submit.assertIsEnabled().assertIsDisplayed().performTouchInput { click(center) }
         compose.runOnIdle { assertEquals("周五下午方便吗？", submitted); assertFalse(closed) }
     }
 }

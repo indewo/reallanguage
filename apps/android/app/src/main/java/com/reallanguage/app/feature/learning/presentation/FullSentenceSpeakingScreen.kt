@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlColor
+import com.reallanguage.app.core.designsystem.RlAlertDialog
 import com.reallanguage.app.core.designsystem.RlKeyboardAwareOutlinedTextField
 import com.reallanguage.app.core.designsystem.RlPrimaryButton
 import com.reallanguage.app.core.designsystem.RlShape
@@ -57,6 +58,23 @@ fun FullSentenceSpeakingScreen(
     onAction: (FullSentenceSpeakingAction) -> Unit,
 ) {
     val retryCompletedCheckpoint = state.finalDecision == SpeakingEvaluationDecision.PASS && state.progressFailed
+    var confirmListening by remember(state.currentFocusSentenceId, state.attemptIndex, state.canPlayAnswer) {
+        mutableStateOf(false)
+    }
+    if (confirmListening) {
+        RlAlertDialog(
+            onDismissRequest = { confirmListening = false },
+            title = { Text("要听原句吗？") },
+            text = { Text("听过原句后，这次只能练习，重新录音也不算独立通过。") },
+            dismissButton = { TextButton(onClick = { confirmListening = false }) { Text("先自己试试") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmListening = false
+                    onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
+                }) { Text("听原句") }
+            },
+        )
+    }
     val attemptTitle = when (state.trainingMode) {
         SpeakingTrainingMode.BILINGUAL_FOLLOW -> "中英跟读 · 第 ${state.currentRoundIndex + 1} 次"
         SpeakingTrainingMode.ENGLISH_READING -> "英文朗读 · 第 ${state.currentRoundIndex + 1} 次"
@@ -115,8 +133,12 @@ fun FullSentenceSpeakingScreen(
                 ) { Text(stringResource(R.string.full_sentence_speaking_stop)) }
             }
             OutlinedButton(
-                onClick = { onAction(FullSentenceSpeakingAction.AnswerAudioRequested) },
-                enabled = !state.submitting && !state.evaluationReceived && !state.technicalRetryPending && !state.technicalRetryBlocked,
+                onClick = {
+                    if (state.isIndependentRetelling && !state.answerAudioPlayed && !state.answerPlaybackFailed) {
+                        confirmListening = true
+                    } else onAction(FullSentenceSpeakingAction.AnswerAudioRequested)
+                },
+                enabled = state.canPlayAnswer,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
                 Icon(Icons.Outlined.PlayCircleOutline, contentDescription = null)
@@ -250,7 +272,7 @@ fun FullSentenceSpeakingScreen(
                     color = RlColor.TextSecondary,
                 )
             }
-            if (state.answerPlaybackFailed) {
+            if (state.answerPlaybackFailed && state.canPlayAnswer) {
                 Text(stringResource(R.string.full_sentence_speaking_answer_failed), color = RlColor.Error)
             }
             if (state.transcriptReadyForConfirmation && state.lowConfidenceSegments.isNotEmpty()) {
@@ -276,8 +298,8 @@ fun FullSentenceSpeakingScreen(
                     Text(feedback, color = RlColor.Ink)
                 }
             }
-            if (state.answerPlaybackFailed) {
-                TextButton(onClick = { onAction(FullSentenceSpeakingAction.RegenerateAnswerAudioRequested) }, enabled = !state.submitting && !state.recording) {
+            if (state.answerPlaybackFailed && state.canPlayAnswer) {
+                TextButton(onClick = { onAction(FullSentenceSpeakingAction.RegenerateAnswerAudioRequested) }) {
                     Text("重新生成示范发音（重新计费）")
                 }
             }

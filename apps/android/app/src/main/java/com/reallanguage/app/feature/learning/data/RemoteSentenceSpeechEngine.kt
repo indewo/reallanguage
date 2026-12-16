@@ -34,7 +34,12 @@ internal class RemoteSentenceSpeechEngine(
 
     override suspend fun awaitReady() = !closed
 
-    override fun start(text: String, rate: Float, locale: Locale, finished: (Boolean) -> Unit): Boolean {
+    override fun start(text: String, rate: Float, locale: Locale, finished: (Boolean) -> Unit): Boolean =
+        startObserved(text, rate, locale, {}, finished)
+
+    override fun startObserved(
+        text: String, rate: Float, locale: Locale, started: () -> Unit, finished: (Boolean) -> Unit,
+    ): Boolean {
         stop()
         if (com.reallanguage.app.BuildConfig.DEBUG) android.util.Log.i("RlRemoteSpeech", "start closed=$closed allowed=${allowed()} locale=$locale rate=$rate")
         if (closed || !allowed() || text.isBlank() || locale.language != "en" || !rate.isFinite() || rate !in .5f..2f) return false
@@ -64,6 +69,7 @@ internal class RemoteSentenceSpeechEngine(
                     else try {
                         if (rate != 1f) it.playbackParams = it.playbackParams.setSpeed(rate)
                         it.start()
+                        started()
                     } catch (_: Exception) { finish(false) }
                 }
                 active.setOnCompletionListener { if (lease == generation) finish(allowed()) }

@@ -57,6 +57,7 @@ class FullSentenceSpeakingScreenTest {
             currentFocusSentenceId = "retry-focus",
             attemptIndex = 2,
             technicalRetryPending = true,
+            answerPlaybackFailed = true,
             captureFailed = true,
         )
         var exitRequests = 0
@@ -74,12 +75,56 @@ class FullSentenceSpeakingScreenTest {
         composeRule.onNodeWithTag("learning-header-exit").performClick()
         org.junit.Assert.assertEquals(1, exitRequests)
         composeRule.onNodeWithText("播放").assertIsNotEnabled()
+        composeRule.onNodeWithText("音频播放失败，请点“播放”重试。").assertDoesNotExist()
+        composeRule.onNodeWithText("重新生成示范发音（重新计费）").assertDoesNotExist()
         composeRule.onAllNodesWithText("上次请求尚未取得结果。录音已保留，重试将继续同一次请求。")
             .assertCountEquals(0)
         composeRule.onAllNodesWithText("本次无法形成有效判断，请重试。").assertCountEquals(0)
         captureRetryFixtureIfRequested()
         composeRule.onNodeWithText("重试").assertIsDisplayed().assertIsEnabled().performClick()
         org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.RetryRequested), actions)
+    }
+
+    @Test fun singleRoundWarnsBeforeListeningAndTrainingStillPlaysDirectly() {
+        val state = androidx.compose.runtime.mutableStateOf(FullSentenceSpeakingUiState(
+            chapter = FixedLearningChapter("c1", 1, listOf(
+                FixedLearningSentence("s1", "Are you ready?", "准备好了吗？", true),
+            )),
+            currentFocusSentenceId = "s1", attemptIndex = 4, plannedRounds = 1,
+        ))
+        val actions = mutableListOf<FullSentenceSpeakingAction>()
+        composeRule.setContent { RlTheme { FullSentenceSpeakingScreen(state.value, actions::add) } }
+        composeRule.onNodeWithText("播放").performClick()
+        composeRule.onNodeWithText("先自己试试").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { org.junit.Assert.assertTrue(actions.isEmpty()) }
+        composeRule.onNodeWithText("播放").performClick()
+        composeRule.onNodeWithText("听原句").assertIsDisplayed().performClick()
+        composeRule.runOnIdle {
+            org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.AnswerAudioRequested), actions)
+            state.value = state.value.copy(attemptIndex = 0, plannedRounds = 5)
+        }
+        composeRule.onNodeWithText("播放").performClick()
+        composeRule.onNodeWithText("要听原句吗？").assertDoesNotExist()
+        composeRule.runOnIdle {
+            org.junit.Assert.assertEquals(List(2) { FullSentenceSpeakingAction.AnswerAudioRequested }, actions)
+        }
+    }
+
+    @Test fun recordingNeverOffersPlaybackOrPaidRegenerationAfterAnAudioFailure() {
+        val state = FullSentenceSpeakingUiState(
+            chapter = FixedLearningChapter("c1", 1, listOf(
+                FixedLearningSentence("s1", "Are you ready?", "准备好了吗？", true),
+            )),
+            currentFocusSentenceId = "s1", attemptIndex = 4, plannedRounds = 1,
+            recording = true, answerPlaybackFailed = true,
+        )
+        val actions = mutableListOf<FullSentenceSpeakingAction>()
+        composeRule.setContent { RlTheme { FullSentenceSpeakingScreen(state, actions::add) } }
+        composeRule.onNodeWithText("播放").assertIsNotEnabled().performClick()
+        composeRule.onNodeWithText("音频播放失败，请点“播放”重试。").assertDoesNotExist()
+        composeRule.onNodeWithText("重新生成示范发音（重新计费）").assertDoesNotExist()
+        composeRule.onNodeWithText("复述完毕").assertIsEnabled().performClick()
+        org.junit.Assert.assertEquals(listOf(FullSentenceSpeakingAction.FinishedRequested), actions)
     }
 
     @Test fun readingAttemptLabelIsCenteredAndTheTrailingSentenceArrowIsInTheCurrentRow() {

@@ -71,6 +71,7 @@
     <string name="settings_continue">继续</string>
     <string name="settings_complete">完成设置</string>
     <string name="settings_save_failed">设置保存失败，请稍后重试</string>
+    <string name="settings_device_save_failed">本机设置未全部保存，请重试。</string>
     <string name="home_messages">消息</string>
     <string name="home_settings">设置</string>
     <string name="home_account">账号</string>
@@ -562,7 +563,7 @@
     <string name="settings_effect_reprocess">按新设置重新处理</string>
     <string name="settings_effect_new_flow">基于已确认来源新开流程</string>
     <string name="settings_effect_next_content">从下一份内容开始生效</string>
-    <string name="settings_effect_cancel">取消修改</string>
+    <string name="settings_effect_cancel">返回编辑</string>
     <string name="settings_effect_failed">设置尚未应用，原设置保持不变，请重试。</string>
     <string name="dev_preview_daily_reminder_intro">每日学习提醒说明</string>
     <string name="daily_reminder_intro_title">开启每日学习提醒？</string>

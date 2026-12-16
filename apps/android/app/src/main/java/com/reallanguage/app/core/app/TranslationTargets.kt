@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.*
 import com.reallanguage.app.feature.formation.domain.*
@@ -201,7 +200,7 @@ internal fun TranslationTargets(state: LearningTargetUiState, onAction: (Learnin
                 arrow = true, compact = compact, modifier = Modifier.testTag("learning_targets_continue"))
         }
     }
-    if (extras) Dialog(onDismissRequest = { extras = false }) {
+    if (extras) RlDialog(onDismissRequest = { extras = false }) {
         Surface(color = TranslationCream, shape = RoundedCornerShape(9.dp)) {
             Column(Modifier.widthIn(max = 500.dp).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

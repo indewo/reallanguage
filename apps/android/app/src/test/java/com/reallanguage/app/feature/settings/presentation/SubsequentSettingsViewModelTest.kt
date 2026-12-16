@@ -45,12 +45,12 @@ class SubsequentSettingsViewModelTest {
         val repository = FakeRepository()
         val viewModel = viewModel(repository)
         advanceUntilIdle()
-        viewModel.onAction(SubsequentSettingsAction.BasicVocabularyChanged(BasicVocabulary.TEM_8))
+        viewModel.onAction(SubsequentSettingsAction.SlangChanged(false))
         val effect = async { viewModel.effects.first() }
         viewModel.onAction(SubsequentSettingsAction.SaveRequested)
         advanceUntilIdle()
         assertEquals(
-            SubsequentSettingsEffect.OpenEffectScope(current, current.copy(basicVocabulary = BasicVocabulary.TEM_8)),
+            SubsequentSettingsEffect.OpenEffectScope(current, current.copy(slangEnabled = false)),
             effect.await(),
         )
         assertTrue(repository.saved.isEmpty())
@@ -73,20 +73,23 @@ class SubsequentSettingsViewModelTest {
         val repository = FakeRepository()
         val vm = viewModel(repository)
         advanceUntilIdle()
-        vm.onAction(SubsequentSettingsAction.BasicVocabularyChanged(BasicVocabulary.TEM_8))
+        vm.onAction(SubsequentSettingsAction.StyleReferenceChanged("简洁直接"))
         val first = async { vm.effects.first() }
         vm.onAction(SubsequentSettingsAction.SaveRequested)
-        assertTrue(first.await() is SubsequentSettingsEffect.OpenEffectScope)
+        val edited = current.copy(styleReference = "简洁直接")
+        assertEquals(SubsequentSettingsEffect.OpenEffectScope(current, edited), first.await())
+        vm.onAction(SubsequentSettingsAction.FormalityChanged(5))
+        assertEquals(edited, vm.uiState.value.draft)
 
         vm.onEntryVisible()
         vm.onAction(SubsequentSettingsAction.FormalityChanged(4))
         assertEquals(4, vm.uiState.value.draft?.formalityLevel)
-        assertEquals(BasicVocabulary.TEM_8, vm.uiState.value.draft?.basicVocabulary)
+        assertEquals(edited.copy(formalityLevel = 4), vm.uiState.value.draft)
         assertEquals(current, vm.uiState.value.original)
         val second = async { vm.effects.first() }
         vm.onAction(SubsequentSettingsAction.SaveRequested)
         val event = second.await() as SubsequentSettingsEffect.OpenEffectScope
-        assertEquals(4, event.proposed.formalityLevel)
+        assertEquals(edited.copy(formalityLevel = 4), event.proposed)
         assertTrue(repository.saved.isEmpty())
     }
 

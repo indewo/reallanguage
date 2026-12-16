@@ -130,26 +130,30 @@ class FullSpeakingTrainingRetryViewModelTest {
         assertFalse(vm.uiState.value.technicalRetryPending)
         assertFalse(vm.uiState.value.technicalRetryBlocked)
         assertEquals(FEEDBACK, vm.uiState.value.feedbackZh)
-        // PRODUCT_CONTEXT 245: uncertain feedback requests a reread, never a formal failure.
-        assertEquals(action == ReadingFeedbackAction.CONTINUE, vm.uiState.value.trainingCanContinue)
+        // SPEC 12.2: a delivered training result may advise a reread but cannot gate Continue.
+        assertTrue("Delivered $action must allow continuing round $attempt", vm.uiState.value.trainingCanContinue)
+        assertFalse(vm.uiState.value.captureFailed)
         assertPosition(vm, attempt)
         vm.onAction(FullSentenceSpeakingAction.ContinueTrainingRequested)
         advanceUntilIdle()
-        val next = if (action == ReadingFeedbackAction.CONTINUE) attempt + 1 else attempt
+        val next = attempt + 1
         assertEquals(next, vm.uiState.value.attemptIndex)
         assertEquals(SENTENCE, vm.uiState.value.currentFocusSentenceId)
         assertEquals(next == 4, vm.uiState.value.isIndependentRetelling)
         assertFalse(vm.uiState.value.trainingCanContinue)
+        assertNull(vm.uiState.value.feedbackZh)
+        assertNull(vm.uiState.value.finalDecision)
+        assertFalse(vm.uiState.value.evaluationReceived)
         assertEquals(listOf(exact, exact), repository.calls)
         assertEquals(1, repository.starts)
         repository.assertNoIndependentWork()
-        if (action == ReadingFeedbackAction.REPEAT_FOR_CLARITY) {
-            vm.onAction(FullSentenceSpeakingAction.StartRequested)
-            assertTrue(vm.uiState.value.recording)
-            assertEquals(2, repository.starts)
-            assertPosition(vm, attempt)
-            assertEquals(listOf(exact, exact), repository.calls)
-        }
+        vm.onAction(FullSentenceSpeakingAction.StartRequested)
+        assertTrue(vm.uiState.value.recording)
+        assertEquals(2, repository.starts)
+        assertEquals(next, vm.uiState.value.attemptIndex)
+        assertEquals(if (next == 4) null else mode(next), vm.uiState.value.trainingMode)
+        assertEquals(listOf(exact, exact), repository.calls)
+        repository.assertNoIndependentWork()
     }
 
     private suspend fun TestScope.failedTraining(attempt: Int, failure: Failure): Pair<FullSentenceSpeakingViewModel, RetryRepository> {
