@@ -49,7 +49,7 @@ class CompleteWritingScreenTest {
             lockedTargets = emptyList(), phase = CompleteWritingPhase.SILENT_SINGLE,
         )
         composeRule.setContent { RlTheme { CompleteWritingScreen(state, {}) } }
-        assertOriginalLearningHoleRatio(composeRule.onNodeWithTag("learning-round-hole-strip"))
+        assertStudySheetHoles(composeRule.onNodeWithTag("learning-round-hole-strip"))
         composeRule.onNodeWithText("This is the hidden answer.").assertDoesNotExist()
         composeRule.onNodeWithText("This remains context.").assertIsDisplayed()
     }
@@ -100,7 +100,7 @@ class CompleteWritingScreenTest {
         composeRule.onNodeWithText("Run run.").assertDoesNotExist()
         composeRule.onNodeWithText("Run.").assertIsDisplayed()
         composeRule.onNodeWithText("提交").assertIsDisplayed().performClick()
-        assert(actions == listOf(CompleteWritingAction.SubmitRequested))
+        org.junit.Assert.assertEquals(listOf(CompleteWritingAction.SubmitRequested), actions)
     }
 
     @Test
@@ -130,7 +130,13 @@ class CompleteWritingScreenTest {
         org.junit.Assert.assertEquals("Submit remains fixed while the second answer scrolls into view", submitBefore,
             composeRule.onNodeWithText("提交").fetchSemanticsNode().boundsInRoot)
         composeRule.onNodeWithText("Sentence one.").assertDoesNotExist()
+        composeRule.onNodeWithText("1 / 2").assertIsDisplayed()
+        composeRule.onNodeWithTag("complete-writing-audio-s2").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("2 / 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Sentence two.").assertDoesNotExist()
         composeRule.onNodeWithText("提交").assertIsDisplayed().performClick()
-        assert(actions == listOf(CompleteWritingAction.SubmitRequested))
+        org.junit.Assert.assertEquals(listOf(
+            CompleteWritingAction.FinalAudioRequested("s2"), CompleteWritingAction.SubmitRequested,
+        ), actions)
     }
 }

@@ -12,14 +12,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -108,6 +113,7 @@ class ChapterResultReinforcementIdentityTest {
         val actions = mutableListOf<ChapterResultAction>()
         render(restored, actions)
         captureIfRequested("double-meaning-initial")
+        compose.onAllNodesWithText("run").assertCountEquals(2)
         // Match content rather than impose punctuation or a new visual row layout.
         compose.onNodeWithText("跑步", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("经营", substring = true).performScrollTo().assertIsDisplayed()
@@ -152,6 +158,8 @@ class ChapterResultReinforcementIdentityTest {
         assertEquals(first, restored)
         render(restored)
         captureIfRequested("pattern-initial")
+        compose.onAllNodesWithText("feel + adjective").assertCountEquals(1)
+        compose.onAllNodesWithText("表达感受").assertCountEquals(1)
         compose.onNodeWithText(base.getString(R.string.review_module_pattern_writing), substring = true)
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(base.getString(R.string.review_module_pattern_speaking), substring = true)
@@ -182,6 +190,10 @@ class ChapterResultReinforcementIdentityTest {
         render(restored)
         captureIfRequested("legacy-initial")
         compose.onNodeWithText("需要继续巩固").assertIsDisplayed()
+        // Equal visible text without legacy explanations must still stay with its own sentence.
+        compose.onAllNodesWithText("run").assertCountEquals(2)
+        compose.onNodeWithTag("chapter-reinforcement-group-s1-run-running").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("chapter-reinforcement-group-s2-run-business").performScrollTo().assertIsDisplayed()
         // Fixed targets still contain these meanings. Old result snapshots must not silently borrow them.
         compose.onNodeWithText("跑步", substring = true).assertDoesNotExist()
         compose.onNodeWithText("经营", substring = true).assertDoesNotExist()
@@ -190,18 +202,20 @@ class ChapterResultReinforcementIdentityTest {
     }
 
     private fun assertItem(sentence: String, capability: String, target: String, display: String, explanation: String, label: Int) {
-        val row = "chapter-reinforcement-$sentence-$capability-$target"
-        listOf(display, explanation, base.getString(label)).forEach { text ->
-            compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true)
-                .performScrollTo().assertIsDisplayed()
+        val group = hasAnyAncestor(hasTestTag("chapter-reinforcement-group-$sentence-$target"))
+        listOf(display, explanation).forEach { text ->
+            compose.onNode(hasText(text) and group, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         }
+        val ability = hasTestTag("chapter-reinforcement-$sentence-$capability-$target")
+        compose.onNode(ability and group and hasText(base.getString(label)), useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     private fun render(summary: ChapterArchiveSummary, actions: MutableList<ChapterResultAction> = mutableListOf()) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
                 RlTheme {
-                    Box(Modifier.requiredSize(836.dp, 470.5.dp)) {
+                    Box(Modifier.requiredSize(836.dp, 470.5.dp).testTag("result-identity-window")) {
                         ChapterResultScreen(ChapterResultUiState("c1", "display-only", chapterNumber = 1, summary = summary), actions::add)
                     }
                 }
@@ -239,10 +253,10 @@ class ChapterResultReinforcementIdentityTest {
         check(folder.isDirectory || folder.mkdirs())
         val output = File(folder, "32-reinforcement-$suffix-$phase-$runId.png")
         check(output.canonicalFile.parentFile == folder.canonicalFile && !output.exists())
-        val bitmap = requireNotNull(automation.takeScreenshot())
+        val bitmap = compose.onNodeWithTag("result-identity-window").captureToImage().asAndroidBitmap()
         try {
-            assertEquals("Capture requires the agreed real reference-size device", 1672, bitmap.width)
-            assertEquals("Capture requires the agreed real reference-size device", 941, bitmap.height)
+            assertEquals("Capture the entire reference viewport", 1672, bitmap.width)
+            assertEquals("Capture the entire reference viewport", 941, bitmap.height)
             output.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }
         Log.i("RealLanguageJourney", "Result reinforcement screenshot=${output.absolutePath}")
@@ -322,7 +336,7 @@ class ChapterResultReinforcementIdentityTest {
         val tables = rows("select name from sqlite_master where type='table' order by name").map { it.single()!! }
         return tables.associateWith { table ->
             require(table.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")))
-            rows("select * from \"$table\"").sortedBy { JSONObject.wrap(it).toString() }
+            rows("select * from \"$table\"").sortedBy { requireNotNull(JSONObject.wrap(it)).toString() }
         }
     }
 

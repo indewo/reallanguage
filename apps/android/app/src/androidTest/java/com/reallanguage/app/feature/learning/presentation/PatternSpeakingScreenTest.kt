@@ -2,6 +2,7 @@ package com.reallanguage.app.feature.learning.presentation
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
@@ -91,7 +92,7 @@ class PatternSpeakingScreenTest {
     }
 
     @Test
-    fun recordingLastSceneKeepsTheRealSkipActionAvailable() {
+    fun lastSceneKeepsPartialSkipAndDisablesItUntilRecordingStops() {
         val actions = mutableListOf<PatternSpeakingAction>()
         val state = PatternSpeakingUiState(
             FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "Original sentence.", "原句。", true))),
@@ -100,10 +101,21 @@ class PatternSpeakingScreenTest {
             examples = listOf(PatternPracticeExample("e1", "最后一个场景", "Question?", "Visible target answer.", "固定回答中文。")),
             recording = true,
         )
-        composeRule.setContent { RlTheme { PatternSpeakingScreen(state, actions::add) } }
+        val live = androidx.compose.runtime.mutableStateOf(state)
+        composeRule.setContent {
+            RlTheme {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalStudySkipAction provides { error("Only the current scene may be skipped") },
+                    LocalStudyPartialSkip provides { it() },
+                ) {
+                    PatternSpeakingScreen(live.value, actions::add)
+                }
+            }
+        }
         composeRule.onNodeWithText("正在收音").assertIsDisplayed()
-        composeRule.onNodeWithText(composeRule.activity.getString(com.reallanguage.app.R.string.pattern_speaking_skip_scene))
-            .assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.onNodeWithText("跳过本步").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.runOnIdle { live.value = state.copy(recording = false) }
+        composeRule.onNodeWithText("跳过本步").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(listOf(PatternSpeakingAction.SkipSceneRequested), actions)
     }
 

@@ -2,7 +2,14 @@ package com.reallanguage.app.core.app
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
+import com.reallanguage.app.feature.learning.domain.FixedLearningSentence
+import com.reallanguage.app.feature.learning.domain.normalizedEnglishTypography
+import com.reallanguage.app.feature.learning.presentation.StudyIllustration
+import com.reallanguage.app.feature.learning.presentation.StudySheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -10,11 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.painterResource
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.EditorialFont
-import com.reallanguage.app.core.designsystem.EditorialPageHeader
-import com.reallanguage.app.core.designsystem.RlPaperBackground
 import com.reallanguage.app.core.designsystem.RlColor
 import com.reallanguage.app.feature.learning.presentation.LearningAction
 import com.reallanguage.app.core.session.SessionRuntime
@@ -107,7 +111,8 @@ internal fun practiceDurations(chapter: FixedLearningChapter, patternCount: Int,
 
 internal val defaultChapterStudySelection = ChapterStudySelection(chapterModules.toSet(), groupedOrder = false)
 
-internal data class StudyMilestone(val module: String, val destination: HomeDiaryRoute, val fullPlan: Boolean)
+internal data class StudyMilestone(val module: String, val destination: HomeDiaryRoute, val fullPlan: Boolean,
+    val sentence: FixedLearningSentence?)
 
 @Composable
 internal fun StudyMilestoneScreen(milestone: StudyMilestone, onContinue: () -> Unit, onBack: () -> Unit,
@@ -117,30 +122,31 @@ internal fun StudyMilestoneScreen(milestone: StudyMilestone, onContinue: () -> U
     val message = if (next == null) {
         if (milestone.fullPlan) "一章练下来了，辛苦了！" else "练到这里，辛苦了！"
     } else "继续加油！"
-    RlPaperBackground(showCornerCollage = false) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp)) {
-            EditorialPageHeader(if (next == null) "本章收尾" else "阶段小结", onBack)
-            Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (next != null) {
-                        Text("${phase.label} · 已结束", color = RlColor.TextSecondary,
-                            fontFamily = EditorialFont.Serif, fontSize = 15.sp)
-                    }
-                    Text(message, color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 30.sp,
-                        lineHeight = 42.sp, fontWeight = FontWeight.Bold)
+    StudySheet(if (next == null) "本章收尾" else "阶段小结", onBack, onExit = null, footer = {
+        onLater?.let { LearningAction("稍后继续", it) }
+        LearningAction(next?.let { "进入${chapterModuleLabels.getValue(it.moduleId)}" } ?: "查看本章结果",
+            onContinue, primary = true)
+    }) {
+        val art = when {
+            next == null -> R.drawable.rl_v73_review_boundary_books
+            phase == chapterStudyPhases[1] -> R.drawable.rl_practice_mic
+            else -> R.drawable.rl_practice_book
+        }
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            StudyIllustration(art, phase.label, Modifier.fillMaxHeight().fillMaxWidth(.28f).padding(end = 14.dp),
+                if (next == null) null else "已结束")
+            VerticalDivider(Modifier.fillMaxHeight(.82f), color = RlColor.Border.copy(alpha = .55f))
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 26.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterVertically)) {
+                Text(message, color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 28.sp,
+                    lineHeight = 37.sp, fontWeight = FontWeight.Bold)
+                milestone.sentence?.let { sentence ->
+                    HorizontalDivider(color = RlColor.Border.copy(alpha = .55f))
+                    Text(sentence.textEn.normalizedEnglishTypography(), color = RlColor.Ink,
+                        fontFamily = EditorialFont.Serif, fontSize = 21.sp, lineHeight = 28.sp)
+                    Text(sentence.textZh, color = RlColor.TextSecondary,
+                        fontFamily = EditorialFont.Serif, fontSize = 16.sp, lineHeight = 22.sp)
                 }
-                val art = when {
-                    next == null -> R.drawable.rl_v73_review_boundary_books
-                    phase == chapterStudyPhases[1] -> R.drawable.rl_v73_learning_cassette
-                    else -> R.drawable.rl_v73_learning_open_book
-                }
-                Image(painterResource(art), null, Modifier.weight(.7f).heightIn(max = 185.dp))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                onLater?.let { LearningAction("稍后继续", it, Modifier.width(135.dp)) }
-                LearningAction(next?.let { "进入${chapterModuleLabels.getValue(it.moduleId)}" } ?: "查看本章结果",
-                    onContinue, Modifier.widthIn(min = 144.dp, max = 230.dp), primary = true)
             }
         }
     }

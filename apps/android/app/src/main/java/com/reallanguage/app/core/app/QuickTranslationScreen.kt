@@ -154,7 +154,7 @@ internal fun QuickTranslationScreen(
     header: @Composable () -> Unit,
     onBack: () -> Unit,
     onBook: (Boolean) -> Unit,
-    onStudy: (HomeDiaryRoute.LearningTargets) -> Unit,
+    onStudy: (HomeDiaryRoute) -> Unit,
 ) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -338,7 +338,18 @@ internal fun QuickTranslationScreen(
     BackHandler(enabled = page != null || busy || recording, onBack = ::back)
     val commands = TranslationCommands(
         openBook = onBook,
-        study = { result?.study?.let(onStudy) },
+        study = {
+            result?.study?.let { study ->
+                val owner = graph.currentSessionOwner()
+                runTask("学习进度读取失败，请重试。") {
+                    if (!graph.isSessionOwnerCurrent(owner)) return@runTask
+                    val destination = study.translationDestination(context, requireNotNull(owner.accountId))
+                    currentCoroutineContext().ensureActive()
+                    if (state.result === result && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        graph.isSessionOwnerCurrent(owner)) onStudy(destination)
+                }
+            }
+        },
         save = {
             if (saveCandidate != null && kind != null) runTask("词条保存失败，请重试。") {
                 if (vocabulary.save(saveCandidate.english, saveCandidate.chinese, kind)) saved = true

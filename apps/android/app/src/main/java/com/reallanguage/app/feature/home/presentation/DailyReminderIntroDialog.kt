@@ -1,66 +1,35 @@
 package com.reallanguage.app.feature.home.presentation
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.NightsStay
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.WbTwilight
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.reallanguage.app.R
-import com.reallanguage.app.core.designsystem.RlColor
-import com.reallanguage.app.core.designsystem.RlPaperBackground
-import com.reallanguage.app.core.designsystem.RlPaperPanel
+import com.reallanguage.app.core.designsystem.RlFont
 import com.reallanguage.app.core.designsystem.RlImmersiveDialogWindow
+import com.reallanguage.app.feature.settings.presentation.FirstStepsAction
+import com.reallanguage.app.feature.settings.presentation.FirstStepsInk
+import com.reallanguage.app.feature.settings.presentation.FirstStepsPaper
+import com.reallanguage.app.feature.settings.presentation.firstStepsIcon
 
 @Composable
 fun DailyReminderIntroDialog(
@@ -69,11 +38,8 @@ fun DailyReminderIntroDialog(
 ) {
     if (!state.visible) return
     Dialog(
-        onDismissRequest = { onAction(DailyReminderIntroAction.NotNowRequested) },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+        onDismissRequest = { if (!state.saving) onAction(DailyReminderIntroAction.NotNowRequested) },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         RlImmersiveDialogWindow()
         DailyReminderIntroContent(state, onAction)
@@ -86,174 +52,97 @@ internal fun DailyReminderIntroContent(
     onAction: (DailyReminderIntroAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    RlPaperBackground(modifier.testTag("daily-reminder-sheet"), showCornerCollage = false) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val compact = maxWidth < 700.dp || maxHeight < 400.dp || LocalDensity.current.fontScale > 1.3f || state.error != null
-            if (maxWidth < 700.dp || maxHeight < 340.dp || LocalDensity.current.fontScale > 1.35f) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton({ onAction(DailyReminderIntroAction.NotNowRequested) }, enabled = !state.saving) {
-                            Image(painterResource(R.drawable.ic_arrow_forward), "返回", Modifier.size(28.dp).rotate(180f))
-                        }
-                        Text(stringResource(R.string.daily_reminder_page_title), color = RlColor.Ink, fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 27.sp, lineHeight = 36.sp)
-                    }
-                    ReminderCalendar(Modifier.fillMaxWidth().height(260.dp), true)
-                    com.reallanguage.app.feature.billing.presentation.BillingPaper(Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.daily_reminder_intro_explanation), color = RlColor.Ink, fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 15.sp, lineHeight = 24.sp)
-                        ReminderTimeline()
-                        ReminderPermissionNote(true)
-                        if (state.error != null) Text(stringResource(R.string.daily_reminder_intro_failed), color = RlColor.Error, fontSize = 14.sp, lineHeight = 22.sp)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ReminderChoiceButton(stringResource(if (state.error != null) R.string.diary_retry else R.string.daily_reminder_intro_enable),
-                                { onAction(if (state.error != null) DailyReminderIntroAction.RetryRequested else DailyReminderIntroAction.EnableRequested) }, !state.saving, true, Modifier.weight(1f).testTag("daily-reminder-enable"))
-                            ReminderChoiceButton(stringResource(R.string.daily_reminder_intro_not_now), { onAction(DailyReminderIntroAction.NotNowRequested) }, !state.saving, false, Modifier.weight(1f).testTag("daily-reminder-not-now"))
-                        }
-                        Text("你可以随时在设置中关闭", Modifier.fillMaxWidth().testTag("daily-reminder-settings-assurance"), color = RlColor.TextSecondary, fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
-                    }
-                }
-                return@BoxWithConstraints
+    val later = { onAction(DailyReminderIntroAction.NotNowRequested) }
+    val slogan = stringResource(R.string.daily_reminder_slogan)
+    FirstStepsPaper(
+        title = stringResource(R.string.daily_reminder_page_title),
+        art = R.drawable.rl_daily_reminder_calendar_collage_v2,
+        modifier = modifier.testTag("daily-reminder-sheet"),
+        fieldsModifier = Modifier.testTag("daily-reminder-main-panel"),
+        caption = buildAnnotatedString {
+            withStyle(SpanStyle(color = FirstStepsInk.Rust, fontWeight = FontWeight.SemiBold)) {
+                append(slogan.substringBefore('\n'))
             }
-            Column(Modifier.fillMaxSize().padding(vertical = 8.dp)) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    IconButton(onClick = { onAction(DailyReminderIntroAction.NotNowRequested) }, enabled = !state.saving,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp)) {
-                        Image(painterResource(R.drawable.ic_arrow_forward), stringResource(R.string.daily_reminder_intro_not_now),
-                            Modifier.size(28.dp).rotate(180f), contentScale = ContentScale.Fit)
-                    }
-                    Column(Modifier.align(Alignment.Center).padding(horizontal = 64.dp), horizontalAlignment = Alignment.Start) {
-                        Text(stringResource(R.string.daily_reminder_page_title), color = RlColor.Ink,
-                            fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp)
-                        Image(com.reallanguage.app.core.designsystem.editorialUnderlinePainter(), null,
-                            Modifier.padding(start = 4.dp).width(56.dp).height(8.dp).testTag("daily-reminder-title-underline"),
-                            contentScale = ContentScale.FillBounds)
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth().weight(1f).padding(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReminderCalendar(Modifier.weight(.44f).fillMaxHeight(), compact)
-                    Column(Modifier.weight(.56f).fillMaxHeight().testTag("daily-reminder-main-panel"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      Box(Modifier.fillMaxWidth().weight(1f)) {
-                        RlPaperPanel(Modifier.fillMaxSize(), contentPadding = 0.dp, contentSpacing = 0.dp,
-                            showSpine = false, showTopAccent = false, contentModifier = Modifier.fillMaxSize()) {
-                            // A display cutout can reduce the usable height without
-                            // crossing the compact breakpoint. Measure complete text
-                            // and scroll only the right paper when it does not fit.
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                .padding(horizontal = if (compact) 4.dp else 20.dp, vertical = 0.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                Spacer(Modifier.height(if (compact) 12.dp else 32.dp))
-                                Text(stringResource(R.string.daily_reminder_intro_explanation), color = RlColor.Ink,
-                                    fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
-                                Spacer(Modifier.height(if (compact) 12.dp else 28.dp))
-                                ReminderTimeline()
-                                Spacer(Modifier.height(if (compact) 12.dp else 4.dp))
-                                ReminderPermissionNote(compact)
-                                Spacer(Modifier.height(if (compact) 12.dp else 6.dp))
-                                if (state.error != null) {
-                                    Text(stringResource(R.string.daily_reminder_intro_failed), color = MaterialTheme.colorScheme.error,
-                                        fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
-                                    Spacer(Modifier.height(12.dp))
-                                }
-                            }
-                        }
-                        Icon(Icons.Filled.Bookmark, null, Modifier.align(Alignment.TopEnd).offset(y = (-8).dp)
-                            .padding(end = 16.dp).width(38.dp).height(52.dp), tint = RlColor.Primary)
-                      }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                    ReminderChoiceButton(stringResource(if (state.error != null) R.string.diary_retry else R.string.daily_reminder_intro_enable),
-                                        { onAction(if (state.error != null) DailyReminderIntroAction.RetryRequested else DailyReminderIntroAction.EnableRequested) },
-                                        !state.saving, true, Modifier.weight(1f).testTag("daily-reminder-enable"))
-                                    ReminderChoiceButton(stringResource(R.string.daily_reminder_intro_not_now),
-                                        { onAction(DailyReminderIntroAction.NotNowRequested) }, !state.saving, false,
-                                        Modifier.weight(1f).testTag("daily-reminder-not-now"))
-                                }
-                                Spacer(Modifier.height(12.dp))
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center) {
-                                    if (!compact) Box(Modifier.width(38.dp).height(.5.dp).background(RlColor.TextSecondary.copy(alpha = .45f)))
-                                    Icon(Icons.Outlined.Security, null, Modifier.padding(horizontal = 10.dp).size(16.dp), tint = RlColor.Primary)
-                                    Text("你可以随时在设置中关闭", Modifier.weight(1f).testTag("daily-reminder-settings-assurance"),
-                                        color = RlColor.TextSecondary, fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp,
-                                        textAlign = TextAlign.Center)
-                                    if (!compact) Box(Modifier.padding(start = 12.dp).width(38.dp).height(.5.dp).background(RlColor.TextSecondary.copy(alpha = .45f)))
-                                }
-                                Spacer(Modifier.height(8.dp))
-                    }
+            append('\n')
+            append(slogan.substringAfter('\n'))
+        },
+        footer = { u ->
+            FirstStepsAction(stringResource(R.string.settings_back), u, later,
+                Modifier.testTag("daily-reminder-back"), enabled = !state.saving, back = true)
+            Spacer(Modifier.weight(1f))
+            FirstStepsAction(stringResource(R.string.daily_reminder_intro_not_now), u, later,
+                Modifier.testTag("daily-reminder-not-now"), enabled = !state.saving, primary = false)
+            FirstStepsAction(stringResource(if (state.error != null) R.string.diary_retry else R.string.daily_reminder_intro_enable),
+                u, { onAction(if (state.error != null) DailyReminderIntroAction.RetryRequested
+                    else DailyReminderIntroAction.EnableRequested) },
+                Modifier.testTag("daily-reminder-enable"), enabled = !state.saving,
+                icon = ReminderBell, iconModifier = Modifier.testTag("daily-reminder-notification-marker"))
+        },
+    ) { u ->
+        val copy = stringResource(R.string.daily_reminder_intro_explanation)
+        val size = (u.value * 1.96f).coerceAtLeast(15f).sp
+        val gap = u * if (u <= 7.4.dp) 1.3f else 1.85f
+        if (state.error != null) {
+            Text(stringResource(R.string.daily_reminder_intro_failed), color = FirstStepsInk.Rust,
+                fontSize = size, lineHeight = size * 1.45f)
+            Spacer(Modifier.height(gap))
+        }
+        val heading = copy.substringBefore('\n')
+        Text(buildAnnotatedString {
+            append(heading)
+            addStyle(SpanStyle(fontFamily = RlFont.Brand), 0, heading.substringBefore(' ').length)
+            val start = heading.indexOf("最多提醒一次")
+            if (start >= 0) addStyle(SpanStyle(color = FirstStepsInk.Rust, fontWeight = FontWeight.Bold),
+                start, start + "最多提醒一次".length)
+        }, fontSize = size * 1.23f, lineHeight = size * 2.03f, fontWeight = FontWeight.SemiBold)
+        Text(copy.substringAfter('\n'), fontSize = size, lineHeight = size * 1.65f)
+        Spacer(Modifier.height(gap))
+        ReminderTimeline(u)
+        Spacer(Modifier.height(gap))
+        HorizontalDivider(thickness = .8.dp, color = FirstStepsInk.Rule)
+        Row(Modifier.fillMaxWidth().padding(top = u * 1.45f).testTag("daily-reminder-permission-note"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u)) {
+            Icon(ReminderPermission, null, Modifier.size(u * 2), tint = FirstStepsInk.Blue)
+            val noteSize = (u.value * 1.55f).coerceAtLeast(if (u <= 7.4.dp) 12f else 13f).sp
+            Text(stringResource(R.string.daily_reminder_intro_permission_timing) + "。你可以随时在设置中关闭。",
+                Modifier.weight(1f).testTag("daily-reminder-settings-assurance"), color = FirstStepsInk.Soft,
+                fontSize = noteSize, lineHeight = noteSize * 1.55f)
+        }
+    }
+}
+
+@Composable
+private fun ReminderTimeline(u: Dp) {
+    val size = (u.value * 1.58f).coerceAtLeast(13f)
+    val iconSize = (size * 2.1f).dp
+    Box(Modifier.fillMaxWidth().padding(horizontal = u * 4).testTag("daily-reminder-timeline")) {
+        Canvas(Modifier.matchParentSize()) {
+            val y = iconSize.toPx() / 2f
+            drawLine(Color(0xFFA49A86), Offset(this.size.width / 6, y), Offset(this.size.width * 5 / 6, y),
+                strokeWidth = .8.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            ReminderMoments.forEach { (icon, label, time) ->
+                Column(Modifier.weight(1f).testTag("daily-reminder-time"),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(u * .7f)) {
+                    Icon(icon, null, Modifier.background(Color(0xFFFCFAF3)).padding(horizontal = u)
+                        .size(iconSize).testTag("daily-reminder-$time-icon"), tint = FirstStepsInk.Olive)
+                    Text(label, fontSize = size.sp, lineHeight = size.sp * 1.3f)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun ReminderCalendar(modifier: Modifier, compact: Boolean) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.rl_daily_reminder_calendar_collage_v2), null,
-            Modifier.fillMaxWidth().weight(1f), contentScale = ContentScale.Fit)
-        Box(Modifier.fillMaxWidth(.80f).heightIn(min = if (compact) 108.dp else 116.dp)) {
-            Image(painterResource(R.drawable.rl_ruled_handwriting_paper), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                val slogan = stringResource(R.string.daily_reminder_slogan).split('\n', limit = 2)
-                Text(slogan.first(), color = RlColor.ActionVivid, fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif,
-                    fontSize = if (compact) 20.sp else 28.sp, lineHeight = if (compact) 26.sp else 34.sp)
-                Text(slogan.getOrElse(1) { "" }, color = RlColor.Ink, fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif,
-                    fontSize = if (compact) 20.sp else 26.sp, lineHeight = if (compact) 26.sp else 34.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReminderPermissionNote(compact: Boolean) {
-    Box(Modifier.width(if (compact) 180.dp else 148.dp).heightIn(min = 64.dp).rotate(3f)
-        .testTag("daily-reminder-permission-note"), contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.rl_registration_age_note), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
-        Text(stringResource(R.string.daily_reminder_intro_permission_timing).replace("，", "，\n"),
-            Modifier.padding(horizontal = 12.dp, vertical = 12.dp), color = RlColor.Ink,
-            fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Start)
-    }
-}
-
-@Composable
-private fun ReminderChoiceButton(text: String, onClick: () -> Unit, enabled: Boolean, primary: Boolean, modifier: Modifier) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(7.dp),
-        border = if (primary) null else BorderStroke(.8.dp, RlColor.Ink),
-        colors = ButtonDefaults.buttonColors(containerColor = if (primary) RlColor.ActionVivid else androidx.compose.ui.graphics.Color.Transparent,
-            contentColor = if (primary) RlColor.OnPrimary else RlColor.Ink,
-            disabledContainerColor = RlColor.DisabledContainer, disabledContentColor = RlColor.TextSecondary),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        Text(text, fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 17.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun ReminderTimeline() {
-    val ink = RlColor.Ink
-    val marker = RlColor.Secondary
-    val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(Modifier.fillMaxWidth().height(if (fontScale > 1.3f) 100.dp else 72.dp).testTag("daily-reminder-timeline")) {
-        val width = maxWidth
-        Canvas(Modifier.fillMaxSize()) {
-            val axisY = 36.dp.toPx()
-            drawLine(ink.copy(alpha = .75f), Offset(size.width * .05f, axisY), Offset(size.width * .93f, axisY),
-                strokeWidth = .7.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())))
-            listOf(.12f, .38f, .83f).forEach { drawCircle(ink, 2.5.dp.toPx(), Offset(size.width * it, axisY)) }
-        }
-        listOf(Triple(Icons.Outlined.WbTwilight, "早晨", .12f), Triple(Icons.Filled.WbSunny, "白天", .38f), Triple(Icons.Filled.NightsStay, "晚上", .83f))
-            .forEachIndexed { index, (icon, label, fraction) ->
-                Column(Modifier.offset(x = width * fraction - 28.dp).width(56.dp).testTag("daily-reminder-time"), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, null, Modifier.size(30.dp).then(when (index) {
-                        1 -> Modifier.testTag("daily-reminder-daytime-icon")
-                        2 -> Modifier.testTag("daily-reminder-evening-icon")
-                        else -> Modifier
-                    }), tint = marker)
-                    Spacer(Modifier.height(18.dp))
-                    Text(label, color = RlColor.Ink, fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 13.sp, lineHeight = 18.sp)
-                }
-            }
-        Surface(Modifier.offset(x = width * .595f - 18.dp, y = 18.dp).size(36.dp).testTag("daily-reminder-notification-marker"),
-            shape = CircleShape, color = RlColor.ActionVivid, border = BorderStroke(.7.dp, RlColor.OnPrimary), shadowElevation = 1.dp) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Notifications, null, Modifier.size(22.dp), tint = RlColor.OnPrimary) }
-        }
-    }
-}
+private val ReminderBell = firstStepsIcon("Bell",
+    "M12 3V2m-8 16h16c-2-2-2-5-2-8a6 6 0 0 0-12 0c0 3 0 6-2 8Zm6 3q2 2 4 0")
+private val ReminderPermission = firstStepsIcon("Permission", "m12 2 8 3v6q0 7-8 11-8-4-8-11V5Zm-4 9 3 3 5-5")
+private val ReminderMoments = listOf(
+    Triple(firstStepsIcon("Morning",
+        "M6 15a6 6 0 1 1 12 0M3 15h18M6 19h12M12 3v2M4 7l1.6 1.6M20 7l-1.6 1.6", 1.55f), "早晨", "morning"),
+    Triple(firstStepsIcon("Daytime",
+        "M6.7 12a5.3 5.3 0 1 0 10.6 0a5.3 5.3 0 1 0-10.6 0ZM12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6m12.8 12.8L20 20M4 20l1.6-1.6M18.4 5.6 20 4",
+        1.55f), "白天", "daytime"),
+    Triple(firstStepsIcon("Evening",
+        "M10 3A9 9 0 1 0 21 14 9 9 0 0 1 10 3ZM18 3v5m2.5-2.5h-5", 1.55f), "晚上", "evening"),
+)

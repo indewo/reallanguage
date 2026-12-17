@@ -1,6 +1,13 @@
 package com.reallanguage.app.feature.learning.presentation
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.activity.ComponentActivity
 import android.graphics.Bitmap
@@ -10,12 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.platform.testTag
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,6 +33,7 @@ import androidx.compose.ui.test.performClick
 import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.core.app.configureFocusedLearningWindow
 import com.reallanguage.app.feature.learning.domain.ChapterArchiveSummary
+import com.reallanguage.app.feature.learning.domain.ChapterReinforcementItem
 import com.reallanguage.app.feature.learning.domain.ChapterResultCategory
 import com.reallanguage.app.feature.learning.domain.ChapterResultSummaryItem
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,34 +53,80 @@ class ChapterResultScreenTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
-    @Test fun referenceViewportKeepsResultPanelAtTheOriginalPaperMargin() {
+    @Test fun referenceViewportKeepsTheLedgerAndReinforcementSideBySideAboveTheFooter() {
         composeRule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
-                Box(Modifier.size(836.dp, 470.5.dp).testTag("result-reference")) {
+            CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
+                Box(Modifier.size(800.dp, 360.dp).testTag("result-reference")) {
                     RlTheme { ChapterResultScreen(ChapterResultUiState("c1", "cmd", chapterNumber = 1,
                         summary = ChapterArchiveSummary("c1", listOf(ChapterResultSummaryItem(ChapterResultCategory.SENTENCE, "整句会写", 2, 2)), true)), {}) }
                 }
             }
         }
-        val root = composeRule.onNodeWithTag("result-reference").getUnclippedBoundsInRoot()
-        val panel = composeRule.onNodeWithTag("chapter-result-summary").getUnclippedBoundsInRoot()
-        val width = (root.right - root.left).value
-        assertTrue("The summary starts too far left of the original paper margin", (panel.left - root.left).value / width in .195f.. .205f)
-        assertTrue("The summary is wider than the original paper content", (panel.right - root.left).value / width in .885f.. .895f)
-        val reinforcement = composeRule.onNodeWithTag("chapter-result-reinforcement-paper").getUnclippedBoundsInRoot()
-        assertTrue("The reference-width archive must keep its reinforcement paper in the right column: panel=$panel paper=$reinforcement",
-            reinforcement.left > panel.left + (panel.right - panel.left) * .45f)
-        assertTrue("The reinforcement paper must start beside the result ledger, not below the first screen",
-            reinforcement.top <= panel.top + 2.dp)
-        composeRule.onNodeWithTag("chapter-result-reinforcement-paper").assertIsDisplayed()
-        val next = composeRule.onNodeWithText("进入下一章").getUnclippedBoundsInRoot()
-        assertTrue("The primary action is wider than the original button", (next.left - root.left).value / width in .70f.. .72f)
+        fun bounds(tag: String) = composeRule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val panel = bounds("learning-page-scroll-viewport")
+        val ledger = bounds("chapter-result-ledger-SENTENCE")
+        val reinforcement = bounds("chapter-result-reinforcement-paper")
+        assertTrue("Ledger and practice text should share the same sheet",
+            panel.left <= ledger.left && ledger.right <= reinforcement.left && reinforcement.right <= panel.right + 1f)
+        val divider = panel.left + panel.width * .32f
+        assertEquals("The 32% ledger reserves its 16dp inner margin", divider - 16f * 2, ledger.right, 2f)
+        assertEquals("The reinforcement column starts after the divider and 22dp gap",
+            divider + (1f + 22f) * 2, reinforcement.left, 2f)
+        assertTrue("The right column must open next to the ledger",
+            reinforcement.top <= ledger.top && reinforcement.bottom >= ledger.bottom)
+        val footer = bounds("chapter-result-footer")
+        val next = composeRule.onNodeWithText("进入下一章").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("The action stays below the paper and right aligned",
+            next.top >= panel.bottom && abs(next.right - footer.right) < 2f)
+    }
+
+    @Test fun shortenedPracticeGroupsSentenceAbilitiesAndCountsEachUnfinishedItem() {
+        val sentence = "Could you pick me up at six?"
+        val pattern = "Could you + verb (infinitive) + ...?"
+        val summary = ChapterArchiveSummary("c1", listOf(
+            ChapterResultSummaryItem(ChapterResultCategory.SENTENCE, "整句能力", 1, 3),
+            ChapterResultSummaryItem(ChapterResultCategory.PATTERN, "句式能力", 1, 2),
+            ChapterResultSummaryItem(ChapterResultCategory.INCOMPLETE, "未完成", 3, 3),
+        ), hasNextChapter = false, shortened = true, reinforcementItems = listOf(
+            ChapterReinforcementItem("s1", "FULL_SPEAKING", "speech", sentence),
+            ChapterReinforcementItem("s1", "SCENE_RESPONSE", "scene", sentence),
+            ChapterReinforcementItem("s1", "PATTERN_SPEAKING", "pattern", pattern,
+                "用于礼貌提出请求的固定句式，表示委婉地请对方做某事。"),
+        ))
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
+                Box(Modifier.size(800.dp, 360.dp).testTag("result-study-window")) {
+                    RlTheme { ChapterResultScreen(ChapterResultUiState("c1", "cmd", summary = summary), {}) }
+                }
+            }
+        }
+        composeRule.onNodeWithText("本次练习已归档").assertIsDisplayed()
+        composeRule.onNodeWithText("本章已完成并归档").assertDoesNotExist()
+        composeRule.onAllNodesWithText(sentence).assertCountEquals(1)
+        composeRule.onAllNodesWithText(pattern).assertCountEquals(1)
+        composeRule.onNodeWithText("1 / 3").assertIsDisplayed()
+        composeRule.onNodeWithText("1 / 2").assertIsDisplayed()
+        composeRule.onNodeWithText("3 项").assertIsDisplayed()
+        composeRule.onNodeWithTag("chapter-reinforcement-group-s1-speech").assertIsDisplayed()
+        composeRule.onNodeWithTag("chapter-reinforcement-group-s1-scene").assertDoesNotExist()
+        composeRule.onNodeWithTag("chapter-reinforcement-s1-FULL_SPEAKING-speech").assertTextEquals("整句会说").assertIsDisplayed()
+        composeRule.onNodeWithTag("chapter-reinforcement-s1-SCENE_RESPONSE-scene").assertTextEquals("场景回应").assertIsDisplayed()
+        composeRule.onNodeWithTag("chapter-reinforcement-s1-PATTERN_SPEAKING-pattern").assertTextEquals("句式会说").assertIsDisplayed()
+        if (InstrumentationRegistry.getArguments().getString("capturePractice") == "true") {
+            val bitmap = composeRule.onNodeWithTag("result-study-window").captureToImage().asAndroidBitmap()
+            try {
+                val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "practice-31-result.png")
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+        }
     }
 
     @Test fun shortScreenCanReadEveryResultWithoutLosingTheNextButton() {
         val actions = mutableListOf<ChapterResultAction>()
         composeRule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(2f, 1.3f)) {
+            CompositionLocalProvider(LocalDensity provides Density(2f, 1.5f)) {
                 Box(Modifier.size(800.dp, 320.dp).testTag("short-result")) {
                     RlTheme { ChapterResultScreen(ChapterResultUiState("c1", "cmd", summary = ChapterArchiveSummary(
                         "c1", (1..8).map { ChapterResultSummaryItem(ChapterResultCategory.SENTENCE, "第${it}项较长的真实学习结果", 1, 2) }, true,
@@ -79,9 +135,14 @@ class ChapterResultScreenTest {
             }
         }
         val footerBefore = composeRule.onNodeWithTag("chapter-result-footer").getUnclippedBoundsInRoot()
-        composeRule.onNodeWithText("第8项较长的真实学习结果").performScrollTo().assertIsDisplayed()
+        val titleBefore = composeRule.onNodeWithText("本章结果").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val rightBefore = composeRule.onNodeWithTag("chapter-result-reinforcement-paper").getUnclippedBoundsInRoot()
+        composeRule.onNode(hasText("第8项较长的真实学习结果") and
+            hasAnyAncestor(hasTestTag("chapter-result-scroll-viewport"))).performScrollTo().assertIsDisplayed()
         val footerAfter = composeRule.onNodeWithTag("chapter-result-footer").getUnclippedBoundsInRoot()
-        assertTrue("The next/later footer must not move when results scroll", footerBefore == footerAfter)
+        assertEquals("The next/later footer must not move when results scroll", footerBefore, footerAfter)
+        assertEquals(titleBefore, composeRule.onNodeWithText("本章结果").assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertEquals(rightBefore, composeRule.onNodeWithTag("chapter-result-reinforcement-paper").getUnclippedBoundsInRoot())
         val button = composeRule.onNodeWithText("进入下一章").getUnclippedBoundsInRoot()
         val root = composeRule.onNodeWithTag("short-result").getUnclippedBoundsInRoot()
         assertTrue(button.bottom <= root.bottom)
@@ -116,7 +177,7 @@ class ChapterResultScreenTest {
     }
 
     @Test
-    fun completedLastChapterKeepsTheSealBesideCompletionAndReturnAlignedWithCorrection() {
+    fun completedLastChapterKeepsCompletionOnTheSheetAndReturnInTheFixedFooter() {
         val actions = mutableListOf<ChapterResultAction>()
         val state = ChapterResultUiState(
             chapterId = "c1",
@@ -165,10 +226,10 @@ class ChapterResultScreenTest {
         val correction = composeRule.onNodeWithTag("chapter-result-ledger-CORRECTION")
             .assertIsDisplayed().getUnclippedBoundsInRoot()
         val returnHome = composeRule.onNodeWithText("返回首页").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val returnCenterY = (returnHome.top.value + returnHome.bottom.value) / 2f
-        val correctionCenterY = (correction.top.value + correction.bottom.value) / 2f
-        assertTrue("Return home must align with the correction row instead of dropping to the page bottom",
-            abs(returnCenterY - correctionCenterY) <= 12f)
+        val footer = composeRule.onNodeWithTag("chapter-result-footer").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Return home stays in the fixed footer beneath both columns",
+            returnHome.top >= correction.bottom && returnHome.top >= completionPaper.bottom &&
+                returnHome.left >= footer.left && returnHome.right <= footer.right && returnHome.bottom <= footer.bottom)
         if (capture) {
             val output = File(requireNotNull(composeRule.activity.getExternalFilesDir(null)), "chapter-result-final.png")
             val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())

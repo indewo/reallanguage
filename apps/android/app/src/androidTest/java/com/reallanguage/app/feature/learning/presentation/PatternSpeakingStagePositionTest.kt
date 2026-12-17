@@ -62,7 +62,7 @@ class PatternSpeakingStagePositionTest {
                 else -> state.value
             }
         } } }
-        val scroll = compose.onNode(hasScrollAction() and hasAnyDescendant(hasTestTag("pattern-speaking-workspace")))
+        val scroll = compose.onNodeWithTag("pattern-exercise-content")
         fun position() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         repeat(3) {
             scroll.performTouchInput { swipe(Offset(width * .6f, height * .85f), Offset(width * .6f, height * .15f), 400) }
@@ -81,9 +81,9 @@ class PatternSpeakingStagePositionTest {
         assertEquals(listOf(expectedAction), actions)
         // No post-transition scrolling is permitted: the newly selected content must start in view.
         assertEquals("A different stage/example cannot inherit the previous content's offset", 0f, position(), 1f)
-        val heading = compose.onNodeWithTag("pattern-speaking-scene-progress")
-        heading.assertTextEquals(if (initialStage == PatternSpeakingStage.READING) "场景 1 / 3" else "场景 2 / 3")
-        assertAllGlyphsVisible(heading)
+        val heading = if (initialStage == PatternSpeakingStage.READING) "具体回应  |  1 / 3" else "具体回应  |  2 / 3"
+        compose.onNodeWithTag("pattern-speaking-scene-progress").assertIsDisplayed()
+        assertAllGlyphsVisible(compose.onNodeWithText(heading, useUnmergedTree = true))
         val after = position()
         compose.runOnIdle { state.value = state.value.copy(submitting = true) }
         compose.waitForIdle()

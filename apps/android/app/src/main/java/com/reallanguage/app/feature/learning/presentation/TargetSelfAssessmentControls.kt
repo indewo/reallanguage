@@ -1,10 +1,17 @@
 package com.reallanguage.app.feature.learning.presentation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
@@ -12,10 +19,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reallanguage.app.core.designsystem.RlColor
+import com.reallanguage.app.core.designsystem.EditorialFont
 import com.reallanguage.app.feature.learning.domain.SelfAssessmentAbility
 
 @Composable
@@ -30,6 +41,10 @@ fun TargetSelfAssessmentControls(
     val targets = state.targets.filter {
         if (targetId != null) it.targetId == targetId
         else display != null && it.display.trim().equals(display.trim(), ignoreCase = true)
+    }
+    if (!cardAction && targetId != null) {
+        PatternAssessmentActions(state, targets, enabled, onAction)
+        return
     }
     if (state.failed) {
         Text("自评未能保存或读取，请重试。", color = RlColor.OnPrimary, fontSize = 12.sp)
@@ -46,27 +61,33 @@ fun TargetSelfAssessmentControls(
     }
     targets.forEach { target ->
         if (cardAction) {
-          Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+            if (target.abilities.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 target.abilities.forEach { ability ->
                     val assessed = ability in target.assessedAbilities
-                    if (assessed) return@forEach
                     val label = when (ability) {
                         SelfAssessmentAbility.MEANING_WRITING -> if (assessed) "暂定已会" else "会了"
-                        SelfAssessmentAbility.PATTERN_WRITING -> if (assessed) "会写：暂定已会" else "我会写"
-                        SelfAssessmentAbility.PATTERN_SPEAKING -> if (assessed) "会说：暂定已会" else "我会说"
+                        SelfAssessmentAbility.PATTERN_WRITING -> if (assessed) "✓ 我会写" else "我会写"
+                        SelfAssessmentAbility.PATTERN_SPEAKING -> if (assessed) "✓ 我会说" else "我会说"
                     }
-                    LearningAction(
-                        text = label,
-                        onClick = { onAction(TargetSelfAssessmentAction.Mark(target.targetId, ability)) },
-                        enabled = enabled && !state.busy && !state.failed && !assessed,
-                        primary = true,
-                        modifier = Modifier.widthIn(min = 88.dp, max = 146.dp)
-                            .testTag("expression_assessment_action"),
-                    )
+                    val canMark = enabled && !state.busy && !state.failed && !assessed
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 32.dp).testTag("expression_assessment_action")
+                            .background(if (assessed) Color(0x29FFFBEC) else Color.Transparent, RoundedCornerShape(5.dp))
+                            .border(1.dp, Color.White.copy(alpha = .6f), RoundedCornerShape(5.dp))
+                            .clickable(enabled = canMark, role = Role.Button) {
+                                onAction(TargetSelfAssessmentAction.Mark(target.targetId, ability))
+                            }.padding(vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = Color.White.copy(alpha = if (canMark) 1f else .72f),
+                            fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 18.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
-          }
         } else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(target.explanationZh, color = RlColor.OnPrimary, fontSize = 12.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

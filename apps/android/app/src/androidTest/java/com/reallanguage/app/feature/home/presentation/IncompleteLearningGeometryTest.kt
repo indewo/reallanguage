@@ -22,7 +22,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -44,7 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import kotlin.math.min
 
-/** Source: immutable 56-incomplete-learning.png, 1831×859. These regional checks are not pixel parity. */
+/** The 2026-12-17 study sheet puts live statistics on a separate strip under the book. */
 class IncompleteLearningGeometryTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -59,23 +58,21 @@ class IncompleteLearningGeometryTest {
         }
     }
 
-    @Test fun referenceTitleAndListUseTheOriginalRegionsInsteadOfTheGenericHeaderStack() {
+    @Test fun titleIsCenteredAboveTheBookAndList() {
         render()
         val root = rootBounds()
         val title = composeRule.onNodeWithText("未完成学习", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("Reference title x≈196, actual $title", title.left - root.left in 185f..210f)
-        assertTrue("Reference title y≈44, actual $title", title.top - root.top in 30f..62f)
         val list = composeRule.onNodeWithTag("incomplete-learning-list").fetchSemanticsNode().boundsInRoot
-        assertTrue("Reference list begins x≈664, actual $list", list.left - root.left in 650f..690f)
-        assertTrue("Reference list begins y≈126, actual $list", list.top - root.top in 114f..154f)
-        assertTrue("Reference list extends near x1780, actual $list", list.right - root.left in 1760f..1802f)
-        assertTrue("List must leave room for Return rather than cover it", list.bottom <=
-            composeRule.onNodeWithTag("incomplete-learning-return-home").fetchSemanticsNode().boundsInRoot.top + 1f)
+        val book = composeRule.onNodeWithTag("incomplete-learning-book-image").fetchSemanticsNode().boundsInRoot
+        val back = composeRule.onNodeWithTag("editorial-page-back").fetchSemanticsNode().boundsInRoot
+        assertEquals("Title is centered on the landscape page", root.center.x, title.center.x, 2f)
+        assertTrue("Header controls must not overlap", back.right < title.left && back.bottom < list.top)
+        assertTrue("The title and book must be outside the list", title.bottom < list.top && book.right < list.left)
+        assertTrue("List occupies the right side of the paper", list.width >= root.width * .51f && list.right < root.right)
     }
 
-    @Test fun referenceBlueInkOccupiesTheBookRegionAndTheLiveStatisticsStayOnItsBluePaper() {
+    @Test fun referenceBlueBookAndSeparateStatisticsStripStayAligned() {
         render()
-        val root = rootBounds()
         val image = composeRule.onNodeWithTag("incomplete-learning-book-image", useUnmergedTree = true)
         val imageNode = image.fetchSemanticsNode()
         val imageBounds = imageNode.boundsInRoot
@@ -84,57 +81,59 @@ class IncompleteLearningGeometryTest {
         val scale = min(imageNode.size.width.toFloat() / bitmap.width, imageNode.size.height.toFloat() / bitmap.height)
         val originX = imageNode.positionInRoot.x + (imageNode.size.width - bitmap.width * scale) / 2f
         val originY = imageNode.positionInRoot.y + (imageNode.size.height - bitmap.height * scale) / 2f
-        var left = pixels.width
-        var top = pixels.height
-        var right = -1
-        var bottom = -1
-        for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
-            // captureToImage is the composed window crop, not an isolated layer. In the
-            // bitmap's transparent right margin it also captures the blue Return border.
-            // Ignore only those transparent source pixels, without loosening the ink color
-            // or reference bounds; the original wrong book position still fails this check.
-            val sourceX = ((imageBounds.left + x - originX) / scale).toInt()
-            val sourceY = ((imageBounds.top + y - originY) / scale).toInt()
-            if (sourceX !in 0 until bitmap.width || sourceY !in 0 until bitmap.height ||
-                android.graphics.Color.alpha(bitmap.getPixel(sourceX, sourceY)) < 128) continue
-            val color = pixels[x, y]
-            if (bluePaper(color.red * 255f, color.green * 255f, color.blue * 255f)) {
-                left = minOf(left, x); top = minOf(top, y)
-                right = maxOf(right, x); bottom = maxOf(bottom, y)
+        var inkPixels = 0
+        try {
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                val sourceX = ((imageBounds.left + x - originX) / scale).toInt()
+                val sourceY = ((imageBounds.top + y - originY) / scale).toInt()
+                if (sourceX !in 0 until bitmap.width || sourceY !in 0 until bitmap.height ||
+                    android.graphics.Color.alpha(bitmap.getPixel(sourceX, sourceY)) < 128) continue
+                val color = pixels[x, y]
+                if (bluePaper(color.red * 255f, color.green * 255f, color.blue * 255f)) inkPixels++
+            }
+        } finally { bitmap.recycle() }
+        assertTrue("Actual book must have substantial blue ink", inkPixels > pixels.width * pixels.height * .12f)
+        val strip = composeRule.onNodeWithTag("incomplete-book-statistics").assertIsDisplayed()
+        val bounds = strip.fetchSemanticsNode().boundsInRoot
+        assertEquals(imageBounds.center.x, bounds.center.x, 2f)
+        assertTrue("Statistics must sit below the illustration", imageBounds.bottom < bounds.top)
+        val tape = strip.captureToImage().toPixelMap()
+        val blue = (0 until tape.height).sumOf { y ->
+            (0 until tape.width).count { x ->
+                val color = tape[x, y]
+                color.blue > color.red + .08f && color.green > color.red + .04f
             }
         }
-        bitmap.recycle()
-        assertTrue("The screenshot must actually contain the existing blue book", right >= left && bottom >= top)
-        val ink = Rect(imageBounds.left - root.left + left, imageBounds.top - root.top + top,
-            imageBounds.left - root.left + right + 1, imageBounds.top - root.top + bottom + 1)
-        // Raster blue bbox≈84,176..590,771. The immutable separate asset is not identical;
-        // these tolerances verify its regional placement, not its missing texture/stamp fidelity.
-        assertTrue("Blue book must start near the original x84/y176: $ink", ink.left in 70f..105f && ink.top in 166f..191f)
-        assertTrue("Blue book must retain the original large scale: $ink", ink.right in 573f..615f && ink.bottom in 750f..789f)
-        listOf("继续你的表达", "3", "进行中").forEach(::assertVisibleTextOnActualBluePaper)
-        composeRule.onNodeWithTag("incomplete-book-scroll-indicator").assertDoesNotExist()
+        assertTrue("Live count needs the blue paper behind it", blue > tape.width * tape.height * .65f)
+        assertWholeStatistics()
     }
 
-    @Test fun shortDoubleFontKeepsTheCompactHeaderSummaryCompleteAndReturnVisible() {
+    @Test fun shortDoubleFontKeepsTheLiveStatisticsAndReturnVisible() {
         render(width = 640.dp, height = 360.dp, fontScale = 2f, referenceInsets = false)
-        // The compact frame intentionally replaces the large book with a thumbnail and
-        // moves the live count into the header. Verify that actual design, not removed nodes.
-        val summary = "3 个进行中 · 从上次停下的位置继续"
-        val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText(summary, useUnmergedTree = true).assertIsDisplayed()
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-        assertTrue("The compact live summary must keep every glyph inside its layout: " +
-            layouts.joinToString { "size=${it.size}, overflowW=${it.didOverflowWidth}, overflowH=${it.didOverflowHeight}" },
-            layouts.isNotEmpty() && layouts.all { layout ->
-                !layout.didOverflowHeight && layout.getLineEnd(layout.lineCount - 1) == summary.length &&
-                    (0 until summary.length).all { index ->
-                        val glyph = layout.getBoundingBox(index)
-                        glyph.left >= -1f && glyph.right <= layout.size.width + 1f &&
-                            glyph.top >= -1f && glyph.bottom <= layout.size.height + 1f
-                    }
-            })
-        composeRule.onNodeWithTag("incomplete-learning-book-statistics").assertDoesNotExist()
-        composeRule.onNodeWithTag("incomplete-learning-return-home").assertIsDisplayed()
+        assertWholeStatistics()
+        composeRule.onNodeWithTag("editorial-page-back").assertIsDisplayed()
+    }
+
+    private fun assertWholeStatistics() {
+        val strip = composeRule.onNodeWithTag("incomplete-book-statistics").fetchSemanticsNode().boundsInRoot
+        listOf("3", "进行中").forEach { text ->
+            val node = composeRule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue("[$text] must be inside its own live statistics strip",
+                bounds.left >= strip.left && bounds.right <= strip.right && bounds.top >= strip.top && bounds.bottom <= strip.bottom)
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+            val result = layouts.single()
+            // Compose can reconstruct a wider semantic paragraph for wrap-content text.
+            // Compare the actual advances with the visible strip, including every character.
+            assertTrue("[$text] needs its whole line, size=${result.size}, bounds=$bounds",
+                result.lineCount == 1 && !result.isLineEllipsized(0) && result.getLineEnd(0) == text.length &&
+                    result.getLineBottom(0) <= bounds.height + 1f &&
+                    text.indices.all { index ->
+                        val glyph = result.getBoundingBox(index)
+                        glyph.left >= -1f && glyph.right <= bounds.width + 1f
+                    })
+        }
     }
 
     @Test fun shortDoubleFontListRespondsToRealVerticalTouchScrollingWithoutMovingReturn() {
@@ -143,38 +142,13 @@ class IncompleteLearningGeometryTest {
         val list = composeRule.onNodeWithTag("incomplete-learning-list")
         val range = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         val before = range.value()
-        val footer = composeRule.onNodeWithTag("incomplete-learning-return-home").assertIsDisplayed()
+        val footer = composeRule.onNodeWithTag("editorial-page-back").assertIsDisplayed()
         val footerBefore = footer.fetchSemanticsNode().boundsInRoot
         repeat(8) { list.performTouchInput { swipeUp() } }
         assertTrue("A finger swipe inside the compact list must reveal later learning entries", range.value() > before)
         assertTrue("A bounded series of swipes must reach the actual list bottom", range.value() >= range.maxValue() - 1f)
         composeRule.onNodeWithTag("incomplete-learning-resume-learning-3").assertIsDisplayed()
         org.junit.Assert.assertEquals(footerBefore, footer.fetchSemanticsNode().boundsInRoot)
-    }
-
-    private fun assertVisibleTextOnActualBluePaper(text: String) {
-        val image = composeRule.onNodeWithTag("incomplete-learning-book-image", useUnmergedTree = true).fetchSemanticsNode()
-        val textBounds = composeRule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val bitmap = BitmapFactory.decodeResource(composeRule.activity.resources, R.drawable.rl_incomplete_learning_book_collage_v2)
-        try {
-            // The production Image uses Fit with this unchanged bitmap. Test the untouched source
-            // beneath the live text, not the white glyph pixels over it in the composed screenshot.
-            val scale = min(image.size.width.toFloat() / bitmap.width, image.size.height.toFloat() / bitmap.height)
-            val originX = image.positionInRoot.x + (image.size.width - bitmap.width * scale) / 2f
-            val originY = image.positionInRoot.y + (image.size.height - bitmap.height * scale) / 2f
-            for (row in 0..4) for (column in 0..4) {
-                val x = ((textBounds.left + (column + .5f) * textBounds.width / 5f - originX) / scale).toInt()
-                val y = ((textBounds.top + (row + .5f) * textBounds.height / 5f - originY) / scale).toInt()
-                assertTrue("[$text] must remain inside the actual image, bounds=$textBounds, source point=$x,$y",
-                    x in 0 until bitmap.width && y in 0 until bitmap.height)
-                val color = bitmap.getPixel(x, y)
-                assertTrue("[$text] must sit on blue paper, not the tan ribbon/background, source point=$x,$y",
-                    android.graphics.Color.alpha(color) >= 128 && bluePaper(android.graphics.Color.red(color).toFloat(),
-                        android.graphics.Color.green(color).toFloat(), android.graphics.Color.blue(color).toFloat()))
-            }
-        } finally {
-            bitmap.recycle()
-        }
     }
 
     private fun bluePaper(red: Float, green: Float, blue: Float) = blue - red > 12f && green - red > 5f && blue < 175f && red < 140f

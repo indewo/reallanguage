@@ -1,5 +1,7 @@
 package com.reallanguage.app.feature.learning.presentation
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -14,9 +16,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.R
+import com.reallanguage.app.core.app.configureFocusedLearningWindow
 import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.learning.domain.OrdinaryLearningCheckpoint
 import java.io.File
@@ -43,168 +43,118 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Isolated renderer for original page 31's actual 1832 x 859 px / 320 dpi / font 1
- * baseline. The device owner supplies that configuration; this test never changes it.
- * Optional argument learningExitBaselineSnapshot=before|after captures the real Dialog
- * after an actual decor draw. No scroll, click, account, database or network is used.
+ * Exercise the actual full-screen window at its native size, including the 800 × 360 dp phone
+ * and the earlier 1832 × 859 and 1672 × 941 px devices. Run at ordinary font scale.
+ * Optional learningExitBaselineSnapshot=before|after captures the window without scrolling it.
  */
 class LearningExitDialogBaselineSnapshotTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private lateinit var dialogWindow: Window
-    private var expectedWidthPx = WIDTH_PX
-    private var expectedHeightPx = HEIGHT_PX
+    private var expectedWidthPx = 0
+    private var expectedHeightPx = 0
+    private val density get() = compose.activity.resources.displayMetrics.density
 
-    @Test
-    fun baselineDialogShowsAllThreeChoicesWithoutScrollingAndCapturesTheRealWindow() {
+    @Test fun baselineDialogShowsAllThreeChoicesWithoutScrollingAndCapturesTheRealWindow() {
         val actions = renderBaseline()
         val initialOrigins = anchors()
-        assertWholeInitialText(compose.onNodeWithText(string(R.string.learning_exit_page_title)), string(R.string.learning_exit_page_title), 34f)
-        assertWholeInitialText(compose.onNodeWithText(string(R.string.learning_exit_explanation)), string(R.string.learning_exit_explanation), 15f)
+        val heading = string(R.string.learning_exit_page_title)
+        val explanation = string(R.string.learning_exit_explanation)
+        assertWholeInitialText(compose.onNodeWithText(heading), heading, 22f)
+        assertWholeInitialText(compose.onNodeWithText(explanation), explanation, 15f)
         choices.forEach { choice ->
             val label = string(choice.title)
-            assertWholeInitialText(
-                compose.onNode(hasText(label) and !hasTestTag(choice.tag) and !hasAnyAncestor(hasTestTag(choice.tag)), useUnmergedTree = true),
-                label, 21f,
-            )
-            assertWholeInitialText(compose.onNodeWithText(string(choice.description), useUnmergedTree = true), string(choice.description), 13f)
+            val description = string(choice.description)
+            assertWholeInitialText(compose.onNodeWithText(description, useUnmergedTree = true), description, 14f)
             val button = compose.onNodeWithTag(choice.tag).assertIsDisplayed().assertIsEnabled()
-            assertWholeInitialText(
-                compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag(choice.tag)), useUnmergedTree = true), label, 16f, button,
-            )
+            assertWholeInitialText(compose.onNodeWithText(label, useUnmergedTree = true), label, 15f, button)
         }
-        assertEquals("All choices must be readable at the same initial position, not after separate scrolling", initialOrigins, anchors())
-        assertTrue("A visual baseline must not execute learning-exit business actions", actions.isEmpty())
+        assertEquals("All choices must be visible in the original viewport", initialOrigins, anchors())
+        assertTrue(actions.isEmpty())
         captureIfRequested()
     }
 
-    @Test
-    fun baselineContentWidthThreeColumnsButtonsAndHeadingFollowTheFrozenReferenceGeometry() {
+    @Test fun equalColumnsCenterTheIllustrationsDescriptionsAndActionsUnderTheTitle() {
+        val actions = renderBaseline()
+        val before = anchors()
+        val page = compose.onNodeWithTag("learning-page-scroll-viewport").fetchSemanticsNode().boundsInRoot
+        val heading = compose.onNodeWithText(string(R.string.learning_exit_page_title)).fetchSemanticsNode().boundsInRoot
+        val paper = compose.onNodeWithTag("learning-context-paper").fetchSemanticsNode().boundsInRoot
+        val intro = compose.onNodeWithText(string(R.string.learning_exit_explanation)).fetchSemanticsNode().boundsInRoot
+        assertEquals("Heading centered on paper", paper.center.x, heading.center.x, 2f)
+        assertTrue(heading.bottom < paper.top && paper.top < intro.top)
+        choices.forEachIndexed { index, choice ->
+            val art = compose.onNodeWithTag("${choice.tag}-art").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val copy = compose.onNodeWithText(string(choice.description)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val action = compose.onNodeWithTag(choice.tag).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+            val center = page.left + page.width * (index + .5f) / 3f
+            listOf(art, copy, action).forEach { region ->
+                assertEquals("Choice ${index + 1} must own the middle of its column", center, region.center.x, density)
+                assertTrue("Choice ${index + 1} cannot cross into the next column", region.width <= page.width / 3)
+            }
+            assertTrue("Each choice needs the complete illustration, explanation and action",
+                intro.bottom < art.top && art.bottom < copy.top && copy.bottom < action.top && action.bottom <= page.bottom)
+            assertTrue("Touch height must be at least 48 dp", action.height >= density * 48 - 1)
+        }
+        assertEquals(before, anchors())
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test fun realPaintUsesOnePrimaryAndTwoOutlinedActionsInsideEqualTouchTargets() {
         val actions = renderBaseline()
         val before = anchors()
         val buttons = choices.map { compose.onNodeWithTag(it.tag).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot }
-        val errors = mutableListOf<String>()
-        fun near(label: String, actual: Float, expected: Float, tolerance: Float) {
-            if (abs(actual - expected) > tolerance) errors += "$label actual=$actual expected=$expected tolerance=$tolerance px"
-        }
+        val header = compose.onNodeWithText(string(R.string.learning_exit_page_title)).fetchSemanticsNode().boundsInRoot
         captureIfRequested { bitmap ->
-            // The frozen image's fills were measured with the same color predicates:
-            // 327 / 346 / 347 px wide, separated by 96 / 113 px. Inspect the actual
-            // painted body within each real action's region, not its potentially
-            // larger accessibility touch area or the hand-drawn 4-5 px outer frame.
-            // A 4 px edge/width tolerance covers antialiasing, not an equal-column
-            // replacement. Passing this does not assert texture or color fidelity.
-            val expected = listOf(Rect(296f, 704f, 623f, 779f), Rect(719f, 704f, 1065f, 779f), Rect(1178f, 704f, 1525f, 779f))
             val painted = buttons.mapIndexed { index, bounds -> paintedButtonBounds(bitmap, bounds, index) }
-            painted.forEachIndexed { index, actual ->
-                val reference = expected[index]
-                near("button ${index + 1} painted left", actual.left, reference.left, 4f)
-                near("button ${index + 1} painted top", actual.top, reference.top, 4f)
-                near("button ${index + 1} painted right", actual.right, reference.right, 4f)
-                near("button ${index + 1} painted bottom", actual.bottom, reference.bottom, 4f)
-                near("button ${index + 1} painted width", actual.width, reference.width, 4f)
-                near("button ${index + 1} painted height", actual.height, reference.height, 4f)
+            painted.forEachIndexed { index, paint ->
+                val hit = buttons[index]
+                assertEquals("Painted width", hit.width, paint.width, 2f)
+                assertEquals("Painted height", 40f * density, paint.height, 2f)
+                assertEquals("Vertically centered in touch target", hit.center.y, paint.center.y, 1f)
+                assertEquals("Uniform button widths", painted.first().width, paint.width, 2f)
+                assertEquals("Uniform button baselines", painted.first().bottom, paint.bottom, 1f)
             }
-            val envelope = Rect(painted.minOf { it.left }, painted.minOf { it.top }, painted.maxOf { it.right }, painted.maxOf { it.bottom })
-            near("three-choice painted envelope width", envelope.width, 1229f, 4f)
-            near("three-choice painted envelope center x", envelope.center.x, 910.5f, 4f)
-            near("first painted column gap", painted[1].left - painted[0].right, 96f, 4f)
-            near("second painted column gap", painted[2].left - painted[1].right, 113f, 4f)
-            val ink = titleInkBounds(bitmap)
-            // Reference dark-ink bbox [745,93..1114,140], measured with the same
-            // predicate. Use actual ink, not a TextLayout line box containing font
-            // ascent/descent space. Only position is checked: its different typeface
-            // and ink dimensions remain an explicit, separately unaccepted difference.
-            near("heading ink center x", ink.center.x, 929.5f, 16f)
-            near("heading ink center y", ink.center.y, 116.5f, 10f)
+            assertEquals("Gaps must be equal", painted[1].left - painted[0].right, painted[2].left - painted[1].right, 3f)
+            val ink = titleInkBounds(bitmap, header)
+            assertEquals("Painted heading is centered", header.center.x, ink.center.x, density * 6)
         }
-        assertEquals("Compare all regions at the same untouched baseline position", before, anchors())
-        assertTrue("Geometry inspection must not submit any learning action", actions.isEmpty())
-        assertTrue("Frozen page 31 geometry mismatch:\n${errors.joinToString("\n")}", errors.isEmpty())
+        assertEquals(before, anchors())
+        assertTrue(actions.isEmpty())
     }
 
-    @Test
-    fun normalWidth1672DialogKeepsTheFrozenReferenceUnequalPaintedColumnRatios() {
-        // This is the real device configuration used by the production Graph journey,
-        // not a LocalDensity wrapper or resized screenshot. 1672 / 2 = 836 dp must
-        // not silently discard the reference proportions at a nearby width threshold.
-        val actions = renderBaseline(widthPx = 1672, heightPx = 941)
+    @Test fun descriptionStartsAndButtonLabelsShareTheirOwnBaselines() {
+        val actions = renderBaseline()
         val before = anchors()
-        val buttons = choices.map { compose.onNodeWithTag(it.tag).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot }
-        val scaleX = 1672f / WIDTH_PX
-        val errors = mutableListOf<String>()
-        fun near(label: String, actual: Float, sourcePixels: Float) {
-            val expected = sourcePixels * scaleX
-            // Exactly the existing painted-edge tolerance; no widening to make the
-            // narrower window pass. Text, touch area, color and texture are separate.
-            if (abs(actual - expected) > 4f) errors += "$label actual=$actual expected=$expected tolerance=4.0 px"
-        }
-        captureIfRequested(snapshotLabel = "1672-baseline") { bitmap ->
-            val painted = buttons.mapIndexed { index, bounds -> paintedButtonBounds(bitmap, bounds, index) }
-            val reference = listOf(Rect(296f, 704f, 623f, 779f), Rect(719f, 704f, 1065f, 779f), Rect(1178f, 704f, 1525f, 779f))
-            painted.forEachIndexed { index, actual ->
-                near("button ${index + 1} painted width", actual.width, reference[index].width)
-                near("button ${index + 1} painted left", actual.left, reference[index].left)
-                near("button ${index + 1} painted right", actual.right, reference[index].right)
-            }
-            near("first painted column gap", painted[1].left - painted[0].right, 96f)
-            near("second painted column gap", painted[2].left - painted[1].right, 113f)
-            near("three-choice painted envelope width", painted.maxOf { it.right } - painted.minOf { it.left }, 1229f)
-        }
-        assertEquals("All three original ratios must be inspected at the same initial scroll position", before, anchors())
-        assertTrue("The proportional layout test must not execute an exit intent", actions.isEmpty())
-        assertTrue("Real 1672 x 941 Dialog must preserve frozen page 31 ratios:\n${errors.joinToString("\n")}", errors.isEmpty())
-    }
-
-    @Test
-    fun normalWidth1672KeepsChoiceTitlesAndDescriptionStartsOnSharedBaselines() {
-        val actions = renderBaseline(widthPx = 1672, heightPx = 941)
-        val before = anchors()
-        val titleNodes = choices.map { choice ->
-            compose.onNode(
-                hasText(string(choice.title)) and !hasTestTag(choice.tag) and !hasAnyAncestor(hasTestTag(choice.tag)),
-                useUnmergedTree = true,
-            )
-        }
-        val descriptionNodes = choices.map { compose.onNodeWithText(string(it.description), useUnmergedTree = true) }
-        val descriptionLineCounts = mutableListOf<Int>()
-        fun baseline(node: SemanticsNodeInteraction, expected: String, fontSp: Float, description: Boolean = false): Float {
-            assertWholeInitialText(node, expected, fontSp)
+        fun baseline(text: String, fontSp: Float): Float {
+            val node = compose.onNodeWithText(text, useUnmergedTree = true)
+            assertWholeInitialText(node, text, fontSp)
             val layouts = mutableListOf<TextLayoutResult>()
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-            assertEquals(1, layouts.size)
-            val layout = layouts.single()
-            if (description) descriptionLineCounts += layout.lineCount else assertEquals(1, layout.lineCount)
-            // Compare actual draw coordinates at one untouched scroll position. X-only
-            // ParagraphLayoutCache corrections cannot change a real first baseline.
-            return node.fetchSemanticsNode().layoutInfo.coordinates.localToRoot(Offset.Zero).y + layout.firstBaseline
+            return node.fetchSemanticsNode().layoutInfo.coordinates.localToRoot(Offset.Zero).y + layouts.single().firstBaseline
         }
-        val titles = titleNodes.mapIndexed { index, node -> baseline(node, string(choices[index].title), 21f) }
-        val descriptions = descriptionNodes.mapIndexed { index, node ->
-            baseline(node, string(choices[index].description), 13f, description = true)
-        }
-        val buttons = choices.map { choice ->
-            compose.onNodeWithTag(choice.tag).assertIsDisplayed().assertIsEnabled()
-            baseline(
-                compose.onNode(hasText(string(choice.title)) and hasAnyAncestor(hasTestTag(choice.tag)), useUnmergedTree = true),
-                string(choice.title), 16f,
-            )
-        }
-        assertTrue("The actual unmodified copy must exercise unequal description line counts: $descriptionLineCounts",
-            descriptionLineCounts.distinct().size > 1)
-        compose.waitForIdle()
-        assertEquals("Titles, description starts and buttons must share one untouched initial viewport", before, anchors())
+        val descriptions = choices.map { baseline(string(it.description), 14f) }
+        val buttons = choices.map { baseline(string(it.title), 15f) }
         fun spread(values: List<Float>) = values.maxOrNull()!! - values.minOrNull()!!
-        assertTrue("Reference columns must align despite one-line versus wrapped descriptions: " +
-            "titleBaselines=$titles descriptionFirstBaselines=$descriptions buttonBaselines=$buttons",
-            spread(titles) <= 1f && spread(descriptions) <= 1f && spread(buttons) <= 1f)
-        assertTrue("Alignment inspection must not execute an exit intent", actions.isEmpty())
+        assertTrue("Actual baselines: descriptions=$descriptions buttons=$buttons",
+            spread(descriptions) <= 1f && spread(buttons) <= 1f)
+        assertEquals(before, anchors())
+        assertTrue(actions.isEmpty())
         assertBaselineWindow()
     }
 
-    private fun renderBaseline(widthPx: Int = WIDTH_PX, heightPx: Int = HEIGHT_PX): MutableList<LearningExitAction> {
-        require((widthPx == WIDTH_PX && heightPx == HEIGHT_PX) || (widthPx == 1672 && heightPx == 941))
-        expectedWidthPx = widthPx
-        expectedHeightPx = heightPx
+    private fun renderBaseline(): MutableList<LearningExitAction> {
+        compose.activityRule.scenario.onActivity {
+            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            configureFocusedLearningWindow(it.window)
+        }
+        compose.waitUntil(5_000) {
+            compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        }
+        val display = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        expectedWidthPx = display.width
+        expectedHeightPx = display.height
+        display.recycle()
+        assertTrue("Use an ordinary landscape display", expectedWidthPx / density >= 640f && expectedHeightPx / density >= 320f)
         val actions = mutableListOf<LearningExitAction>()
         compose.setContent {
             RlTheme {
@@ -236,8 +186,8 @@ class LearningExitDialogBaselineSnapshotTest {
             assertEquals("Actual Dialog width, not a resized screenshot", expectedWidthPx, dialogWindow.decorView.width)
             assertEquals("Actual Dialog height, not a taller test host", expectedHeightPx, dialogWindow.decorView.height)
             val resources = dialogWindow.decorView.resources
-            assertEquals(320, resources.configuration.densityDpi)
-            assertEquals(2f, resources.displayMetrics.density, .001f)
+            assertEquals(compose.activity.resources.configuration.densityDpi, resources.configuration.densityDpi)
+            assertEquals(density, resources.displayMetrics.density, .001f)
             assertEquals("The Dialog must really use the original font scale", 1f, resources.configuration.fontScale, .001f)
         }
         val root = dialogRoot().fetchSemanticsNode().layoutInfo
@@ -260,7 +210,7 @@ class LearningExitDialogBaselineSnapshotTest {
         assertEquals(1, layouts.size)
         val layout = layouts.single()
         assertEquals(expected, layout.layoutInput.text.text)
-        assertEquals(2f, layout.layoutInput.density.density, .001f)
+        assertEquals(density, layout.layoutInput.density.density, .001f)
         assertEquals(1f, layout.layoutInput.density.fontScale, .001f)
         assertEquals("Keep the existing font token", expectedFontSp.sp, layout.layoutInput.style.fontSize)
         assertFalse(layout.multiParagraph.didExceedMaxLines)
@@ -307,10 +257,11 @@ class LearningExitDialogBaselineSnapshotTest {
         compose.onNodeWithTag(it.tag).fetchSemanticsNode().layoutInfo.coordinates.localToRoot(Offset.Zero)
     } + compose.onNodeWithText(string(R.string.learning_exit_page_title)).fetchSemanticsNode().layoutInfo.coordinates.localToRoot(Offset.Zero)
 
-    private fun captureIfRequested(snapshotLabel: String = "baseline", inspect: ((android.graphics.Bitmap) -> Unit)? = null) {
-        require(snapshotLabel in setOf("baseline", "1672-baseline"))
+    private fun captureIfRequested(inspect: ((android.graphics.Bitmap) -> Unit)? = null) {
+        val snapshotLabel = "${expectedWidthPx}x$expectedHeightPx"
         val phase = InstrumentationRegistry.getArguments().getString("learningExitBaselineSnapshot")
-        if (phase == null && inspect == null) return
+        val capturePractice = InstrumentationRegistry.getArguments().getString("capturePractice") == "true"
+        if (phase == null && inspect == null && !capturePractice) return
         if (phase != null) require(phase in setOf("before", "after"))
         compose.waitForIdle()
         assertBaselineWindow()
@@ -347,26 +298,27 @@ class LearningExitDialogBaselineSnapshotTest {
             }
             assertTrue("Reject a blank screenshot as evidence", inkSamples > 8)
             inspect?.invoke(bitmap)
+            if (capturePractice && inspect == null) {
+                val output = File(instrumentation.targetContext.cacheDir, "practice-28-exit.png")
+                output.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+            }
             if (phase != null) {
                 val folder = File(instrumentation.targetContext.getExternalFilesDir(null), "visual-qa")
                 check(folder.isDirectory || folder.mkdirs())
-                val output = File(folder, "31-learning-exit-$snapshotLabel-$phase.png")
+                val output = File(folder, "28-learning-exit-$snapshotLabel-$phase.png")
                 check(output.canonicalFile.parentFile == folder.canonicalFile)
                 output.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
             }
         } finally { bitmap.recycle() }
     }
 
-    private fun titleInkBounds(bitmap: android.graphics.Bitmap): Rect {
-        var left = 1200
-        var right = 600
-        var top = 170
-        var bottom = 40
+    private fun titleInkBounds(bitmap: android.graphics.Bitmap, heading: Rect): Rect {
+        var left = bitmap.width
+        var right = 0
+        var top = bitmap.height
+        var bottom = 0
         var samples = 0
-        // Fixed reference heading region only; the dark-blue predicate excludes its
-        // brown underline and the lighter actual business explanation. No threshold
-        // is derived from a desired geometry verdict.
-        for (y in 40 until 170) for (x in 600 until 1200) {
+        for (y in heading.top.toInt() until heading.bottom.toInt()) for (x in heading.left.toInt() until heading.right.toInt()) {
             val color = bitmap.getPixel(x, y)
             val red = android.graphics.Color.red(color)
             val green = android.graphics.Color.green(color)
@@ -397,10 +349,9 @@ class LearningExitDialogBaselineSnapshotTest {
             val green = android.graphics.Color.green(color)
             val blue = android.graphics.Color.blue(color)
             when (index) {
-                0 -> red < 160 && green < 175 && blue < 155 && green > blue
-                1 -> red < 145 && green < 170 && blue < 190 && blue > red + 5
-                2 -> red > 110 && red < 225 && green < 155 && blue < 140 && red > green + 35
-                else -> error("Only the three frozen-reference actions belong to this renderer")
+                0, 2 -> abs(red - 172) < 18 && abs(green - 80) < 18 && abs(blue - 55) < 18
+                1 -> abs(red - 183) < 14 && abs(green - 169) < 14 && abs(blue - 144) < 14
+                else -> error("Unknown learning-exit action")
             }
         }
         // Largest connected fill excludes disconnected white lettering, paper texture
@@ -443,7 +394,9 @@ class LearningExitDialogBaselineSnapshotTest {
                 largest = Rect((x0 + left).toFloat(), (y0 + top).toFloat(), (x0 + right).toFloat(), (y0 + bottom).toFloat())
             }
         }
-        assertTrue("Resolve a substantial connected painted action before judging geometry: action=$index pixels=$largestCount", largestCount > 1_000)
+        val fraction = largestCount.toFloat() / (width * height)
+        assertTrue("Connected fill or outline for action $index occupies $fraction of its touch area",
+            if (index == 0) fraction > .65f else fraction in 0.025f..0.12f)
         return largest
     }
 
@@ -456,8 +409,6 @@ class LearningExitDialogBaselineSnapshotTest {
     )
 
     private companion object {
-        const val WIDTH_PX = 1832
-        const val HEIGHT_PX = 859
         fun fits(box: Rect, clip: Rect) = box.top >= clip.top - 1f && box.bottom <= clip.bottom + 1f &&
             box.left >= clip.left - 1f && box.right <= clip.right + 1f
     }

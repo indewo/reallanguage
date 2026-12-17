@@ -29,28 +29,84 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.*
+import com.reallanguage.app.feature.settings.presentation.FirstStepsAction
+import com.reallanguage.app.feature.settings.presentation.FirstStepsInk
+import com.reallanguage.app.feature.settings.presentation.FirstStepsPaper
+import com.reallanguage.app.feature.settings.presentation.firstStepsIcon
+
+private const val StageCircle = "M2.6 12a9.4 9.4 0 1 0 18.8 0a9.4 9.4 0 1 0-18.8 0Z"
+private val StageDone = firstStepsIcon("Done", StageCircle + "M7.8 12l3 3 5.8-6")
+private val StageFailed = firstStepsIcon("Failed", StageCircle + "M12 7v6m0 3v.25")
+private val StageBook = firstStepsIcon("Book", "M12 7c-2-1.8-5-2.5-8-2v13c3-.6 6 .2 8 2 2-1.8 5-2.6 8-2V5c-3-.5-6 .2-8 2v13")
+private val StageTarget = firstStepsIcon("Target",
+    "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0ZM1 12h3m16 0h3M12 1v3m0 16v3")
 
 @Composable
 fun LearningTargetLoadingScreen(state: LearningTargetLoadingUiState, onAction: (LearningTargetLoadingAction) -> Unit) {
-    PaperProcessingScreen(
-        title = if (state.failed) "学习目标整理失败" else "正在整理学习目标",
-        stages = listOf(
-            ProcessPaperStage("分析重点句", Icons.Outlined.Description),
-            ProcessPaperStage("提取词汇与句式", Icons.Outlined.MenuBook),
-            ProcessPaperStage("整理学习目标", Icons.Outlined.GpsFixed),
-        ),
-        active = state.stage?.ordinal,
-        busy = state.processing,
-        error = when {
-            state.reconciliationRequired -> "费用待核对"
-            state.failed -> "未能完成整理"
-            else -> null
-        },
-        retryLabel = if (state.reconciliationRequired) "检查恢复状态" else "重试",
-        backLabel = "返回修改表达",
-        onRetry = { onAction(LearningTargetLoadingAction.RetryRequested) },
-        onBack = { onAction(LearningTargetLoadingAction.BackRequested) },
+    val stages = listOf(
+        ProcessPaperStage("分析重点句", Icons.Outlined.Description),
+        ProcessPaperStage("提取词汇与句式", StageBook),
+        ProcessPaperStage("整理学习目标", StageTarget),
     )
+    val active = state.stage?.ordinal
+    val failed = state.failed || state.reconciliationRequired
+    FirstStepsPaper(
+        title = if (failed) "学习目标整理失败" else "正在整理学习目标",
+        art = R.drawable.rl_processing_index_cards,
+        step = active?.plus(1) ?: 0,
+        total = stages.size,
+        footer = if (!failed) null else ({ u ->
+            FirstStepsAction("返回修改表达", u, { onAction(LearningTargetLoadingAction.BackRequested) },
+                back = true, enabled = !state.processing)
+            Spacer(Modifier.weight(1f))
+            Text(if (state.reconciliationRequired) "费用待核对" else "未能完成整理",
+                color = FirstStepsInk.Rust, fontSize = (u.value * 1.7f).coerceAtLeast(14f).sp)
+            FirstStepsAction(if (state.reconciliationRequired) "检查恢复状态" else "重试", u,
+                { onAction(LearningTargetLoadingAction.RetryRequested) }, enabled = !state.processing)
+        }),
+    ) { u ->
+        if (state.processing && active == null) {
+            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).size(20.dp)
+                .testTag("target-loading-spinner"), strokeWidth = 2.dp, color = FirstStepsInk.Rust)
+        }
+        stages.forEachIndexed { index, stage ->
+            if (index > 0) HorizontalDivider(thickness = .8.dp, color = FirstStepsInk.Rule)
+            val current = index == active
+            val done = active != null && (index < active || current && !state.processing && !failed)
+            val color = when {
+                done -> FirstStepsInk.Olive
+                current -> FirstStepsInk.Rust
+                else -> FirstStepsInk.Blue
+            }
+            val status = when {
+                done -> stage.completed
+                current && failed -> "未完成"
+                current && state.processing -> stage.working
+                else -> stage.pending
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = u * 7.6f).padding(horizontal = u * .3f, vertical = u * 1.3f),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 1.6f)) {
+                val icon = when {
+                    done -> StageDone
+                    current && failed -> StageFailed
+                    else -> stage.icon
+                }
+                val diameter = (u * 2.8f).coerceAtLeast(24.dp)
+                Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
+                    if (current && state.processing) {
+                        CircularProgressIndicator(Modifier.requiredSize(diameter * 1.24f).testTag("target-loading-spinner"),
+                            color = color, trackColor = color.copy(alpha = .18f), strokeWidth = 1.6.dp)
+                    }
+                    Icon(icon, null, Modifier.fillMaxSize(), tint = color)
+                }
+                val size = (u.value * 2.18f).coerceAtLeast(16f).sp
+                Text(stage.title, Modifier.weight(1f), fontSize = size, lineHeight = size * 1.45f,
+                    fontWeight = if (current) FontWeight.Bold else FontWeight.Medium)
+                val statusSize = (u.value * 1.75f).coerceAtLeast(15f).sp
+                Text(status, color = color, fontSize = statusSize, lineHeight = statusSize * 1.4f)
+            }
+        }
+    }
 }
 
 internal data class ProcessPaperStage(

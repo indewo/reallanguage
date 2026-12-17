@@ -2,8 +2,6 @@ package com.reallanguage.app.feature.learning.presentation
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
-import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -28,7 +26,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.reallanguage.app.R
 import com.reallanguage.app.core.app.configureFocusedLearningWindow
 import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.learning.domain.FixedLearningChapter
@@ -37,7 +34,6 @@ import com.reallanguage.app.feature.learning.domain.FixedSceneResponseTask
 import com.reallanguage.app.feature.learning.domain.SceneDialogueLine
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.min
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,9 +42,8 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Pure production-screen rendering, grounded in original 30 and the 1672 x 941 Graph capture.
+ * Production scene response sheet at 1672x941 and a short 2x font viewport.
  * Third-round fixed answers remain hidden. No Graph, account, database, audio or HTTP is used.
- * The image tag must be on the actual microphone Image, not its smaller decorative container.
  */
 class SceneResponseHeaderAndArtFitTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -67,54 +62,27 @@ class SceneResponseHeaderAndArtFitTest {
         render()
         val title = assertHeaderReadableAndDisjoint()
         assertEquals("The baseline title must remain one complete line", 1, title.layout.lineCount)
-        val canvas = canvasBounds()
-        assertTrue("Center the actual title on the canvas, not the space left after unequal side controls: " +
+        val canvas = compose.onNodeWithTag("learning-page-heading").fetchSemanticsNode().boundsInRoot
+        assertTrue("Center the actual title inside the cutout-safe heading: " +
             "title=${title.ink} canvas=$canvas",
             abs(title.ink.center.x - canvas.center.x) <= 4f)
         compose.onNodeWithText(HIDDEN_ANSWER).assertDoesNotExist()
     }
 
-    @Test fun referenceMicrophonePaintedBaseIsInsideTheRealBodyClipAtInitialScrollPosition() {
+    @Test fun sceneAndTranscriptFitSideBySideAtInitialScrollPosition() {
         render()
-        val image = compose.onNodeWithTag("scene-response-microphone-art", useUnmergedTree = true)
-            .assertIsDisplayed().fetchSemanticsNode()
-        val coordinates = image.layoutInfo.coordinates
+        val scene = textGeometry("At the end of a quiet afternoon.")
+        val prompt = textGeometry("AI · How did you feel?")
+        val label = textGeometry("本次转写")
+        val transcript = compose.onNodeWithTag("scene-transcript").assertIsDisplayed().fetchSemanticsNode()
+        val coordinates = transcript.layoutInfo.coordinates
         val origin = coordinates.localToRoot(Offset.Zero)
-        val visibleBody = compose.onNodeWithTag("scene-content-scroll-viewport")
+        val clip = compose.onNodeWithTag("scene-content-scroll-viewport")
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot.intersect(canvasBounds())
-        val actualImageClip = coordinates.findRootCoordinates()
-            .localBoundingBoxOf(coordinates, clipBounds = true).intersect(visibleBody)
-
-        // Match production Image's ContentScale.Fit and centered alignment using the real PNG.
-        // Transparent resource padding is not the microphone base; find its last painted row.
-        val bitmap = requireNotNull(BitmapFactory.decodeResource(
-            compose.activity.resources, R.drawable.rl_scene_response_microphone,
-            BitmapFactory.Options().apply { inScaled = false },
-        ))
-        val paintedBottom = try {
-            val row = IntArray(bitmap.width)
-            var lastPaintedRow = -1
-            for (y in bitmap.height - 1 downTo 0) {
-                bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
-                if (row.any { Color.alpha(it) > 0 }) {
-                    lastPaintedRow = y
-                    break
-                }
-            }
-            assertTrue("Use the real nonempty microphone artwork", lastPaintedRow >= 0)
-            val scale = min(coordinates.size.width.toFloat() / bitmap.width,
-                coordinates.size.height.toFloat() / bitmap.height)
-            assertTrue("The actual Image must retain a nonzero drawing area", scale > 0f)
-            val fittedTop = origin.y + (coordinates.size.height - bitmap.height * scale) / 2f
-            fittedTop + (lastPaintedRow + 1) * scale
-        } finally {
-            bitmap.recycle()
-        }
-        assertTrue("The microphone base may not be cut off by the real body scroll clip: " +
-            "paintedBottom=$paintedBottom imageOrigin=$origin imageSize=${coordinates.size} " +
-            "imageClip=$actualImageClip visibleBody=$visibleBody",
-            actualImageClip.height > 0f && paintedBottom <= actualImageClip.bottom + 1f &&
-                paintedBottom <= visibleBody.bottom + 1f)
+        val fullField = Rect(origin.x, origin.y, origin.x + coordinates.size.width, origin.y + coordinates.size.height)
+        assertTrue("Both columns and the complete transcript field must be visible without scrolling",
+            scene.ink.right < prompt.ink.left && prompt.ink.bottom < fullField.top &&
+                fits(fullField, clip) && fits(label.ink, fullField))
         compose.onNodeWithText("开始回应").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText(HIDDEN_ANSWER).assertDoesNotExist()
     }
@@ -165,7 +133,7 @@ class SceneResponseHeaderAndArtFitTest {
         val title = textGeometry(TITLE)
         val round = textGeometry(ROUND)
         val exit = textGeometry(EXIT)
-        assertEquals("Do not shrink the established title font", 21.sp, title.layout.layoutInput.style.fontSize)
+        assertEquals("Use the study sheet title size", 22.sp, title.layout.layoutInput.style.fontSize)
         val exitButton = compose.onNodeWithText(EXIT).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertFalse("Round text must not lie beneath the exit button: round=${round.ink} exit=$exitButton",
             overlaps(round.ink, exitButton))
@@ -190,7 +158,7 @@ class SceneResponseHeaderAndArtFitTest {
         val diagnostic = "text=$text node=${measuredNode.id} size=${coordinates.size} " +
             "origin=${coordinates.localToRoot(Offset.Zero)} bounds=${measuredNode.boundsInRoot} " +
             "align=${layout.layoutInput.style.textAlign} constraints=${layout.layoutInput.constraints}"
-        val origin = realParagraphOrigin(layout, coordinates.localToRoot(Offset.Zero),
+        val origin = sceneParagraphOrigin(layout, coordinates.localToRoot(Offset.Zero),
             coordinates.size.width, diagnostic)
         val clip = coordinates.findRootCoordinates().localBoundingBoxOf(coordinates, clipBounds = true)
             .intersect(canvasBounds())
@@ -200,36 +168,6 @@ class SceneResponseHeaderAndArtFitTest {
             glyphs.isNotEmpty() && glyphs.all { fits(it, clip) })
         return TextGeometry(layout, Rect(glyphs.minOf { it.left }, glyphs.minOf { it.top },
             glyphs.maxOf { it.right }, glyphs.maxOf { it.bottom }))
-    }
-
-    private fun realParagraphOrigin(
-        layout: TextLayoutResult,
-        nodeOrigin: Offset,
-        actualWidth: Int,
-        coordinates: String,
-    ): Offset {
-        val semanticWidth = layout.multiParagraph.width
-        if (abs(semanticWidth - actualWidth) <= 1f) return nodeOrigin
-        // Compose 1.11.4 reconstructs a MultiParagraph using the earlier constraints
-        // for semantics, while the actual Paragraph may use maxIntrinsicWidth. Thus
-        // didOverflowWidth alone does not prove clipping. Only resolve the verified
-        // single-line/intrinsic case; retain the actual node and ancestor clip bounds.
-        val left = layout.getLineLeft(0)
-        val right = layout.getLineRight(0)
-        val diagnostic = "semanticWidth=$semanticWidth actualWidth=$actualWidth size=${layout.size} " +
-            "intrinsic=${layout.multiParagraph.intrinsics.maxIntrinsicWidth} lines=${layout.lineCount} " +
-            "lineLeft=$left lineRight=$right; $coordinates"
-        assertTrue("Resolve the real drawn paragraph before a clipping verdict: $diagnostic",
-            layout.lineCount == 1 && layout.size.width == actualWidth && semanticWidth > actualWidth &&
-                ceil(layout.multiParagraph.intrinsics.maxIntrinsicWidth).toInt() == actualWidth)
-        // Start/Left glyphs already begin at the node origin. Their last painted
-        // glyph need not touch the measured right edge (rounding/letter spacing).
-        if (abs(left) <= 1f) return nodeOrigin
-        val offset = (semanticWidth - actualWidth) / 2f
-        assertTrue("Only the verified single-line Center semantic offset may be removed: $diagnostic",
-            layout.layoutInput.style.textAlign == TextAlign.Center &&
-                abs(left - offset) <= 1f && abs(right - (offset + actualWidth)) <= 1f)
-        return nodeOrigin - Offset(offset, 0f)
     }
 
     private fun layout(node: SemanticsNodeInteraction): TextLayoutResult {
@@ -252,4 +190,34 @@ class SceneResponseHeaderAndArtFitTest {
         fun overlaps(first: Rect, second: Rect) = first.left < second.right && first.right > second.left &&
             first.top < second.bottom && first.bottom > second.top
     }
+}
+
+internal fun sceneParagraphOrigin(
+    layout: TextLayoutResult,
+    nodeOrigin: Offset,
+    actualWidth: Int,
+    coordinates: String,
+): Offset {
+    val semanticWidth = layout.multiParagraph.width
+    if (abs(semanticWidth - actualWidth) <= 1f) return nodeOrigin
+    // Compose 1.11.4 reconstructs a MultiParagraph using the earlier constraints
+    // for semantics, while the actual Paragraph may use maxIntrinsicWidth. Thus
+    // didOverflowWidth alone does not prove clipping. Only resolve the verified
+    // single-line/intrinsic case; retain the actual node and ancestor clip bounds.
+    val left = layout.getLineLeft(0)
+    val right = layout.getLineRight(0)
+    val diagnostic = "semanticWidth=$semanticWidth actualWidth=$actualWidth size=${layout.size} " +
+        "intrinsic=${layout.multiParagraph.intrinsics.maxIntrinsicWidth} lines=${layout.lineCount} " +
+        "lineLeft=$left lineRight=$right; $coordinates"
+    assertTrue("Resolve the real drawn paragraph before a clipping verdict: $diagnostic",
+        layout.lineCount == 1 && layout.size.width == actualWidth && semanticWidth > actualWidth &&
+            ceil(layout.multiParagraph.intrinsics.maxIntrinsicWidth).toInt() == actualWidth)
+    // Start/Left glyphs already begin at the node origin. Their last painted
+    // glyph need not touch the measured right edge (rounding/letter spacing).
+    if (abs(left) <= 1f) return nodeOrigin
+    val offset = (semanticWidth - actualWidth) / 2f
+    assertTrue("Only the verified single-line Center semantic offset may be removed: $diagnostic",
+        layout.layoutInput.style.textAlign == TextAlign.Center &&
+            abs(left - offset) <= 1f && abs(right - (offset + actualWidth)) <= 1f)
+    return nodeOrigin - Offset(offset, 0f)
 }

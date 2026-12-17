@@ -195,6 +195,10 @@ internal fun LearningAction(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, primary: Boolean = false, color: Color = RlColor.ActionVivid,
 ) {
+    if (LocalSheetActions.current != null) {
+        SheetAction(text, onClick, modifier, enabled, primary)
+        return
+    }
     com.reallanguage.app.core.designsystem.EditorialCompactAction(
         text, onClick, modifier, enabled, primary, color)
 

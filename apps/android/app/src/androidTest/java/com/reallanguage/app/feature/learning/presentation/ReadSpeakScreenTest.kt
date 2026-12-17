@@ -119,11 +119,9 @@ class ReadSpeakScreenTest {
         composeRule.setContent { RlTheme { ReadSpeakScreen(state) {} } }
         composeRule.onNodeWithText("已读完").assertIsDisplayed()
         composeRule.onAllNodesWithText(READ_SPEAK_NO_AUDIO_COMPLETION_COPY).assertCountEquals(0)
-        composeRule.onNodeWithTag("learning-round-hole-strip").assertIsDisplayed()
-        val holes = composeRule.onNodeWithTag("learning-round-hole-strip").fetchSemanticsNode().boundsInRoot
-        assertEquals("The dedicated source ratio keeps every punched hole circular",
-            320f / 1536f, holes.width / holes.height, .02f)
-        composeRule.onNodeWithTag("learning-current-trailing-arrow").assertIsDisplayed()
+        assertStudySheetHoles(composeRule.onNodeWithTag("learning-round-hole-strip"))
+        composeRule.onNodeWithTag("read-speak-illustration").assertIsDisplayed()
+        composeRule.onNodeWithText("1 / 1").assertIsDisplayed()
     }
 }
 

@@ -2,12 +2,15 @@ package com.reallanguage.app.feature.learning.presentation
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.learning.domain.FixedLearningChapter
@@ -29,7 +32,7 @@ class AudioDictationScreenTest {
         val actions = mutableListOf<AudioDictationAction>()
         val state = AudioDictationUiState(FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "I felt calm.", "我很平静。", true))), "s1", input = "I felt", audioLooping = false, lockedHintItems = emptyList(), audioFailed = true)
         composeRule.setContent { RlTheme { AudioDictationScreen(state, actions::add) } }
-        assertOriginalLearningHoleRatio(composeRule.onNodeWithTag("learning-round-hole-strip"))
+        assertStudySheetHoles(composeRule.onNodeWithTag("learning-round-hole-strip"))
         composeRule.onNodeWithText(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(com.reallanguage.app.R.string.dictation_audio_failed)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("I felt").assertIsDisplayed()
         if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureVisualEvidence") == "true") {
@@ -71,7 +74,9 @@ class AudioDictationScreenTest {
             lockedHintItems = listOf("express oneself：表达自己"),
         )
         composeRule.setContent { RlTheme { AudioDictationScreen(state, actions::add) } }
-        composeRule.onNodeWithText("点击播放，听写当前句").assertIsDisplayed()
+        composeRule.onNodeWithText("我清楚地表达了自己。").assertIsDisplayed()
+        composeRule.onNodeWithText("I expressed myself clearly.").assertDoesNotExist()
+        composeRule.onNodeWithText("慢速播放中 · 共 2 遍").assertIsDisplayed()
         composeRule.onNodeWithTag("audio-dictation-loop-status").assertIsDisplayed()
         composeRule.onNodeWithTag("audio-dictation-input-panel").assertIsDisplayed()
         composeRule.onNodeWithText("请输入完整英文").assertIsDisplayed()
@@ -95,9 +100,12 @@ class AudioDictationScreenTest {
         composeRule.setContent { RlTheme { AudioDictationScreen(state) {} } }
 
         composeRule.onNodeWithTag("audio-dictation-hint-panel").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("本句已选学习内容").assertIsDisplayed()
-        composeRule.onNodeWithText("• go out shopping：出去购物").assertIsDisplayed()
-        composeRule.onNodeWithText("• two pieces of clothing：两件衣服").assertIsDisplayed()
+        composeRule.onNodeWithText("本句已选学习内容 · go out shopping：出去购物 · two pieces of clothing：两件衣服")
+            .assertIsDisplayed()
+        val hint = composeRule.onNodeWithTag("audio-dictation-hint-panel").fetchSemanticsNode().boundsInRoot
+        val field = composeRule.onNodeWithTag("audio-dictation-answer").fetchSemanticsNode().boundsInRoot
+        check(hint.bottom <= field.top)
+        composeRule.onNodeWithText("I went out shopping today.").assertDoesNotExist()
         composeRule.onNodeWithText("收起提示").assertIsDisplayed()
     }
 
@@ -136,12 +144,13 @@ class AudioDictationScreenTest {
                 }
             }
         }
-        composeRule.onNodeWithText("请输入完整英文").performScrollTo().performClick()
+        val editor = composeRule.onNodeWithTag("landscape-keyboard-editing-input")
+        composeRule.onNodeWithTag("audio-dictation-answer").performScrollTo().performTouchInput { click(center) }
         composeRule.waitUntil(5_000) {
-            composeRule.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+            composeRule.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true &&
+                editor.isDisplayed()
         }
-        val editor = composeRule.onNodeWithTag("landscape-keyboard-editing-input").assertIsDisplayed()
-        editor.performClick()
+        editor.assertIsDisplayed().performClick()
         editor.performTextReplacement(text)
         composeRule.waitUntil(5_000) { state.value.input == text }
         composeRule.waitForIdle()
@@ -156,7 +165,8 @@ class AudioDictationScreenTest {
         }
         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         composeRule.waitUntil(5_000) {
-            composeRule.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false
+            composeRule.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false &&
+                !editor.isDisplayed()
         }
         composeRule.onNodeWithText(text).assertIsDisplayed()
         composeRule.onNodeWithText("提交").assertIsDisplayed().performClick()

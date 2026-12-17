@@ -68,7 +68,8 @@ class AudioDictationViewModel(
             if (action == AudioDictationAction.BackRequested) viewModelScope.launch { effectChannel.send(AudioDictationEffect.ReturnToHandwriting) }
             return
         }
-        if (current.correct && action !in setOf(AudioDictationAction.BackRequested, AudioDictationAction.ContinueRequested)) return
+        // Completed answers are immutable. Playback and locked hints remain available for review.
+        if (current.correct && (action is AudioDictationAction.InputChanged || action == AudioDictationAction.SubmitRequested)) return
         when (action) {
             AudioDictationAction.AudioPlaybackFailed, AudioDictationAction.AudioPlaybackCompleted -> Unit
             AudioDictationAction.RegenerateAudioRequested -> if (current.audioFailed) mutableUiState.update {

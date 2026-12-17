@@ -1,11 +1,13 @@
 package com.reallanguage.app.feature.learning.presentation
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.Color
+import com.reallanguage.app.core.designsystem.RlFont
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import com.reallanguage.app.feature.learning.domain.ChapterArchiveSummary
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -13,10 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import com.reallanguage.app.core.designsystem.EditorialFont
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,150 +28,93 @@ import com.reallanguage.app.feature.learning.domain.ChapterResultSummaryItem
 
 @Composable
 fun ChapterResultScreen(state: ChapterResultUiState, onAction: (ChapterResultAction) -> Unit) {
-    LearningArchivePage(startFraction = .20f, endFraction = .11f) {
-        val compactFooter = maxWidth < 500.dp * LocalDensity.current.fontScale.coerceAtMost(1.5f)
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-              .testTag("chapter-result-scroll-viewport"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            LearningHeading(stringResource(R.string.chapter_result_title),
-                Modifier.testTag("chapter-result-heading-scroll"))
-            when {
-                state.archiving -> { CircularProgressIndicator(); Text(stringResource(R.string.chapter_result_archiving)) }
-                state.archiveFailed -> LearningPaper(Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.chapter_result_failed), color = RlColor.Error)
-                    LearningAction(stringResource(R.string.read_speak_retry), { onAction(ChapterResultAction.RetryArchiveRequested) }, primary = true)
-                }
-                state.summary != null -> {
-                    val summary = state.summary
-                    val needsPractice = summary.items.firstOrNull {
-                        it.completedCount < it.totalCount ||
-                            it.category == ChapterResultCategory.WRONG ||
-                            it.category == ChapterResultCategory.INCOMPLETE
+    val summary = state.summary
+    StudySheet(stringResource(R.string.chapter_result_title), onBack = null, onExit = null, progress = null,
+        footerModifier = Modifier.testTag("chapter-result-footer"), footer = {
+            if (!state.archiving) {
+                when {
+                    state.archiveFailed -> LearningAction(stringResource(R.string.read_speak_retry),
+                        { onAction(ChapterResultAction.RetryArchiveRequested) }, primary = true)
+                    summary?.hasNextChapter == true -> {
+                        LearningAction(stringResource(R.string.chapter_result_later), { onAction(ChapterResultAction.LearnLaterRequested) })
+                        LearningAction(stringResource(R.string.chapter_result_next_chapter),
+                            { onAction(ChapterResultAction.EnterNextChapterRequested) }, primary = true)
                     }
-                    val compactCompletedLayout = !summary.shortened && !summary.hasNextChapter &&
-                        needsPractice == null && summary.reinforcementItems.isEmpty()
-                    Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = RlColor.NoteAccent)
+                    summary != null -> LearningAction(stringResource(R.string.review_return_home),
+                        { onAction(ChapterResultAction.ReturnHomeRequested) }, primary = true)
+                }
+            }
+        }) {
+        val leftFraction = if (maxWidth < 540.dp) .38f else .32f
+        when {
+            state.archiving -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(color = Color(0xFF50664A))
+                Text(stringResource(R.string.chapter_result_archiving))
+            }
+            state.archiveFailed -> Text(stringResource(R.string.chapter_result_failed), Modifier.align(Alignment.Center),
+                color = RlColor.Error)
+            summary != null -> Row(Modifier.fillMaxSize().testTag("chapter-result-summary"),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.fillMaxHeight().fillMaxWidth(leftFraction)
+                    .padding(end = 16.dp).testTag("chapter-result-scroll-viewport").verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Icon(Icons.Outlined.CheckCircle, null, Modifier.size(19.dp), tint = Color(0xFF50664A))
                         Text(if (summary.shortened) "本次练习已归档" else "本章已完成并归档",
-                            color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                        Icon(Icons.Outlined.CheckCircle, null, tint = RlColor.Secondary)
+                            color = Color(0xFF50664A), fontFamily = EditorialFont.Serif, fontSize = 16.sp,
+                            lineHeight = 22.sp, fontWeight = FontWeight.Bold)
                     }
-                    // This archive has a 20% spine margin; its reference canvas leaves
-                    // 577dp of usable paper, still enough for two readable 278dp columns.
-                    // Keep them side by side there, but stack on phones or larger type.
-                    LearningTwoPane(Modifier.fillMaxWidth().testTag("chapter-result-summary"), leftWeight = .50f,
-                        minimumTwoPaneWidth = 500.dp,
-                        left = { pane -> Column(pane, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            summary.items.forEach { SummaryLedgerRow(it) }
-                        } },
-                        right = { pane -> Column(pane, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                          if (compactCompletedLayout) {
-                            LearningPaper(
-                                Modifier.fillMaxWidth().height(94.dp)
-                                    .testTag("chapter-result-reinforcement-paper"),
-                                PaddingValues(horizontal = 18.dp, vertical = 9.dp),
-                            ) {
-                                Row(
-                                    Modifier.fillMaxSize(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                ) {
-                                    LearningRibbon(
-                                        "本章已全部完成",
-                                        Modifier.widthIn(min = 142.dp, max = 190.dp)
-                                            .heightIn(min = 38.dp)
-                                            .testTag("chapter-result-complete-ribbon"),
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Image(
-                                        painterResource(R.drawable.rl_v73_learning_archive_seal),
-                                        null,
-                                        Modifier.width(58.dp).height(68.dp)
-                                            .testTag("chapter-result-complete-seal"),
-                                        contentScale = ContentScale.Fit,
-                                    )
-                                }
-                            }
-                            ChapterResultActions(
-                                summary = summary,
-                                onAction = onAction,
-                                modifier = Modifier.fillMaxWidth()
-                                    .testTag("chapter-result-footer"),
-                            )
-                          } else {
-                            LearningPaper(Modifier.fillMaxWidth().testTag("chapter-result-reinforcement-paper"), PaddingValues(22.dp)) {
-                              LearningRibbon(if (needsPractice == null) "本章已全部完成" else "需要继续巩固")
-                              if (summary.reinforcementItems.isNotEmpty()) {
-                                  summary.reinforcementItems.distinctBy { Triple(it.sentenceId, it.capabilityType, it.targetId) }.forEach { item ->
-                                      Column(Modifier.fillMaxWidth().testTag("chapter-reinforcement-${item.sentenceId}-${item.capabilityType}-${item.targetId}"),
-                                          verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                          Text(item.display, color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 18.sp, lineHeight = 25.sp)
-                                          item.explanationZh?.takeIf { it.isNotBlank() }?.let { Text(it, color = RlColor.Ink, fontSize = 15.sp, lineHeight = 22.sp) }
-                                          reinforcementCapabilityLabel(item.capabilityType)?.let { Text(stringResource(it), color = RlColor.TextSecondary, fontSize = 13.sp) }
-                                          HorizontalDivider(color = RlColor.Border)
-                                      }
-                                  }
-                              } else needsPractice?.let {
-                                  Text(it.labelZh, fontFamily = EditorialFont.Serif, fontSize = 18.sp)
-                                  Text(stringResource(R.string.chapter_result_count, it.completedCount, it.totalCount), color = RlColor.TextSecondary)
-                              }
-                            }
-                            Image(painterResource(R.drawable.rl_v73_learning_archive_seal), null,
-                                Modifier.align(Alignment.End).padding(end = 8.dp).height(112.dp).width(102.dp), contentScale = ContentScale.Fit)
-                          }
-                        } })
+                    summary.items.forEach { SummaryLedgerRow(it) }
                 }
+                VerticalDivider(color = RlColor.Border.copy(alpha = .6f))
+                ReviewItems(summary, Modifier.weight(1f).fillMaxHeight().padding(start = 22.dp))
             }
-          }
-          // The archive may contain arbitrarily many results. Only its body scrolls;
-          // the exit/next actions remain inside the safe viewport at every text size.
-          if (!state.archiving && !state.archiveFailed && state.summary != null) {
-            val summary = state.summary
-            val needsPractice = summary.items.any {
-                it.completedCount < it.totalCount ||
-                    it.category == ChapterResultCategory.WRONG ||
-                    it.category == ChapterResultCategory.INCOMPLETE
-            }
-            val actionsAlreadyBesideResults = !summary.hasNextChapter &&
-                !needsPractice && summary.reinforcementItems.isEmpty()
-            if (!actionsAlreadyBesideResults) {
-            Row(Modifier.fillMaxWidth(if (compactFooter) 1f else .55f)
-                .align(Alignment.End).testTag("chapter-result-footer"),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                ChapterResultActions(summary, onAction, Modifier.fillMaxWidth())
-            }
-            }
-          }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChapterResultActions(
-    summary: com.reallanguage.app.feature.learning.domain.ChapterArchiveSummary,
-    onAction: (ChapterResultAction) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (summary.hasNextChapter) {
-            LearningAction(
-                stringResource(R.string.chapter_result_later),
-                { onAction(ChapterResultAction.LearnLaterRequested) },
-                Modifier.weight(1f),
-            )
-            LearningAction(
-                stringResource(R.string.chapter_result_next_chapter),
-                { onAction(ChapterResultAction.EnterNextChapterRequested) },
-                Modifier.weight(1f),
-                primary = true,
-            )
+private fun ReviewItems(summary: ChapterArchiveSummary, modifier: Modifier) {
+    // One sentence can need several skills. Keep each sense and each source sentence distinct.
+    val groups = summary.reinforcementItems.distinctBy { Triple(it.sentenceId, it.capabilityType, it.targetId) }
+        .groupBy { Triple(it.sentenceId, it.display, it.explanationZh) }
+    val pending = summary.items.filter { it.completedCount < it.totalCount ||
+        it.category == ChapterResultCategory.WRONG || it.category == ChapterResultCategory.INCOMPLETE }
+    Column(modifier.testTag("chapter-result-reinforcement-paper").verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically)) {
+        if (groups.isEmpty() && pending.isEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                StudyLabel(if (summary.shortened) "本次练习已结束" else "本章已全部完成",
+                    Modifier.widthIn(max = 190.dp).testTag("chapter-result-complete-ribbon"))
+                Image(painterResource(R.drawable.rl_v73_learning_archive_seal), null,
+                    Modifier.width(58.dp).height(68.dp).testTag("chapter-result-complete-seal"), contentScale = ContentScale.Fit)
+            }
         } else {
-            LearningAction(
-                stringResource(R.string.review_return_home),
-                { onAction(ChapterResultAction.ReturnHomeRequested) },
-                Modifier.fillMaxWidth(),
-                primary = true,
-            )
+            Text("需要继续巩固", color = Color(0xFF435F77), fontFamily = EditorialFont.Serif,
+                fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp)
+            if (groups.isEmpty()) pending.forEach { Text(it.labelZh, fontSize = 18.sp, color = RlColor.Ink) }
+            groups.values.forEachIndexed { index, abilities ->
+                val item = abilities.first()
+                if (index > 0) HorizontalDivider(color = RlColor.Border.copy(alpha = .55f))
+                Column(Modifier.fillMaxWidth().testTag("chapter-reinforcement-group-${item.sentenceId}-${item.targetId}"),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(item.display, color = RlColor.Ink, fontFamily = RlFont.Brand, fontWeight = FontWeight.Medium, fontSize = 18.sp, lineHeight = 25.sp)
+                    item.explanationZh?.takeIf(String::isNotBlank)?.let {
+                        Text(it, color = RlColor.TextSecondary, fontSize = 15.sp, lineHeight = 22.sp)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        abilities.forEach { ability ->
+                            reinforcementCapabilityLabel(ability.capabilityType)?.let {
+                                Text(stringResource(it), Modifier.testTag("chapter-reinforcement-${ability.sentenceId}-${ability.capabilityType}-${ability.targetId}"),
+                                    color = Color(0xFF50664A), fontSize = 13.sp, lineHeight = 19.sp)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -188,25 +131,15 @@ private fun reinforcementCapabilityLabel(capability: String): Int? = when (capab
 
 @Composable
 private fun SummaryLedgerRow(item: ChapterResultSummaryItem) {
-    val (icon, color) = when (item.category) {
-        // Historical rows can explicitly identify writing/speaking in their saved
-        // label. Generic "整句能力" is not split or assigned invented capability data.
-        ChapterResultCategory.SENTENCE -> when (item.labelZh.trim()) {
-            "整句会说", "整句口述", "整句口语" -> Icons.Outlined.Mic to RlColor.Secondary
-            "整句会写", "整句书写" -> Icons.Outlined.EditNote to RlColor.Secondary
-            else -> Icons.AutoMirrored.Outlined.MenuBook to RlColor.Secondary
-        }
-        ChapterResultCategory.MEANING -> Icons.AutoMirrored.Outlined.MenuBook to RlColor.NoteAccent
-        ChapterResultCategory.PATTERN -> Icons.Outlined.TaskAlt to RlColor.ActionVivid
-        ChapterResultCategory.CORRECTION -> Icons.Outlined.CheckCircle to RlColor.TextSecondary
-        ChapterResultCategory.WRONG, ChapterResultCategory.INCOMPLETE -> Icons.Outlined.Mic to RlColor.Primary
-    }
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 4.dp)
-        .testTag("chapter-result-ledger-${item.category.name}"), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LearningSeal(icon, color)
-        Text(item.labelZh, Modifier.weight(1f), color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 16.sp, lineHeight = 22.sp)
-        Text(if (item.category == ChapterResultCategory.CORRECTION) "${item.totalCount} 次" else "${item.completedCount} / ${item.totalCount}",
-            color = if (item.completedCount == item.totalCount) RlColor.ActionVivid else RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 19.sp)
+    val countOnly = item.category == ChapterResultCategory.WRONG || item.category == ChapterResultCategory.INCOMPLETE
+    val ink = if (countOnly) RlColor.ActionVivid else RlColor.Ink
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("chapter-result-ledger-${item.category.name}"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(item.labelZh, Modifier.weight(1f), color = ink, fontFamily = EditorialFont.Serif, fontSize = 15.sp, lineHeight = 21.sp)
+        Text(when {
+            item.category == ChapterResultCategory.CORRECTION -> "${item.totalCount} 次"
+            countOnly -> "${item.totalCount} 项"
+            else -> "${item.completedCount} / ${item.totalCount}"
+        }, color = ink, fontFamily = EditorialFont.Serif, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
     }
 }

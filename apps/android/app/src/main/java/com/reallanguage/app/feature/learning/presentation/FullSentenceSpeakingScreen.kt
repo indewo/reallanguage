@@ -4,6 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -158,12 +161,12 @@ fun FullSentenceSpeakingScreen(
 @Composable
 private fun RetellStage(mode: String, round: String?, modifier: Modifier) {
     Box(modifier.testTag("full-sentence-attempt-module")) {
-        RetellIllustration(mode, round, Modifier.fillMaxSize().testTag("full-sentence-attempt"))
+        StudyIllustration(R.drawable.rl_practice_mic, mode, Modifier.fillMaxSize().testTag("full-sentence-attempt"), round)
     }
 }
 
 @Composable
-private fun RetellProgress(progress: StudyProgressState, narrow: Boolean, modifier: Modifier) {
+internal fun RetellProgress(progress: StudyProgressState, narrow: Boolean, modifier: Modifier) {
     val phase = progress.phaseLabel.substringAfterLast('·').trim()
     val numbers = "${progress.position} / ${progress.count} 步"
     Column(modifier.testTag("study-progress"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -463,7 +466,7 @@ private fun RetellControls(
 }
 
 @Composable
-private fun RetellButton(
+internal fun RetellButton(
     label: String,
     modifier: Modifier,
     primary: Boolean = false,
@@ -475,9 +478,12 @@ private fun RetellButton(
     val ink = if (!enabled) RlColor.TextSecondary else if (primary) Color.White else RlColor.Ink
     val fill = if (!enabled) RlColor.DisabledContainer else if (primary) RetellRust else Color(0x60FFFAF1)
     val showIcon = LocalDensity.current.fontScale <= 1.16f
-    Box(modifier.heightIn(min = 48.dp).clickable(enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).background(fill, shape)
+    val touch = remember { MutableInteractionSource() }
+    // Keep the larger touch target while clipping feedback to the painted button.
+    Box(modifier.heightIn(min = 48.dp).clickable(touch, indication = null, enabled = enabled,
+        role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(shape).background(fill)
+            .indication(touch, ripple())
             .border(1.dp, if (primary && enabled) RetellRust else Color(0xFFB7A990), shape)
             .padding(horizontal = 5.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -73,6 +73,44 @@ describe("LocalOpenAiMeteredProvider", () => {
     expect(request.instructions).toContain("Resolve a missing subject from the surrounding requests and replies");
     expect(request.instructions).toContain("If the actor is unresolved, use wording that leaves it open");
   });
+  it.each([
+    ["responses", false],
+    ["responses", true],
+    ["chat", false],
+    ["chat", true],
+  ] as const)("keeps both speakers and bilingual intent aligned for pattern practice (%s, repair=%s)", async (mode, repair) => {
+    vi.stubEnv("OPENAI_TEXT_API_MODE", mode);
+    try {
+      const chat = mode === "chat";
+      const payload = chat ? { choices: [{ message: { content: "{}" } }] } : { output_text: "{}" };
+      const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(payload)));
+      const input = { patternId: "p1", ...(repair ? { qualityCorrection: true } : {}) };
+      await new OpenAiLocalClient("isolated-test", "test-model", fetcher)
+        .generateJson("PATTERN_PRACTICE_GENERATION_V1", input);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      const request = JSON.parse(String(fetcher.mock.calls[0]![1].body));
+      const instructions = chat ? request.messages[0].content : request.instructions;
+      expect(JSON.parse(chat ? request.messages[1].content : request.input).input).toEqual(input);
+      expect(instructions).toContain(repair ? "Create exactly one new bilingual exchange" : "Create 1 to 5");
+      expect(instructions).toContain("Do not repeat the original scene");
+      expect(instructions).toContain("aiPromptEn must be the other person's direct speech to the learner");
+      expect(instructions).toContain("aiPromptEn MUST NOT use the target structure or a filled version of it");
+      expect(instructions).toContain("targetResponseEn is the learner's immediate reply");
+      expect(instructions).toContain("MUST use the supplied structure with its slots filled naturally");
+      expect(instructions).toContain("the learner makes the request or asks the question in targetResponseEn");
+      expect(instructions).toContain("opens with a short declarative statement in aiPromptEn");
+      expect(instructions).toContain("Check targetResponseEn alone against structure");
+      expect(instructions).not.toContain("with a short, open question");
+      expect(instructions).toContain("who acts and who receives the action");
+      expect(instructions).toContain("active and passive voice");
+      expect(instructions).toContain("who asks whom to act");
+      expect(instructions).toContain("A must NOT speak B's problem in the first person");
+      expect(instructions).toContain("preserve the subject and ownership of each clause");
+      expect(instructions).toContain("sceneZh, aiPromptEn, targetResponseEn and targetResponseZh");
+      expect(instructions).toContain("same situation, roles and communicative intent");
+      expect(instructions).toContain("NOT_NATURALLY_VERIFIABLE");
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("requests a translation for every server-owned sentence key", async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ output_text: "{}" })));
     await new OpenAiLocalClient("isolated-test", "test-model", fetcher)

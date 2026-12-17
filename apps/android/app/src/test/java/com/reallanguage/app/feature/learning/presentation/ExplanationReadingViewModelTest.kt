@@ -77,6 +77,37 @@ class ExplanationReadingViewModelTest {
     @Test fun noLockedSubjectDoesNotPretendTheFirstWordIsTheTeachingSubject() {
         assertNull(ExplanationReadingUiState(chapter, "s1", "基础讲解", expressions = listOf(SelectableExpression("x1", "Okay", 0, 4))).cardSubject())
     }
+    @Test fun tappingSelectedWordAgainRestoresTheBaseExplanationWithoutAnotherRequest() = runTest(dispatcher) {
+        var requests = 0
+        var saved: Map<String, String>? = null
+        val store = object : com.reallanguage.app.feature.learning.domain.LearningProgressStore {
+            override suspend fun read() = saved
+            override suspend fun write(values: Map<String, String>): Boolean {
+                saved = values
+                return true
+            }
+        }
+        val source = provider(expression = { id ->
+            requests++
+            ExplanationContentResult.ExpressionReady(ExpressionExplanation(id, "表达"))
+        })
+        val model = createViewModel(source, store)
+        advanceUntilIdle()
+        val original = model.uiState.value.baseExplanationZh
+        model.onAction(ExplanationReadingAction.ExpressionRequested("x1"))
+        advanceUntilIdle()
+        assertEquals("x1", model.uiState.value.activeExpressionId)
+        model.onAction(ExplanationReadingAction.ExpressionRequested("x1"))
+        advanceUntilIdle()
+        assertNull(model.uiState.value.selectedExpression)
+        assertFalse(model.uiState.value.audioPlaying)
+        val restored = createViewModel(source, store)
+        advanceUntilIdle()
+        assertNull(restored.uiState.value.activeExpressionId)
+        assertNull(restored.uiState.value.selectedExpression)
+        assertEquals(original, restored.uiState.value.baseExplanationZh)
+        assertEquals(1, requests)
+    }
     @Test fun retryingUnderstoodSaveResumesTheRequestedReadSpeakTransition() = runTest {
         var writable = true
         val store = object : com.reallanguage.app.feature.learning.domain.LearningProgressStore {

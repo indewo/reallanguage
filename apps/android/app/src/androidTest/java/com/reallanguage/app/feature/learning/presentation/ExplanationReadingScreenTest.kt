@@ -65,7 +65,7 @@ class ExplanationReadingScreenTest {
         )), "s", "整句基础讲解必须继续保留。", currentIncrementalHint = "本轮只注意 felt 的读音。",
             expressions = listOf(SelectableExpression("x", "calm", 7, 11)), selectedExpression = details)
         composeRule.setContent { RlTheme { ExplanationReadingScreen(state, {}) } }
-        assertOriginalLearningHoleRatio(composeRule.onNodeWithTag("learning-round-hole-strip"))
+        assertStudySheetHoles(composeRule.onNodeWithTag("learning-round-hole-strip"))
         listOf("平静的", "形容人在当前情境中不紧张。", "stay calm：保持冷静", "She stayed calm.", "她保持冷静。")
             .forEach(::assertVisibleOrScrollTo)
         // The selected word owns the detail pane; do not duplicate the whole-sentence explanation below it.
@@ -103,9 +103,9 @@ class ExplanationReadingScreenTest {
             })
         } } }
         composeRule.onNodeWithText("会了").assertIsDisplayed().performClick()
-        assertVisibleOrScrollTo("用法说明")
-        val visibleHeight = composeRule.onNodeWithText("用法说明").fetchSemanticsNode().boundsInRoot.height
-        composeRule.onNodeWithText("用法说明").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { getLayout ->
+        assertVisibleOrScrollTo("用法")
+        val visibleHeight = composeRule.onNodeWithText("用法").fetchSemanticsNode().boundsInRoot.height
+        composeRule.onNodeWithText("用法").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { getLayout ->
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             org.junit.Assert.assertTrue(getLayout(layouts))
             org.junit.Assert.assertTrue("The content viewport must show a complete text row, not a sliver", layouts.all { it.size.height <= visibleHeight + 1f })
@@ -119,7 +119,7 @@ class ExplanationReadingScreenTest {
         org.junit.Assert.assertEquals(1, actions.size)
     }
 
-    @Test fun shortExplanationKeepsPageAndModuleFixedAndPinsStyledAssessmentToCardCorner() {
+    @Test fun shortExplanationKeepsPageAndModuleFixedWithAssessmentInsideTheBlueCard() {
         val state = ExplanationReadingUiState(FixedLearningChapter("c", 1, listOf(
             FixedLearningSentence("s", "It's a beautiful day today.", "今天是美好的一天。", true),
         )), "s", "这句是很自然的日常说法。", expressions = listOf(
@@ -153,7 +153,9 @@ class ExplanationReadingScreenTest {
         val action = composeRule.onNodeWithTag("expression_assessment_action", useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         org.junit.Assert.assertTrue("assessment must be anchored at the expression card's right edge", card.right - action.right <= 2f)
-        org.junit.Assert.assertTrue("assessment must be anchored at the expression card's bottom edge", card.bottom - action.bottom <= 2f)
+        val meaning = composeRule.onNodeWithTag("explanation_expression_card_meaning").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("The control must sit under the meaning, inside the card", action.top >= meaning.bottom &&
+            action.bottom <= card.bottom + 1f && action.left >= card.left - 1f)
     }
 
     @Test fun onlyOverflowingExplanationGetsAnInternalStyledScrollWindow() {
@@ -255,16 +257,19 @@ class ExplanationReadingScreenTest {
             FixedLearningSentence("s", "I studied at the library today.", "我今天在图书馆学习。", true),
         )), "s", "说明", expressions = emptyList(), audioPlaying = false)
         composeRule.setContent { RlTheme { Box(Modifier.size(820.dp, 340.dp)) {
-            ExplanationReadingScreen(state, {})
+            androidx.compose.runtime.CompositionLocalProvider(LocalLearningExitAction provides {}) {
+                ExplanationReadingScreen(state, {})
+            }
         } } }
 
-        val back = composeRule.onNodeWithText("返回").fetchSemanticsNode().boundsInRoot
+        val back = composeRule.onNodeWithText("上一步").fetchSemanticsNode().boundsInRoot
+        composeRule.onNodeWithText("退出学习").assertIsDisplayed()
         val audio = composeRule.onNodeWithTag("explanation_audio_toggle").fetchSemanticsNode().boundsInRoot
         val understood = composeRule.onNodeWithTag("explanation_understood").fetchSemanticsNode().boundsInRoot
         val focus = composeRule.onNodeWithTag("learning-focus-s").fetchSemanticsNode().boundsInRoot
-        org.junit.Assert.assertEquals(back.top, audio.top, 1f)
+        org.junit.Assert.assertEquals(back.center.y, audio.center.y, 1f)
         org.junit.Assert.assertEquals(audio.top, understood.top, 1f)
-        org.junit.Assert.assertEquals(back.height, audio.height, 1f)
+        org.junit.Assert.assertTrue(back.left < audio.left && back.right < audio.left)
         org.junit.Assert.assertEquals(audio.height, understood.height, 1f)
         org.junit.Assert.assertTrue("The active sentence must not remain a flat strip", focus.height >= 52f)
         composeRule.onAllNodesWithText("继续朗读").assertCountEquals(0)

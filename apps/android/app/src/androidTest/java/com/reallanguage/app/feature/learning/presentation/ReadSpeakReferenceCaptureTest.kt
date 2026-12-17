@@ -65,7 +65,7 @@ class ReadSpeakReferenceCaptureTest {
         val origin = coordinates.localToRoot(androidx.compose.ui.geometry.Offset.Zero)
         val x = (origin.x + coordinates.size.width / 2f).toInt()
         val gapX = (origin.x + coordinates.size.width + 2f).toInt()
-        val y = (origin.y - 4f).toInt() // Actual word padding, above the glyph ink.
+        val y = (origin.y + coordinates.size.height * .88f).toInt() // The marker now runs under the lower part of each word.
         val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         try {
             val selected = bitmap.getPixel(x, y)
@@ -187,8 +187,8 @@ class ReadSpeakReferenceCaptureTest {
         // This deliberately does not reproduce the original bitmap's lower whole-sentence repeat.
         compose.onAllNodes(hasText(current.textEn, substring = true) and
             !hasAnyAncestor(hasTestTag(focusTag)), useUnmergedTree = true).assertCountEquals(0)
-        val lower = compose.onNodeWithTag("learning-module-paper", useUnmergedTree = true)
-        assertFalse(textIn(lower.fetchSemanticsNode()).joinToString(" ").contains(current.textEn))
+        val status = compose.onNodeWithTag("read_speak_status", useUnmergedTree = true)
+        assertFalse(textIn(status.fetchSemanticsNode()).joinToString(" ").contains(current.textEn))
         compose.runOnIdle { assertTrue("Display setup cannot start any learning action", actions.isEmpty()) }
 
         instrumentation.uiAutomation.waitForIdle(200, 5_000)

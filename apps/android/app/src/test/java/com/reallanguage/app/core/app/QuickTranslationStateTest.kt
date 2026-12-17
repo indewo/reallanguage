@@ -115,6 +115,45 @@ class QuickTranslationStateTest {
         assertSame(route, formationPreviousRoute(adjusted))
     }
 
+    @Test fun repeatedStudyResumesTheExistingChapterAndNeverCreatesAnotherDraft() {
+        val study = requireNotNull(passages(sentence).translationResult(route).study)
+        assertSame(study, study.translationDestination { null })
+        val active = TranslationChapter("chapter", false, "LR-06", "retell")
+        assertEquals(HomeDiaryRoute.ResumeLearning("chapter", "LR-06", "retell"),
+            study.translationDestination { source -> active.takeIf { source == study.sourceEntryId } })
+        assertThrows(IllegalStateException::class.java) {
+            study.translationDestination { error("unavailable") }
+        }
+    }
+
+    @Test fun eachArchivedAttemptHasOneStableSuccessorEvenAfterRecoveringAnUnfinishedStudy() {
+        val original = requireNotNull(passages(sentence).translationResult(route).study)
+        val fixed = mutableMapOf<String, TranslationChapter>()
+        val sourceIds = mutableSetOf(original.sourceEntryId)
+        val commands = mutableSetOf(learningTargetExtractionCommandId(original))
+        var next = original
+        repeat(3) { index ->
+            val chapter = TranslationChapter("chapter-$index", false, "LR-01", "entry")
+            fixed[next.sourceEntryId] = chapter
+            assertEquals(HomeDiaryRoute.ResumeLearning(chapter.chapterId, "LR-01", "entry"),
+                original.translationDestination(fixed::get))
+            fixed[next.sourceEntryId] = chapter.copy(archived = true)
+            next = original.translationDestination(fixed::get) as HomeDiaryRoute.LearningTargets
+            assertTrue(sourceIds.add(next.sourceEntryId))
+            assertTrue(commands.add(learningTargetExtractionCommandId(next)))
+            assertEquals(original.copy(sourceEntryId = next.sourceEntryId), next)
+            assertEquals(next, original.translationDestination(fixed::get))
+            val snapshot = requireNotNull(next.toFormationRecoverySnapshot(1, pair.chinese))
+            val reopened = requireNotNull(snapshot.toFormationRecoveryRoute()).route as HomeDiaryRoute.LearningTargets
+            val desk = QuickTranslationState()
+            desk.restore(formationPreviousRoute(reopened) as HomeDiaryRoute.QuickTranslation)
+            assertEquals(pair, desk.result?.pair)
+            val restored = requireNotNull(desk.result?.study)
+            assertEquals(next.sourceEntryId, restored.sourceEntryId)
+            assertSame(restored, restored.translationDestination(fixed::get))
+        }
+    }
+
     @Test fun unfinishedSentenceReturnsToTranslationWithoutOverwritingANewDraft() {
         val study = requireNotNull(passages(sentence).translationResult(route).study)
         val snapshot = requireNotNull(study.toFormationRecoverySnapshot(1, pair.chinese))

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import com.reallanguage.app.core.app.configureFocusedLearningWindow
 import com.reallanguage.app.core.designsystem.RlPaperBackground
 import com.reallanguage.app.core.designsystem.RlTheme
@@ -56,16 +57,19 @@ class HandwritingCopyScreenTest {
             currentFocusSentenceId = "s1",
         )
         composeRule.setContent { RlTheme { RlPaperBackground { HandwritingCopyScreen(state, actions::add) } } }
-        assertOriginalLearningHoleRatio(composeRule.onNodeWithTag("learning-round-hole-strip"))
+        assertStudySheetHoles(composeRule.onNodeWithTag("learning-round-hole-strip"))
         composeRule.onNodeWithTag("handwriting-workspace").assertIsDisplayed()
         composeRule.onNodeWithTag("handwriting-canvas").assertIsDisplayed()
-        composeRule.onNodeWithText("第1次\n至少2次").assertIsDisplayed()
+        composeRule.onNodeWithText("第 1 次 · 至少 2 次").assertIsDisplayed()
+        composeRule.onNodeWithTag("handwriting-finish").assertIsNotEnabled()
         val statusLayout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         composeRule.onNodeWithTag("handwriting-attempt-status").performSemanticsAction(
             androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult,
         ) { check(it(statusLayout)) }
         captureFixtureIfRequested("count-layout")
-        check(statusLayout.single().lineCount == 2 && !statusLayout.single().hasVisualOverflow) { "Attempt label: lines=${statusLayout.single().lineCount}, size=${statusLayout.single().size}, paragraph=${statusLayout.single().multiParagraph.width}x${statusLayout.single().multiParagraph.height}, widthOverflow=${statusLayout.single().didOverflowWidth}, heightOverflow=${statusLayout.single().didOverflowHeight}" }
+        check(statusLayout.single().lineCount == 1 && !statusLayout.single().hasVisualOverflow) {
+            "Attempt count should fit on one line: ${statusLayout.single().size}"
+        }
         val instruction = composeRule.onNodeWithTag("handwriting-instruction-note").fetchSemanticsNode().boundsInRoot
         val status = composeRule.onNodeWithTag("handwriting-attempt-status-container").fetchSemanticsNode().boundsInRoot
         check(status.top > instruction.bottom) {
@@ -93,8 +97,10 @@ class HandwritingCopyScreenTest {
         captureFixtureIfRequested("edge-stroke")
         composeRule.onNodeWithTag("handwriting-clear").assertIsEnabled().performClick()
         composeRule.onNodeWithTag("handwriting-clear").assertIsNotEnabled()
+        composeRule.onNodeWithTag("handwriting-finish").assertIsNotEnabled()
+        writeStroke()
         composeRule.onNodeWithText("我已写完").assertIsDisplayed().performClick()
-        assert(actions == listOf(HandwritingCopyAction.WrittenFinished))
+        org.junit.Assert.assertEquals(listOf(HandwritingCopyAction.WrittenFinished), actions)
     }
 
     @Test
@@ -113,15 +119,18 @@ class HandwritingCopyScreenTest {
             RlTheme { RlPaperBackground { HandwritingCopyScreen(state, model::onAction) } }
         }
         composeRule.onNodeWithText(longSentence).assertIsDisplayed()
-        composeRule.onNodeWithText("第1次\n至少2次").assertIsDisplayed()
+        composeRule.onNodeWithText("第 1 次 · 至少 2 次").assertIsDisplayed()
         composeRule.onNodeWithTag("handwriting-clear").assertIsNotEnabled()
+        writeStroke()
         composeRule.onNodeWithText("我已写完").performClick()
-        composeRule.onNodeWithText("第2次\n至少2次").assertIsDisplayed()
+        composeRule.onNodeWithText("第 2 次 · 至少 2 次").assertIsDisplayed()
         composeRule.onNodeWithTag("handwriting-clear").assertIsNotEnabled()
+        composeRule.onNodeWithTag("handwriting-finish").assertIsNotEnabled()
+        writeStroke()
         composeRule.onNodeWithText("我已写完").performClick()
-        composeRule.onNodeWithText("已完成2次\n至少2次").assertIsDisplayed()
+        composeRule.onNodeWithText("已完成 2 次").assertIsDisplayed()
         composeRule.onNodeWithText("再抄一遍").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("第3次\n至少2次").assertIsDisplayed()
+        composeRule.onNodeWithText("第 3 次 · 至少 2 次").assertIsDisplayed()
         composeRule.onNodeWithTag("handwriting-clear").assertIsNotEnabled()
         composeRule.onNodeWithText("我已写完").assertIsDisplayed()
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
@@ -131,6 +140,13 @@ class HandwritingCopyScreenTest {
             }
             bitmap.recycle()
         }
+    }
+
+    private fun writeStroke() {
+        composeRule.onNodeWithTag("handwriting-canvas").performTouchInput {
+            swipe(centerLeft + Offset(10f, 0f), center, durationMillis = 200)
+        }
+        composeRule.onNodeWithTag("handwriting-finish").assertIsEnabled()
     }
 
     private fun captureFixtureIfRequested(suffix: String) {

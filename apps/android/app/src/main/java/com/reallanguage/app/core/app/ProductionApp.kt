@@ -371,6 +371,7 @@ import com.reallanguage.app.feature.learning.presentation.PatternSpeakingAction
 import com.reallanguage.app.feature.learning.presentation.PatternSpeakingEffect
 import com.reallanguage.app.feature.learning.presentation.PatternSpeakingScreen
 import com.reallanguage.app.feature.learning.presentation.PatternSpeakingViewModel
+import com.reallanguage.app.feature.learning.presentation.promptExample
 import com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore
 import com.reallanguage.app.feature.learning.domain.withSavedExpression
 import com.reallanguage.app.feature.learning.presentation.CompleteWritingEffect
@@ -1837,7 +1838,8 @@ internal fun HomeProductionFlow(
                             crossesStudyPhase(module, nextModule))) {
                         val fullPlan = finishedChapter && !skipped && !studyPlans.hasSkipped(chapter.chapterId) &&
                             studyModules.containsAll(chapterModules.filter { it != "LR-07" || patternFocuses.isNotEmpty() })
-                        if (route === from) milestone = StudyMilestone(module, destination, fullPlan)
+                        if (route === from) milestone = StudyMilestone(module, destination, fullPlan,
+                            chapter.sentences.firstOrNull { it.sentenceId == focus })
                     } else if (openStudyDestination(from, destination)) {
                         if (previousStudyPages.lastOrNull() !== from) previousStudyPages.add(from)
                     }
@@ -2217,7 +2219,16 @@ internal fun HomeProductionFlow(
                     onBook = { pattern ->
                         route = if (pattern) HomeDiaryRoute.PatternBook else HomeDiaryRoute.VocabularyBook
                     },
-                    onStudy = { progress.navigate(it) },
+                    onStudy = { destination ->
+                        // A lookup may finish after a tab switch or a second click on the still-visible desk.
+                        if (route === current && (translationSelected || current is HomeDiaryRoute.QuickTranslation)) {
+                            if (destination is HomeDiaryRoute.ResumeLearning) {
+                                previousStudyPages.clear()
+                                learningRootReturnRoute = current
+                            }
+                            progress.navigate(destination)
+                        }
+                    },
                 )
             } else HomeScreen(homeState, onAction = onHomeAction)
         }
@@ -4384,12 +4395,7 @@ private fun ReviewSceneAbilityRoute(
         pendingCapturePermit = null
         if (granted && permit?.invoke() == true && capturePolicy.isAllowed()) response.onAction(SceneResponseAction.StartRequested)
     }
-    LaunchedEffect(state.taskIndex, state.roundIndex, state.audioMuted, state.tasks) {
-        if (state.audioMuted || state.recording || state.submitting || state.transcribing) speaker.stop() else state.currentTask?.let { task ->
-            val prompt = buildList { task.backgroundEn?.let(::add); addAll(task.contextLines.map { it.textEn }) }.joinToString(" ")
-            if (prompt.isNotBlank()) speaker.start(prompt, speechRate = 0.9f)
-        }
-    }
+    val prompt = rememberScenePrompt(state, speaker)
     LaunchedEffect(response) {
         response.effects.collect { effect ->
             when (effect) {
@@ -4404,8 +4410,9 @@ private fun ReviewSceneAbilityRoute(
             }
         }
     }
-    SceneResponseScreen(state) { action ->
+    SceneResponseScreen(state, playing = prompt.playing) { action ->
         if (!capturePolicy.isAllowed()) return@SceneResponseScreen
+        if (action == SceneResponseAction.AudioToggled) return@SceneResponseScreen prompt.toggle()
         if (action == SceneResponseAction.StartRequested) {
             speaker.stop()
             if (state.technicalRetryPending) {
@@ -4586,6 +4593,57 @@ private fun LearningExitRoute(
         onClose, onHome, onAbandon)
 }
 
+internal class PromptPlayback(val playing: Boolean, val toggle: () -> Unit)
+
+/** The full context is automatic once per round. Replaying asks only for the last line. */
+@Composable
+internal fun rememberScenePrompt(
+    state: com.reallanguage.app.feature.learning.presentation.SceneResponseUiState,
+    speaker: AndroidSentenceSpeaker,
+): PromptPlayback {
+    val task = state.currentTask
+    return rememberPromptPlayback(
+        speaker, Triple(state.taskIndex, state.roundIndex, task),
+        initial = task?.let {
+            (listOfNotNull(it.backgroundEn) + it.contextLines.map { line -> line.textEn }).joinToString(" ")
+        }.takeUnless { state.audioMuted },
+        replay = task?.contextLines?.lastOrNull()?.textEn,
+        enabled = !state.recording && !state.submitting && !state.transcribing &&
+            !state.technicalRetryPending && !state.technicalRetryBlocked,
+        rate = .9f,
+    )
+}
+
+@Composable
+private fun rememberPromptPlayback(
+    speaker: AndroidSentenceSpeaker,
+    step: Any,
+    initial: String?,
+    replay: String?,
+    enabled: Boolean,
+    rate: Float,
+): PromptPlayback {
+    var request by remember(speaker, step) { mutableStateOf(0) }
+    var playing by remember(speaker, step) { mutableStateOf(false) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    RecordingPlaybackLifecycle(speaker, speaker::stop)
+    LaunchedEffect(speaker, step, request) {
+        val text = if (request == 0) initial else replay
+        // A prompt can finish loading while the activity is stopped. Resume alone must not replay it.
+        if (!enabled || text.isNullOrBlank() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
+        playing = true
+        try {
+            speaker.play(text, speechRate = rate)
+        } finally {
+            playing = false
+        }
+    }
+    LaunchedEffect(enabled) { if (!enabled) speaker.stop() }
+    return PromptPlayback(playing) {
+        if (playing) speaker.stop() else if (enabled) request++
+    }
+}
+
 @Composable
 private fun SceneResponseRoute(
     graph: ProductionAppGraph,
@@ -4624,19 +4682,7 @@ private fun SceneResponseRoute(
             response.onAction(SceneResponseAction.StartRequested)
         }
     }
-    LaunchedEffect(state.taskIndex, state.roundIndex, state.audioMuted, state.tasks) {
-        if (state.audioMuted || state.recording || state.submitting || state.transcribing) {
-            speaker.stop()
-        } else {
-            state.currentTask?.let { task ->
-                val prompt = buildList {
-                    task.backgroundEn?.let(::add)
-                    addAll(task.contextLines.map { it.textEn })
-                }.joinToString(" ")
-                if (prompt.isNotBlank()) speaker.start(prompt, speechRate = 0.9f)
-            }
-        }
-    }
+    val prompt = rememberScenePrompt(state, speaker)
     LaunchedEffect(response) {
         response.effects.collect { effect ->
             when (effect) {
@@ -4647,8 +4693,9 @@ private fun SceneResponseRoute(
             }
         }
     }
-    SceneResponseScreen(state, onExit = onExit) { action ->
+    SceneResponseScreen(state, onExit = onExit, playing = prompt.playing) { action ->
         if (!capturePolicy.isAllowed()) return@SceneResponseScreen
+        if (action == SceneResponseAction.AudioToggled) return@SceneResponseScreen prompt.toggle()
         if (action == SceneResponseAction.StartRequested) {
             speaker.stop()
             if (state.technicalRetryPending) { response.onAction(action); return@SceneResponseScreen }
@@ -4791,11 +4838,14 @@ private fun PatternSpeakingReadyRoute(
             patterns.onAction(pending)
         }
     }
-    LaunchedEffect(state.audioMuted, state.stage, state.responseIndex, state.examples) {
-        if (state.audioMuted || state.recording || state.submitting) speaker.stop()
-        else state.currentResponseExample?.targetResponseEn
-            ?.let { speaker.start(it, speechRate = 0.82f) }
-    }
+    val example = state.currentResponseExample
+    val prompt = rememberPromptPlayback(
+        speaker, Triple(state.stage, state.responseIndex, example),
+        initial = example?.targetResponseEn.takeUnless { state.audioMuted },
+        replay = state.promptExample?.targetResponseEn,
+        enabled = !state.recording && !state.submitting && !state.technicalRetryPending && !state.technicalRetryBlocked,
+        rate = .82f,
+    )
     LaunchedEffect(patterns) {
         patterns.effects.collect { effect ->
             when (effect) {
@@ -4804,7 +4854,7 @@ private fun PatternSpeakingReadyRoute(
             }
         }
     }
-    PatternSpeakingScreen(state, onAction = { action ->
+    PatternSpeakingScreen(state, playing = prompt.playing, onAction = { action ->
         if (!capturePolicy.isAllowed()) return@PatternSpeakingScreen
         when (action) {
             is PatternSpeakingAction.StartReadingRequested,
@@ -4824,11 +4874,7 @@ private fun PatternSpeakingReadyRoute(
                     permission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
-            PatternSpeakingAction.PronounceRequested -> {
-                if (state.recording || state.technicalRetryPending || state.technicalRetryBlocked || state.submitting) return@PatternSpeakingScreen
-                state.currentResponseExample?.targetResponseEn?.let { speaker.start(it) }
-                patterns.onAction(action)
-            }
+            PatternSpeakingAction.PronounceRequested, PatternSpeakingAction.AudioToggled -> prompt.toggle()
             else -> patterns.onAction(action)
         }
     }, onAdvanceRetry = onAdvanceRetry,

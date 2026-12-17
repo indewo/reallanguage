@@ -1,6 +1,5 @@
 package com.reallanguage.app.feature.learning.presentation
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -24,7 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.findRootCoordinates
@@ -33,11 +34,10 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.rememberTextMeasurer
-import com.reallanguage.app.core.designsystem.EditorialFont
+import com.reallanguage.app.core.designsystem.RlFont
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reallanguage.app.core.designsystem.RlColor
-import com.reallanguage.app.core.designsystem.RlShape
 import com.reallanguage.app.core.designsystem.RlSpace
 import com.reallanguage.app.feature.learning.domain.FixedLearningSentence
 import kotlinx.coroutines.isActive
@@ -64,16 +64,14 @@ internal fun ReadSpeakWordTrack(
     val lastNotified = remember(words, listening) { intArrayOf(highlightedWordCount - 1) }
     val measurer = rememberTextMeasurer()
     val textStyle = MaterialTheme.typography.bodyMedium.copy(
-        fontFamily = EditorialFont.Serif, lineHeight = 35.sp, letterSpacing = 0.sp,
+        fontFamily = RlFont.Brand, letterSpacing = (-.5).sp,
     )
-    val gap = with(density) { 2.5.sp.toDp() }
+    val gap = with(density) { 5.sp.toDp() }
     val textSize = remember(words, textStyle, density, measurer, viewportWidth) {
         // Fit short phrases without truncating their last word. Long sentences keep
         // legible type and use the same gesture-driven viewport as before.
-        val available = viewportWidth - with(density) {
-            words.size * 2 * RlSpace.Space4.roundToPx() + (words.size - 1) * gap.roundToPx()
-        }
-        listOf(26, 24, 22, 20).firstOrNull { size ->
+        val available = viewportWidth - with(density) { (words.size - 1) * gap.roundToPx() }
+        listOf(31, 29, 27, 25, 23, 21, 19, 18).firstOrNull { size ->
             var remaining = available
             val style = textStyle.copy(fontSize = size.sp)
             words.all { word ->
@@ -124,7 +122,7 @@ internal fun ReadSpeakWordTrack(
         }
     }
     Row(
-        modifier = modifier.heightIn(min = 80.dp)
+        modifier = modifier.heightIn(min = 60.dp)
             .onSizeChanged { viewportWidth = it.width }
             .onGloballyPositioned { coordinates ->
                 val clipped = coordinates.findRootCoordinates()
@@ -153,40 +151,42 @@ internal fun ReadSpeakWordTrack(
                 )
             }
             .drawBehind {
-                if (scroll.maxValue in 1 until Int.MAX_VALUE) {
-                    val length = size.width + scroll.maxValue
-                    val width = (size.width * size.width / length).coerceAtLeast(10.dp.toPx()).coerceAtMost(size.width)
-                    val offset = (size.width - width) * scroll.value / scroll.maxValue
-                    val y = size.height - 17.dp.toPx()
-                    drawLine(RlColor.Border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                    drawLine(RlColor.Secondary, Offset(offset, y), Offset(offset + width, y), 2.dp.toPx())
+                val y = size.height - 1.dp.toPx()
+                drawLine(Color(0xFFC4B79C), Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
+                if (highlightedWordCount > 0 && words.isNotEmpty()) {
+                    val progress = (highlightedWordCount.toFloat() / words.size).coerceIn(0f, 1f)
+                    val inset = 1.5.dp.toPx()
+                    drawLine(Color(0xFFAC5037), Offset(inset, y - 2.dp.toPx()),
+                        Offset((size.width - inset) * progress, y - 2.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
                 }
             }
-            .padding(bottom = 28.dp)
             .horizontalScroll(scroll, enabled = false),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         words.forEachIndexed { index, word ->
             Text(
                 word,
-                style = textStyle.copy(fontSize = textSize.sp),
-                color = RlColor.Ink,
+                style = textStyle.copy(fontSize = textSize.sp, lineHeight = (textSize * 1.28f).sp),
+                color = if (index < highlightedWordCount) Color(0xFF334F65) else RlColor.Ink,
                 modifier = Modifier
+                    // Keep the gesture and visible row in the same coordinate space. Inner
+                    // word padding reserves room for the marker without shifting the clip.
+                    .padding(top = 6.dp, bottom = 15.dp)
                     .onGloballyPositioned { coordinates ->
                         starts[index] = coordinates.positionInParent().x
                         ends[index] = coordinates.positionInParent().x + coordinates.size.width
                     }
-                    .background(
-                        if (index < highlightedWordCount) RlColor.ReadingWordHighlight else Color.Transparent,
-                        RlShape.Input,
-                    )
+                    .drawBehind {
+                        if (index < highlightedWordCount) drawRect(
+                            Color(0x9EEDD596), Offset(0f, size.height * .56f), Size(size.width, size.height * .38f),
+                        )
+                    }
                     .testTag("read-speak-word-$index")
                     .clickable(enabled = listening) {
                         if (index < words.lastIndex || ends[index] <= scroll.value + visibleBounds.right + 1f) {
                             onAction(ReadSpeakAction.WordReached(index))
                         }
-                    }
-                    .padding(horizontal = RlSpace.Space4, vertical = RlSpace.Space8),
+                    },
             )
         }
     }

@@ -64,7 +64,7 @@ class SceneResponseShortFontVisibilityTest {
         val task = requireNotNull(state.currentTask)
         listOf(
             Triple("scene-background-scroll", requireNotNull(task.backgroundEn), "background-tail"),
-            Triple("scene-dialogue-scroll", task.contextLines.joinToString("   ") { "${it.speaker}: ${it.textEn}" }, "dialogue-tail"),
+            Triple("scene-dialogue-scroll", task.contextLines.joinToString("\n") { "${it.speaker} · ${it.textEn}" }, "dialogue-tail"),
             Triple("scene-feedback-scroll", requireNotNull(state.feedbackZh), "feedback-tail"),
         ).forEach { (tag, text, snapshot) ->
             val node = compose.onNodeWithTag(tag, useUnmergedTree = true)

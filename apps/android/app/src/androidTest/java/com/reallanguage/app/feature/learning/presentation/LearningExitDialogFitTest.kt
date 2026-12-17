@@ -57,11 +57,11 @@ class LearningExitDialogFitTest {
     private lateinit var dialogWindow: Window
 
     @Test
-    fun shortLargeFontDialogShowsEveryChoiceTitleDescriptionAndButtonAndDispatchesExactly() {
+    fun shortLargeFontDialogShowsEveryDescriptionAndButtonAndDispatchesExactly() {
         val actions = mutableListOf<LearningExitAction>()
         render(state(), actions)
         captureIfRequested("normal-initial")
-        assertWholeText(compose.onNodeWithText(string(R.string.learning_exit_page_title)), string(R.string.learning_exit_page_title), expectedFontSizeSp = 34f)
+        assertWholeText(compose.onNodeWithText(string(R.string.learning_exit_page_title)), string(R.string.learning_exit_page_title), expectedFontSizeSp = 22f)
         assertWholeText(compose.onNodeWithText(string(R.string.learning_exit_explanation)), string(R.string.learning_exit_explanation), expectedFontSizeSp = 15f)
         choices.forEach { choice ->
             assertChoiceReadable(choice, "normal")
@@ -108,58 +108,36 @@ class LearningExitDialogFitTest {
     }
 
     @Test
-    fun shortLargeFontKeepsAllThreeChoiceTitleAndButtonBaselinesAlignedAtOneScrollPosition() {
+    fun shortLargeFontStacksEachIllustrationDescriptionAndButtonWithoutOverlap() {
         val actions = mutableListOf<LearningExitAction>()
         render(state(), actions)
-        val titleNodes = choices.map { choice ->
-            compose.onNode(
-                hasText(string(choice.title)) and !hasTestTag(choice.tag) and !hasAnyAncestor(hasTestTag(choice.tag)),
-                useUnmergedTree = true,
-            )
+        val viewport = compose.onNodeWithTag("learning-page-scroll-viewport").fetchSemanticsNode().boundsInRoot
+        // The scroll position stays fixed. Offscreen slots still have real root-space coordinates.
+        fun slot(node: SemanticsNodeInteraction): Rect {
+            val coordinates = node.fetchSemanticsNode().layoutInfo.coordinates
+            return Rect(coordinates.localToRoot(Offset.Zero), coordinates.size.let {
+                androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat())
+            })
         }
-        val buttonLabelNodes = choices.map { choice ->
-            compose.onNode(hasText(string(choice.title)) and hasAnyAncestor(hasTestTag(choice.tag)), useUnmergedTree = true)
+        val initialTitle = compose.onNodeWithText(string(R.string.learning_exit_page_title)).fetchSemanticsNode().boundsInRoot
+        var previousBottom = viewport.top
+        choices.forEach { choice ->
+            val art = slot(compose.onNodeWithTag("${choice.tag}-art"))
+            val description = slot(compose.onNodeWithText(string(choice.description), useUnmergedTree = true))
+            val button = slot(compose.onNodeWithTag(choice.tag))
+            assertTrue("Vertical order for ${choice.tag}: art=$art, copy=$description, button=$button",
+                previousBottom < art.top && art.bottom < description.top && description.bottom < button.top)
+            assertTrue("The full-size description must have real height", description.height >= 14 * 2 * 2)
+            assertTrue("Buttons need at least 48 dp of touch height", button.height >= 48 * 2 - 1)
+            listOf(art, description, button).forEach { region ->
+                assertEquals("Center items on the stacked sheet", viewport.center.x, region.center.x, 1f)
+            }
+            previousBottom = button.bottom
         }
-        val allNodes = titleNodes + buttonLabelNodes
-        fun rawOrigins() = allNodes.map { it.fetchSemanticsNode().layoutInfo.coordinates.localToRoot(Offset.Zero) }
-        val originsBefore = rawOrigins()
-        // No scroll-to, clipping adjustment or separate viewport per column: an off-screen
-        // node still has its real laid-out baseline in this same Dialog root coordinate space.
-        val titleBaselines = titleNodes.mapIndexed { index, node ->
-            rawTextBaseline(node, string(choices[index].title), expectedFontSizeSp = 21f)
-        }
-        val buttonBaselines = buttonLabelNodes.mapIndexed { index, node ->
-            rawTextBaseline(node, string(choices[index].title), expectedFontSizeSp = 16f)
-        }
-        compose.waitForIdle()
-        assertEquals("All six baselines must be compared at the same stable scroll position", originsBefore, rawOrigins())
-        val titleSpread = titleBaselines.maxOrNull()!! - titleBaselines.minOrNull()!!
-        val buttonSpread = buttonBaselines.maxOrNull()!! - buttonBaselines.minOrNull()!!
-        assertTrue(
-            "The three-column design requires aligned title and button rows, without hiding a mismatch by scrolling each column: " +
-                "titleBaselines=$titleBaselines titleSpreadPx=$titleSpread buttonBaselines=$buttonBaselines buttonSpreadPx=$buttonSpread",
-            titleSpread <= 1f && buttonSpread <= 1f,
-        )
-        assertTrue("Measuring alignment must not dispatch an exit intent", actions.isEmpty())
+        assertTrue("This window must exercise vertical overflow", previousBottom > viewport.bottom)
+        assertEquals(initialTitle, compose.onNodeWithText(string(R.string.learning_exit_page_title)).fetchSemanticsNode().boundsInRoot)
+        assertTrue(actions.isEmpty())
         assertActualShortDialogWindow()
-    }
-
-    private fun rawTextBaseline(node: SemanticsNodeInteraction, expected: String, expectedFontSizeSp: Float): Float {
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue("Read the actual title/button text layout before comparing baselines", it(layouts))
-        }
-        assertEquals("One actual text layout is required for the baseline", 1, layouts.size)
-        val layout = layouts.single()
-        assertEquals(expected, layout.layoutInput.text.text)
-        assertEquals("Use the real Dialog density", 2f, layout.layoutInput.density.density, .001f)
-        assertEquals("Use the actual large-font configuration", 2f, layout.layoutInput.density.fontScale, .001f)
-        assertEquals("Alignment must not shrink the existing title or button token", expectedFontSizeSp.sp, layout.layoutInput.style.fontSize)
-        assertEquals("This fixture compares the existing single-line choice title/button labels", 1, layout.lineCount)
-        assertFalse("The label must not be truncated to obtain alignment", layout.multiParagraph.didExceedMaxLines)
-        assertEquals(expected.length, layout.getLineEnd(0))
-        assertFalse(layout.isLineEllipsized(0))
-        return node.fetchSemanticsNode().layoutInfo.coordinates.localToRoot(Offset.Zero).y + layout.firstBaseline
     }
 
     private fun render(state: LearningExitUiState, actions: MutableList<LearningExitAction>) {
@@ -207,14 +185,8 @@ class LearningExitDialogFitTest {
     }
 
     private fun assertChoiceReadable(choice: Choice, snapshot: String) {
-        val title = string(choice.title)
-        val titleNode = compose.onNode(
-            hasText(title) and !hasTestTag(choice.tag) and !hasAnyAncestor(hasTestTag(choice.tag)),
-            useUnmergedTree = true,
-        )
-        assertWholeText(titleNode, title, expectedFontSizeSp = 21f)
         val description = string(choice.description)
-        assertWholeText(compose.onNodeWithText(description, useUnmergedTree = true), description, expectedFontSizeSp = 13f)
+        assertWholeText(compose.onNodeWithText(description, useUnmergedTree = true), description, expectedFontSizeSp = 14f)
         val button = compose.onNodeWithTag(choice.tag)
         makeReachable(button)
         button.assertIsDisplayed()
@@ -225,7 +197,7 @@ class LearningExitDialogFitTest {
     private fun assertButtonText(choice: Choice) {
         val label = string(choice.title)
         val text = compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag(choice.tag)), useUnmergedTree = true)
-        assertWholeText(text, label, button = compose.onNodeWithTag(choice.tag), expectedFontSizeSp = 16f)
+        assertWholeText(text, label, button = compose.onNodeWithTag(choice.tag), expectedFontSizeSp = 15f)
     }
 
     private fun makeReachable(node: SemanticsNodeInteraction) {
@@ -357,7 +329,7 @@ class LearningExitDialogFitTest {
             assertTrue("Reject a blank frame instead of using it as visual evidence", visibleInkSamples > 8)
             val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "visual-qa")
             check(folder.isDirectory || folder.mkdirs())
-            val output = File(folder, "31-learning-exit-$suffix-$phase.png")
+            val output = File(folder, "28-learning-exit-$suffix-$phase.png")
             check(output.canonicalFile.parentFile == folder.canonicalFile)
             output.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { bitmap.recycle() }

@@ -49,7 +49,9 @@ class ReadSpeakRecoveryScreenTest {
                 check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
             } } finally { image.recycle() }
         }
-        compose.onNodeWithText("上次请求尚未取得结果。录音已保留，重试将继续同一次请求。").assertIsDisplayed()
+        val pending = compose.activity.getString(R.string.learning_audio_retry_pending)
+        check("录音已保留" in pending && "重试" in pending)
+        compose.onNodeWithText(pending).assertIsDisplayed()
         compose.onNodeWithText("麦克风权限或识别未完成，本步骤仍保留。").assertDoesNotExist()
         compose.onNodeWithText("重试").assertIsEnabled().performClick()
         assertEquals(listOf(ReadSpeakAction.RetryRequested), actions)
@@ -59,10 +61,7 @@ class ReadSpeakRecoveryScreenTest {
         val actions = mutableListOf<ReadSpeakAction>()
         compose.setContent { RlTheme { ReadSpeakScreen(state(true), actions::add) } }
         compose.onNodeWithText("重试").assertIsNotEnabled()
-        // The tag belongs to the decorative wrapper; verify the real Button's
-        // enabled semantics and prove that attempting the action dispatches nothing.
-        compose.onNode(hasClickAction() and hasAnyAncestor(hasTestTag("read_speak_manual_finished")),
-            useUnmergedTree = true).assertIsNotEnabled().performTouchInput { click() }
+        compose.onNodeWithTag("read_speak_manual_finished").assertIsNotEnabled().performTouchInput { click() }
         compose.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(
             com.reallanguage.app.R.string.read_speak_processing)).assertIsDisplayed()
         assertEquals(emptyList<ReadSpeakAction>(), actions)
@@ -100,7 +99,6 @@ class ReadSpeakRecoveryScreenTest {
         compose.onNodeWithText(context.getString(R.string.full_sentence_speaking_new_recording))
             .assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(listOf(ReadSpeakAction.StartRequested), actions)
-        compose.onNode(hasClickAction() and hasAnyAncestor(hasTestTag("read_speak_manual_finished")),
-            useUnmergedTree = true).assertIsEnabled()
+        compose.onNodeWithTag("read_speak_manual_finished").assertIsEnabled()
     }
 }

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小禾陪练 · RealLanguage 互动样片</title>
+<style>
+@font-face{font-family:Source;src:url("../../../apps/android/app/src/main/res/font/source_serif_4_variable.ttf")}
+@font-face{font-family:Noto;src:url("../../../apps/android/app/src/main/res/font/noto_serif_sc_variable.ttf")}
+:root{--paper:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_paper_background.png");--ink:#071a33;--blue:#385770;--rust:#ac5037;--leaf:#506647;--rule:#d6c7b2;color:var(--ink);font-family:Source,Noto,serif;background:#efe9df var(--paper) center/cover fixed}
+*{box-sizing:border-box}
+body,p,h1,h2,h3{margin:0}
+body{display:grid;min-height:100svh;place-items:center}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid #b7a990;border-radius:.47em;background:#fffbf588;min-height:2.95em;padding:.46em 1.3em;display:inline-flex;gap:.55em;align-items:center;justify-content:center;font-weight:620;white-space:nowrap;transition:background .18s,transform .18s}
+button:hover{background:#fffaf0;transform:translateY(-1px)}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+button svg{width:1.28em;height:1.28em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+[hidden]{display:none!important}
+.plain{border:0;background:none;padding:0 .35em}
+.primary{background:var(--rust);color:white;border-color:var(--rust);min-width:9.5em}
+.primary:hover{background:#93442e}
+main{width:min(96vw,203svh,1720px);font-size:clamp(14px,min(1.4vw,2.96svh),25px);padding:0 2%;display:grid;grid-template-rows:4.45em minmax(23em,1fr) 4.65em}
+header,footer,.actions,.profile{display:flex;justify-content:space-between;align-items:center;gap:.65em}
+header{display:grid;grid-template-columns:1fr auto 1fr}
+h1{position:relative;font-size:1.75em;letter-spacing:.04em;line-height:1.25}
+h1:after{content:"";position:absolute;top:99%;left:-8%;width:116%;height:.38em;background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_handdrawn_terracotta_underline.png") center/100% 100% no-repeat}
+header button{justify-self:start}
+#progress{justify-self:end;font-size:.83em;color:var(--blue);font-weight:660}
+#steps{display:flex;gap:.32em;margin-top:.43em}
+#steps i{flex:1;background:var(--rule);height:.28em;border-radius:4px}
+#steps .now{background:var(--rust)}
+#steps .done{background:var(--leaf)}
+.sheet{display:grid;grid-template-columns:38% 1fr;position:relative;padding:.97em 2.3em .97em 2.65em;isolation:isolate}
+.sheet:before,.sheet:after{content:"";position:absolute;inset:0;z-index:-2}
+.sheet:before{background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_practice_paper.png") center/103.5% 107% no-repeat}
+.sheet:after{inset:0 0 0 1.7em;z-index:-1;background:repeating-linear-gradient(to bottom,transparent 0 calc(2.08em - 1px),#aa96781a calc(2.08em - 1px) 2.08em);border-left:1px solid #bf786055}
+.holes{position:absolute;left:.48em;top:3%;height:94%;width:.65em;background:radial-gradient(circle,#d6c6ad 0 .17em,#e1d2bc .19em .24em, transparent .26em) center top/.65em 1.79em repeat-y}
+aside{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;border-right:1px solid var(--rule);padding-right:1.6em}
+#teacher{width:100%;height:14em;isolation:isolate;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:54% 46% 29% 31% / 72% 68% 25% 27%}
+#teacher:before{content:"";position:absolute;z-index:-1;width:100%;height:100%;bottom:0;background:linear-gradient(#b6d3d7 5%,#ffefd2 57%);border-radius:54% 46% 33% 28% / 76% 72% 24% 22%;box-shadow:inset 0 0 0 5px #fff9,0 0 0 1px #8b9f824d}
+#teacher:after{content:'';position:absolute;inset:0;pointer-events:none;background:var(--paper) center/130% 130%;mix-blend-mode:multiply;opacity:.28}
+#avatar{position:absolute;inset:0;width:100%;height:100%;filter:saturate(.81);mask-image:linear-gradient(#000 97%,#000a)}
+.profile{margin-top:-.19em;z-index:1;gap:.65em}
+.name{background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_torn_blue.png") center/100% 100% no-repeat;color:white;padding:.44em 1.36em;font-weight:650;letter-spacing:.08em}
+#say{font-size:.99em;line-height:1.65;max-width:18em;text-align:center;margin:.45em auto 0;min-height:3.3em}
+#lesson{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding-left:2.45em;min-width:0}
+#cue{font-weight:650;color:var(--leaf);font-size:1.08em;margin-bottom:.62em}
+#english{font-size:2.13em;font-weight:540;line-height:1.23;letter-spacing:-.022em;text-wrap:balance}
+mark{background:linear-gradient(transparent 52%,#e7c67870 52% 91%,transparent 91%);color:var(--ink)}
+#zh{color:var(--blue);font-size:1.2em;line-height:1.5;margin:.52em 0 1.18em}
+#activity{width:100%;padding-top:1em;border-top:1px solid var(--rule);min-height:5.7em;display:grid;align-content:center;gap:.43em}
+#activity p{line-height:1.6}
+#activity strong{color:var(--leaf);font-size:1.21em}
+#activity .actions{justify-content:flex-start;flex-wrap:wrap}
+#activity button{font-size:1.11em;min-width:5.6em}
+#activity .miss{border-color:var(--rust);color:var(--rust)}
+#activity .ok{background:#e2ead8;border-color:#68835d;color:#355534}
+.tip{font-weight:620;color:var(--rust)}
+#quiet{font-size:.9em;color:var(--blue)}
+#status{font-size:.84em;color:var(--leaf)}
+#art{width:93%;height:12em;object-fit:contain}
+#mute,#again{min-height:2.55em;padding:.38em;color:var(--blue)}
+.talking #again{color:var(--rust);background:#eedfc9}
+.arrive{animation:enter .3s ease-out}
+@keyframes enter{from{opacity:.2;transform:translateY(6px)}}
+@media(max-width:850px) and (orientation:landscape){
+main{width:100%;font-size:clamp(12px,1.65vw,15px);grid-template-rows:3.85em minmax(18.9em,1fr) 3.85em}
+#teacher{height:11.23em}.sheet{padding-block:.84em}#lesson{padding-left:2em}#english{font-size:1.83em}#say{font-size:.92em}button{min-height:3.15em}
+}
+@media(max-width:760px) and (min-aspect-ratio:3/2){
+#activity button{font-size:1.03em;padding-inline:.72em}
+#activity .actions{gap:.45em}
+#lesson{padding-left:1.55em}
+#say{line-height:1.47;min-height:2.94em}
+#teacher{height:10.85em}
+.sheet{padding-block:.68em}
+main{grid-template-rows:3.65em minmax(18.6em,1fr) 3.8em}
+}
+@media(max-aspect-ratio:4/3){
+main{width:97vw;grid-template-rows:auto auto auto;font-size:clamp(14px,2.45vw,18px)}
+header{height:5.5em}h1{font-size:1.4em}.sheet{grid-template-columns:1fr;padding:1.15em 1.15em 1.2em 2.35em}
+aside{display:grid;grid-template-columns:46% 1fr;grid-template-rows:auto auto;border:0;border-bottom:1px solid var(--rule);padding:0 0 .75em;align-content:center}
+#art,#teacher{height:min(9.5em,32vw);grid-row:1/3}.profile{justify-content:center;gap:.35em}.name{padding:.42em .65em}#say{margin:.4em auto 0}
+#lesson{padding:1.65em .2em .15em;min-height:19em}#english{font-size:1.85em}
+footer{padding:.75em .45em;flex-wrap:wrap}.actions{flex-wrap:wrap;gap:.5em}.actions button{padding-inline:.85em;min-width:0}
+footer .actions{width:100%;justify-content:flex-end}#progress{font-size:.72em}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<main>
+<header>
+<button class="plain" id="back"></button>
+<h1 id="title">基础讲解</h1>
+<div id="progress"><div id="stage"></div><div id="steps"></div></div>
+</header>
+<section class="sheet">
+<div class="holes"></div>
+<aside>
+<img id="art" hidden src="../../../apps/android/app/src/main/res/drawable-nodpi/rl_practice_book.png" alt="">
+<div id="teacher">
+<canvas id="avatar" role="img" aria-label="小禾会转身指向练习、侧耳倾听、点头回应"></canvas>
+<span id="no3d" hidden>当前浏览器未启用 3D，可继续听讲解。</span>
+</div>
+<div class="profile" id="profile"><span class="name">小禾</span><button id="again" title="重听引导" aria-label="重听引导"></button><button id="mute"></button></div>
+<p id="say" aria-live="polite"></p>
+</aside>
+<article id="lesson">
+<p id="cue"></p><h2 id="english"></h2><p id="zh"></p><div id="activity"></div>
+</article>
+</section>
+<footer><button class="plain" id="quiet"></button><div class="actions"><span id="status" role="status"></span><button id="listen"></button><button id="skip">跳过本步</button><button class="primary" id="next">开始练习</button></div></footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"></script>
+<script src="./guide-avatar.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let coach;
+try{coach=createGuide($('avatar'))}
+catch{$('avatar').hidden=true;$('no3d').hidden=false}
+const icons={
+ back:'M20 12H4m7-7-7 7 7 7',
+ sound:'M3 9h4l5-4v14l-5-4H3zm13-1q4 4 0 8m3-11q7 7 0 14',
+ muted:'M3 9h4l5-4v14l-5-4H3zm13 1 6 5m0-5-6 5',
+ replay:'M5 7a9 9 0 1 1-1.4 8M5 2v6h6',
+ person:'M3 21a9 8 0 0 1 18 0M12 3a4 4 0 1 0 .01 0',
+ arrow:'M4 12h16m-7-7 7 7-7 7',
+ close:'M5 5l14 14M19 5 5 19'
+};
+const icon=what=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[what]+'"/></svg>';
+const voice={
+ intro:"想请朋友来接你？先听一遍，留意你们约的是几点。",
+ listen:"听到的是几点？选一下就好。",
+ hint:"再听一遍最后一个词。它的开头和结尾都有嘶嘶声。",
+ right:"对了，六点！现在把这句话说给朋友听。",
+ say:"想请朋友六点来接你，试着自己说一遍。说完再看原句。",
+ reveal:"听听中间这三个词。这里说的是来接我。再连起来说一遍吧。",
+ scene:"朋友问能不能改到七点。你同意了，会怎么回答？",
+ wrong:"这句话会让朋友以为你还想约六点。再选一句试试。",
+ yes:"对！这就约好七点了。下次改时间，你也可以这么说。",
+ done:"练完啦，辛苦了！下次把时间换成你自己的，再说一次。",
+ partial:"练习到这里。想再试一次，随时可以从头开始。",
+ original:"Could you pick me up at six?",
+ ask:"Would seven work for you instead?",
+ agree:"Sure, seven works for me."
+};
+const english=new Set(['original','ask','agree']);
+const clips={}; // Offline export replaces this dictionary with local speech.
+let step=0,mode='intro',visible=true,muted=false,runId=0,audio=null,ac,analyser,frame;
+let learned=new Set();
+const sentence='Could you <mark>pick me up</mark> at six?';
+const zh='你能六点来接我吗？';
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function still(){
+ document.body.classList.remove('talking');if(coach){coach.speaking=false;coach.listening=false;coach.level=0}cancelAnimationFrame(frame);
+ $('listen').innerHTML=icon('sound')+(step===2?(learned.has(2)?'听回应':'听对方说'):'听原句');
+}
+function stop(){
+ ++runId;
+ if(audio){audio.pause();audio=null}
+ if(window.speechSynthesis)speechSynthesis.cancel();
+ still();$('status').textContent='';
+}
+function talk(id,guide){
+ if(coach){coach.listening=!guide;coach.speaking=guide}
+ if(!guide){$('listen').innerHTML=icon('close')+'停止播放';return}
+ document.body.classList.add('talking');
+ if(reduce)return;
+ const bins=new Uint8Array(256);
+ function update(t){
+  if(id!==runId)return;
+  let volume=.36+.36*Math.sin(t/76);
+  if(analyser){
+   analyser.getByteTimeDomainData(bins);
+   const rms=Math.sqrt(bins.reduce((s,x)=>s+(x-128)**2,0)/bins.length);
+   volume=Math.min(1,rms/14);
+  }
+  if(coach)coach.level=volume;
+  frame=requestAnimationFrame(update);
+ }
+ frame=requestAnimationFrame(update);
+}
+function play(keys){
+ stop();const id=runId;
+ const fallback=()=>{if(id===runId){still();$('status').textContent='声音不可用，可看字幕'}};
+ function advance(){
+  if(id!==runId)return;
+  still();analyser=null;
+  const key=keys.shift();
+  if(!key)return;
+  const isGuide=!english.has(key);
+  if(isGuide&&(!visible||muted))return;
+  function system(){
+   if(!window.speechSynthesis)return fallback();
+   const u=new SpeechSynthesisUtterance(voice[key]);
+   u.lang=isGuide?'zh-CN':'en-US';u.rate=isGuide?1:.9;
+   u.onstart=()=>{if(id===runId)talk(id,isGuide)};
+   u.onend=advance;u.onerror=fallback;speechSynthesis.speak(u)
+  }
+  if(!clips[key])return system();
+  const a=audio=new Audio(clips[key]);
+  try{
+   ac??=new AudioContext();ac.resume();
+   const node=ac.createMediaElementSource(a);
+   analyser=ac.createAnalyser();analyser.fftSize=256;node.connect(analyser);analyser.connect(ac.destination);
+  }catch{analyser=null}
+  a.onplaying=()=>{if(id===runId)talk(id,isGuide)};
+  a.onended=advance;
+  a.play().catch(()=>{if(id===runId)system()});
+ }
+ advance();
+}
+function controls(){
+ $('teacher').hidden=!visible;$('teacher').style.display=visible?'':'none';
+ $('profile').hidden=$('say').hidden=!visible;$('art').hidden=visible;
+ $('quiet').innerHTML=icon('person')+(visible?'收起陪练':'请小禾帮忙');
+ $('again').innerHTML=icon('replay');$('mute').innerHTML=icon(muted?'muted':'sound');
+ $('mute').title=muted?'开启引导语音':'关闭引导语音';
+ $('mute').setAttribute('aria-label',$('mute').title);
+ $('mute').setAttribute('aria-pressed',muted);
+ $('say').textContent=voice[mode];
+}
+function render(key,auto=true){
+ stop();mode=key;coach?.act(key);controls();
+ const intro=mode==='intro', end=step===3;
+ $('title').textContent=['基础讲解','整句会说','场景回应','本次小结'][step];
+ $('stage').textContent=end?'练习结束':['熟悉原句','开口表达','书写与应答'][step]+'　'+(step+1)+' / 3';
+ $('steps').innerHTML=[0,1,2].map(i=>'<i class="'+(i===step?'now':learned.has(i)?'done':'')+'"></i>').join('');
+ $('back').innerHTML=icon(step?'back':'replay')+(step?'上一步':'重新开始');
+ const prompt=$('cue'),en=$('english'),cn=$('zh'),area=$('activity'),next=$('next');
+ $('skip').hidden=end||intro||learned.has(step);
+ $('listen').hidden=end||(!step&&intro)||key==='say';next.hidden=false;
+ const set=(heading,line,translation,activity,label)=>{
+  prompt.textContent=heading;en.innerHTML=line;cn.textContent=translation;area.innerHTML=activity;
+  next.hidden=!label;if(label)next.innerHTML=label+icon('arrow');
+ };
+ if(intro){
+  set('请朋友来接你','Could you <mark>pick me up</mark>?','你能来接我吗？','<strong>pick me up</strong><p>说好时间后，请对方开车来接你。</p>','开始练习')
+ }else if(!step){
+  set('听一听，约的是几点？',key==='right'?sentence:'Could you pick me up at ____?',key==='right'?zh:'你能在____来接我吗？',
+   '<div class="actions"><button data-option="six">6:00</button><button data-option="seven">7:00</button></div><p class="tip">'+
+   (key==='right'?'答对了，six 是六点。':key==='hint'?'再听一次，注意最后一个词。':'')+'</p>',key==='right'?'去开口说':'');
+ }else if(step===1){
+  const show=key==='reveal';
+  set('用英语说一遍',show?sentence:'你能六点来接我吗？',show?zh:'试试用 Could you 开头。',
+   show?'<strong>pick me up</strong><p>代词 me 放在 pick 和 up 中间。</p>':'<p>说完后，打开原句自己对照。</p><p>这次不录音。</p>',show?'去试着回应':'对照原句');
+ }else if(step===2){
+  set('朋友提议换个时间',voice.ask,'改到七点你方便吗？',
+   '<p>你想说「好，七点可以」。</p><div class="actions"><button data-option="agree">Sure, seven works for me.</button><button data-option="decline">Let’s stick to six.</button></div><p class="tip">'+(key==='wrong'?'stick to six 是坚持六点。':key==='yes'?'约好了，七点见。':'')+'</p>',key==='yes'?'查看小结':'');
+ }else{
+  set('本次完成 '+learned.size+' / 3 步',sentence,zh,'<strong>换个时间，再试一次</strong><p>Could you pick me up at eight?</p><p>你能八点来接我吗？</p>','再练一次');
+ }
+ const pick=area.querySelector('[data-option="'+({right:'six',hint:'seven',wrong:'decline',yes:'agree'}[key]||'')+'"]');
+ if(pick)pick.className=learned.has(step)?'ok':'miss';
+ const lesson=$('lesson');lesson.classList.remove('arrive');void lesson.offsetWidth;lesson.classList.add('arrive');
+ if(!auto)return;
+ const guide=visible&&!muted?[key]:[];
+ const extra=({listen:['original'],hint:['original'],scene:['ask'],yes:['agree'],reveal:['original']})[key]||[];
+ play(guide.concat(extra));
+}
+function enter(i){
+ step=i;
+ if(i===3)return render(learned.size===3?'done':'partial');
+ render((learned.has(i)?['right','reveal','yes']:['listen','say','scene'])[i]);
+}
+function restart(){step=0;learned.clear();render('intro',false)}
+$('back').onclick=()=>step?enter(step-1):restart();
+$('skip').onclick=()=>enter(step+1);
+$('next').onclick=()=>{
+ if(mode==='intro'){return enter(0)}
+ if(step===1&&mode==='say'){learned.add(1);return render('reveal')}
+ if(step===3)return restart();
+ enter(step+1)
+};
+$('activity').onclick=e=>{
+ const option=e.target.closest('[data-option]')?.dataset.option;
+ if(!option)return;
+ const ok=option==='six'||option==='agree';
+ if(ok)learned.add(step);else learned.delete(step);
+ render(step===0?(ok?'right':'hint'):(ok?'yes':'wrong'))
+};
+$('listen').onclick=()=>$('listen').textContent==='停止播放'?stop():play([step===2?(mode==='yes'?'agree':'ask'):'original']);
+$('again').onclick=()=>{muted=false;coach?.act(mode);controls();play([mode])};
+$('quiet').onclick=()=>{stop();visible=!visible;controls();if(visible&&!muted)play([mode])};
+$('mute').onclick=()=>{stop();muted=!muted;controls();if(!muted)play([mode])};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+window.addEventListener('pagehide',stop);
+restart();
+</script></body></html>

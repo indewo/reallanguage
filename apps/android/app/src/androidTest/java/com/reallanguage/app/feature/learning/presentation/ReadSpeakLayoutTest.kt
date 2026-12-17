@@ -48,13 +48,17 @@ class ReadSpeakLayoutTest {
         compose.waitForIdle()
     }
 
-    @Test fun readingModuleUsesTheFullWidthPaperRatherThanAnUnspecifiedArtworkSidebar() {
+    @Test fun readingAndIllustrationShareTheFullWidthPaper() {
         render()
         capture("structure")
         val viewport = compose.onNodeWithTag("read-layout-viewport").fetchSemanticsNode().boundsInRoot
-        val paper = compose.onNodeWithTag("learning-module-paper").fetchSemanticsNode().boundsInRoot
-        assertTrue("Original 24's lower paper spans the content width: viewport=$viewport paper=$paper",
+        val paper = compose.onNodeWithTag("learning-context-paper").fetchSemanticsNode().boundsInRoot
+        assertTrue("Reading paper spans the content width: viewport=$viewport paper=$paper",
             paper.width >= viewport.width * .85f)
+        val illustration = compose.onNodeWithTag("read-speak-illustration").fetchSemanticsNode().boundsInRoot
+        val words = compose.onNodeWithTag("learning-english-s1").fetchSemanticsNode().boundsInRoot
+        assertTrue("The art and reading track occupy separate columns",
+            illustration.left > paper.left && illustration.right < words.left && words.right < paper.right)
         compose.onNodeWithText("把熟悉的内容，变成真正会用的英语。").assertDoesNotExist()
     }
 
@@ -116,7 +120,7 @@ class ReadSpeakLayoutTest {
                 ink.width <= bounds.width + 1f && ink.height <= bounds.height + 1f)
     }
 
-    @Test fun focusSentenceUsesThePaperForLargeCenteredFingerReading() {
+    @Test fun focusSentenceReservesFingerSpaceAboveTheStatus() {
         render()
         val paper = compose.onNodeWithTag("learning-context-paper").fetchSemanticsNode().boundsInRoot
         val focus = compose.onNodeWithTag("learning-focus-s1").fetchSemanticsNode().boundsInRoot
@@ -124,14 +128,13 @@ class ReadSpeakLayoutTest {
             .fetchSemanticsNode().boundsInRoot
         val word = compose.onNodeWithText("I", useUnmergedTree = true)
         val text = layout(word)
-        val topGap = focus.top - paper.top
-        val bottomGap = paper.bottom - focus.bottom
+        val status = compose.onNodeWithTag("read_speak_status").fetchSemanticsNode().boundsInRoot
 
         capture("finger-reading")
-        assertTrue("The focus card must occupy a useful share of its paper: paper=$paper focus=$focus",
-            focus.height >= paper.height * .55f)
-        assertTrue("The focus card must be vertically centered: top=$topGap bottom=$bottomGap",
-            kotlin.math.abs(topGap - bottomGap) <= paper.height * .12f)
+        assertTrue("The prompt belongs inside the paper and must clear the reading cue: $focus $status $paper",
+            focus.top >= paper.top && focus.bottom <= status.top + 1f && focus.bottom <= paper.bottom)
+        assertTrue("The reading target needs 48dp of touch height", track.height >=
+            compose.activity.resources.displayMetrics.density * 48f)
         assertTrue("The tracking row must provide a large pointing target: track=$track focus=$focus",
             track.height >= focus.height * .45f)
         assertTrue("Finger-reading text must not reuse the old 13sp body size: ${text.layoutInput.style.fontSize}",

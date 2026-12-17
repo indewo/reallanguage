@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -61,17 +60,34 @@ class IncompleteLearningContentFitTest {
         assertEquals(859f, viewport.height, 1f)
         referenceEntries.forEach { entry ->
             assertWholeText(entry.sourceLabelZh)
-            assertWholeText("第 ${entry.chapterNumber} 章 · ${entry.savedStepLabelZh}")
+            assertWholeText("${entry.savedStepLabelZh} · 第 ${entry.savedStepId.takeLast(2).toInt() - 1} / 8 步")
         }
         val source = composeRule.onNodeWithText(referenceEntries.first().sourceLabelZh, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val chapter = composeRule.onNodeWithText("第 2 章 · 整句会说", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val position = composeRule.onNodeWithText("停在 6 / 9 步", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val chapter = composeRule.onNodeWithText("日记 · 第 2 章", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val position = composeRule.onNodeWithText("整句会说 · 第 5 / 8 步", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val resume = composeRule.onNodeWithTag("incomplete-learning-resume-learning-1").fetchSemanticsNode().boundsInRoot
-        assertTrue("100% reference must retain source → chapter → position → continue columns",
-            source.right <= chapter.left && chapter.right <= position.left && position.right <= resume.left)
-        assertTrue("100% reference fields must remain in one row, not the compact reading arrangement",
-            source.top < resume.bottom && resume.top < source.bottom && chapter.top < resume.bottom && resume.top < chapter.bottom)
-        composeRule.onNodeWithTag("incomplete-learning-return-home").assertIsDisplayed()
+        assertTrue("Each entry shows source and chapter, followed by the title and the saved step",
+            chapter.bottom <= source.top && source.bottom <= position.top)
+        assertTrue("The Continue action belongs to this entry, beside its content",
+            maxOf(chapter.right, source.right, position.right) <= resume.left &&
+                source.top < resume.bottom && resume.top < source.bottom)
+        composeRule.onNodeWithTag("editorial-page-back").assertIsDisplayed()
+    }
+
+    @Test fun singleItemShowsItsActualPlanAndTheFixedContinueActionResumesIt() {
+        val actions = mutableListOf<IncompleteLearningAction>()
+        val entry = referenceEntries.first().copy(sourceType = OrdinarySourceType.TRANSLATION,
+            sourceLabelZh = "Could you pick me up at six?", chapterNumber = 1,
+            plannedModules = listOf("LR-02", "LR-04", "LR-06", "LR-08", "LR-09"))
+        render(listOf(entry), width = 800.dp, height = 360.dp, onAction = actions::add)
+        assertWholeText(entry.sourceLabelZh)
+        composeRule.onNodeWithText("翻译 · 第 1 章").assertIsDisplayed()
+        composeRule.onNodeWithText("整句会说 · 第 3 / 5 步").assertIsDisplayed()
+        val list = composeRule.onNodeWithTag("incomplete-learning-list").fetchSemanticsNode().boundsInRoot
+        val action = composeRule.onNodeWithTag("incomplete-learning-resume-${entry.learningId}").assertIsDisplayed()
+        assertTrue("Single Continue action must stay below the sheet", action.fetchSemanticsNode().boundsInRoot.top >= list.bottom)
+        action.performClick()
+        assertEquals(listOf(IncompleteLearningAction.ResumeRequested(entry.learningId)), actions)
     }
 
     @Test fun shortDoubleFontKeepsLongSourcesCompleteAndLastResumeUsesThatExactLearningId() {
@@ -91,9 +107,9 @@ class IncompleteLearningContentFitTest {
         capture("incomplete-double-font.png")
         entries.forEach { entry ->
             assertWholeText(entry.sourceLabelZh)
-            assertWholeText("第 ${entry.chapterNumber} 章 · ${entry.savedStepLabelZh}")
+            assertWholeText("${entry.savedStepLabelZh} · 第 ${entry.savedStepId.takeLast(2).toInt() - 1} / 8 步")
         }
-        val footer = composeRule.onNodeWithTag("incomplete-learning-return-home").assertIsDisplayed()
+        val footer = composeRule.onNodeWithTag("editorial-page-back").assertIsDisplayed()
         val footerBefore = footer.fetchSemanticsNode().boundsInRoot
         val viewport = composeRule.onNodeWithTag("incomplete-learning-fit-viewport").fetchSemanticsNode().boundsInRoot
         assertTrue("Return must remain inside the actual short viewport", footerBefore.top >= viewport.top && footerBefore.bottom <= viewport.bottom + 1f)
@@ -110,7 +126,7 @@ class IncompleteLearningContentFitTest {
     @Test fun backIconHasAnAccessiblePurposeAndActuallyReturnsHome() {
         val actions = mutableListOf<IncompleteLearningAction>()
         render(referenceEntries, onAction = actions::add)
-        composeRule.onNodeWithContentDescription("返回").assertIsDisplayed().assertHasClickAction().performClick()
+        composeRule.onNodeWithText("返回").assertIsDisplayed().assertHasClickAction().performClick()
         assertEquals(listOf(IncompleteLearningAction.ReturnHomeRequested), actions)
     }
 
@@ -121,16 +137,22 @@ class IncompleteLearningContentFitTest {
         val actions = mutableListOf<IncompleteLearningAction>()
         render(listOf(entry), width = 640.dp, height = 360.dp, fontScale = 2f,
             referenceInsets = false, onAction = actions::add)
-        listOf(" 当前位置", "继续").forEach { text ->
+        listOf("日记 · 第 2 章", "继续").forEach { text ->
             val layouts = mutableListOf<TextLayoutResult>()
             composeRule.onNodeWithText(text, useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-            assertTrue("[$text] must remain an understandable one-line label, not the observed vertical character strip: " +
-                layouts.joinToString { "size=${it.size}, lines=${it.lineCount}, overflow=${it.hasVisualOverflow}" },
-                layouts.isNotEmpty() && layouts.all { it.lineCount == 1 && !it.hasVisualOverflow })
+            val visible = composeRule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val line = layouts.single()
+            assertTrue("[$text] must have every glyph in a single visible line. size=${line.size}, visible=$visible",
+                line.lineCount == 1 && !line.isLineEllipsized(0) && line.getLineEnd(0) == text.length &&
+                    line.getLineBottom(0) <= visible.height + 1f &&
+                    text.indices.all { index ->
+                        val glyph = line.getBoundingBox(index)
+                        glyph.left >= -1f && glyph.right <= visible.width + 1f
+                    })
         }
         assertWholeText(source)
-        assertWholeText("第 ${entry.chapterNumber} 章 · ${entry.savedStepLabelZh}")
+        assertWholeText("${entry.savedStepLabelZh} · 第 ${entry.savedStepId.takeLast(2).toInt() - 1} / 8 步")
         val sourceLayouts = mutableListOf<TextLayoutResult>()
         composeRule.onNodeWithText(source, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(sourceLayouts)) }
@@ -139,8 +161,8 @@ class IncompleteLearningContentFitTest {
                 layout.getLineEnd(line, visibleEnd = true) - layout.getLineStart(line) >= 4
             } })
         composeRule.onNodeWithTag("incomplete-learning-resume-${entry.learningId}")
-            .performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("incomplete-learning-return-home").assertIsDisplayed().performClick()
+            .assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("editorial-page-back").assertIsDisplayed().performClick()
         assertEquals(listOf(IncompleteLearningAction.ResumeRequested(entry.learningId),
             IncompleteLearningAction.ReturnHomeRequested), actions)
     }

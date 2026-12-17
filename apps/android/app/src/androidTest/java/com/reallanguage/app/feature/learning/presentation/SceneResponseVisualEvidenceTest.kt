@@ -30,17 +30,21 @@ class SceneResponseVisualEvidenceTest {
         }
     }
 
-    @Test fun contextImagePreservesItsPeopleWhileFillingTheFixedSceneFrame() {
+    @Test fun sceneAndTranscriptShareTheFirstViewport() {
         render(fixture())
-        compose.onNodeWithTag("scene-response-context-image").assertIsDisplayed()
-        capture("scene-response-image-v89.png")
+        val left = compose.onNodeWithTag("scene-background-scroll").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val dialogue = compose.onNodeWithTag("scene-dialogue-scroll").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val transcript = compose.onNodeWithTag("scene-transcript").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("The scene is left of the dialogue with the transcript below the dialogue",
+            left.right < dialogue.left && dialogue.bottom <= transcript.top && dialogue.left == transcript.left)
+        capture("scene-response-dialogue-study.png")
     }
 
     @Test fun postResponseCheckIsVisibleInPlaceWithoutOpeningAnotherPage() {
         render(fixture(transcribing = true))
         compose.onNodeWithTag("scene-response-checking-spinner").assertIsDisplayed()
         compose.onNodeWithTag("scene-response-recording-status").assertIsDisplayed()
-        capture("scene-response-checking-v89.png")
+        capture("scene-response-checking-study.png")
     }
 
     private fun render(state: SceneResponseUiState) {
@@ -53,8 +57,8 @@ class SceneResponseVisualEvidenceTest {
         instrumentation.uiAutomation.waitForIdle(200, 5_000)
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
-            assertEquals(2340, bitmap.width)
-            assertEquals(1080, bitmap.height)
+            assertEquals(compose.activity.window.decorView.width, bitmap.width)
+            assertEquals(compose.activity.window.decorView.height, bitmap.height)
             val directory = File(requireNotNull(instrumentation.targetContext.getExternalFilesDir(null)), "visual-qa")
             check(directory.isDirectory || directory.mkdirs())
             val output = File(directory, name)

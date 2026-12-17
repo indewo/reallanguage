@@ -8,18 +8,14 @@ import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -138,7 +134,7 @@ class ProductionInitialSettingsOwnershipTest {
         compose.waitForIdle()
         assertEquals(epoch, current.runtime.accountEpoch)
         assertEquals(AppRoute.InitialSettings, coordinator().uiState.value.route)
-        compose.onNodeWithTag("settings-preferences-editorial-intro").assertIsDisplayed()
+        compose.onNodeWithTag("settings-editorial-intro").assertIsDisplayed()
         compose.onNodeWithTag("settings-style-reference-input").assertTextEquals(STYLE)
         assertEquals(0, current.settingsRequests.get())
         assertEquals(listOf("POST /api/v1/auth/sessions/refresh", "POST /api/v1/auth/sessions/refresh"), current.calls.toList())
@@ -166,7 +162,7 @@ class ProductionInitialSettingsOwnershipTest {
         compose.onNodeWithTag("connection-error-sheet").assertIsDisplayed()
         tap("connection-error-reconnect")
         compose.waitUntil(5_000) { coordinator().uiState.value.route == AppRoute.Login }
-        compose.onNodeWithText("REAL LANGUAGE · 登录").assertIsDisplayed()
+        compose.onNodeWithTag("login-submit").assertIsDisplayed()
         compose.onNodeWithTag("connection-error-sheet").assertDoesNotExist()
         compose.onNodeWithTag("settings-style-reference-input").assertDoesNotExist()
         assertNull(current.credentials.value)
@@ -190,7 +186,7 @@ class ProductionInitialSettingsOwnershipTest {
         compose.onNodeWithTag("settings-voice-editorial-intro").assertIsDisplayed()
         tap("settings-voice-toggle")
         tap("settings-autoplay-toggle")
-        adjustSlider("settings-speech-speed")
+        tap("settings-speech-speed-3")
         compose.onNodeWithText("完成设置").assertIsDisplayed()
         tap("settings-continue-action")
         compose.waitUntil(5_000) { current.pendingSave.get() != null }
@@ -214,7 +210,6 @@ class ProductionInitialSettingsOwnershipTest {
 
     private fun enterPreferencesAndType() {
         completeBasicsFromTheScreen()
-        tap("settings-purpose-gre")
         compose.onNodeWithTag("settings-style-reference-input").assertIsDisplayed().performTextReplacement(STYLE)
         compose.onNodeWithTag("settings-style-reference-input").assertTextEquals(STYLE)
         // This is not an IME fit test; keep the ordinary viewport for the remaining pointer actions.
@@ -227,35 +222,30 @@ class ProductionInitialSettingsOwnershipTest {
 
     private fun completeBasicsFromTheScreen() {
         compose.onNodeWithTag("settings-expression-paper-sheet").assertIsDisplayed()
-        adjustSlider("settings-formality-scale")
+        tap("settings-formality-scale-4")
         tap("settings-slang-disabled")
-        tap("settings-vocabulary-moderate")
-        tap("settings-continue-action")
-        compose.onNodeWithTag("settings-preferences-editorial-intro").assertIsDisplayed()
+        compose.onNodeWithTag("settings-continue-action").assertIsEnabled()
     }
 
     private fun assertCleanFirstStepAndBlankPreferences() {
         compose.onNodeWithTag("settings-expression-paper-sheet").assertIsDisplayed()
-        compose.onNodeWithTag("settings-style-reference-input").assertDoesNotExist()
+        val style = compose.onNodeWithTag("settings-style-reference-input").assertIsDisplayed().fetchSemanticsNode()
+        assertEquals("The new session cannot inherit a prior style", "", style.config[SemanticsProperties.EditableText].text)
         compose.onNodeWithTag("settings-continue-action").assertIsNotEnabled()
-        val slider = SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and
-            hasAnyAncestor(hasTestTag("settings-formality-scale"))
-        assertEquals("The previous formality selection must not survive", 3f,
-            compose.onNode(slider, useUnmergedTree = true).fetchSemanticsNode()
-                .config[SemanticsProperties.ProgressBarRangeInfo].current, .01f)
+        (1..5).forEach { compose.onNodeWithTag("settings-formality-scale-$it").assertIsNotSelected() }
+        compose.onNodeWithTag("settings-slang-disabled").assertIsNotSelected()
+        compose.onNodeWithTag("settings-slang-enabled").assertIsNotSelected()
         completeBasicsFromTheScreen()
-        compose.onNodeWithTag("settings-style-reference-input").assertTextEquals("")
+        tap("settings-continue-action")
+        compose.onNodeWithTag("settings-voice-toggle").assertIsNotSelected()
+        compose.onNodeWithTag("settings-voice-toggle-off").assertIsNotSelected()
+        compose.onNodeWithTag("settings-autoplay-toggle").assertIsNotEnabled()
+        (1..5).forEach { compose.onNodeWithTag("settings-speech-speed-$it").assertIsNotSelected() }
+        compose.onNodeWithTag("settings-continue-action").assertIsNotEnabled()
     }
 
     private fun tap(tag: String) {
         compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performTouchInput { click(center) }
-    }
-
-    private fun adjustSlider(container: String) {
-        val slider = SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and hasAnyAncestor(hasTestTag(container))
-        compose.onNode(slider, useUnmergedTree = true).assertIsDisplayed().performTouchInput {
-            click(Offset(width * .78f, height * .5f))
-        }
     }
 
     private fun loginAndRouteToSetup(current: Fixture, sameAccount: Boolean) {
@@ -294,8 +284,14 @@ class ProductionInitialSettingsOwnershipTest {
                     assertEquals("Bearer ${current.access(current.accountA)}", request.headers["Authorization"])
                     val payload = JSONObject(request.body)
                     assertEquals(STYLE, payload.getString("styleReference"))
-                    assertEquals("CET_6", payload.getString("basicVocabulary"))
-                    assertEquals("GRE", payload.getJSONArray("purposeVocabularies").getString(0))
+                    assertEquals(4, payload.getInt("formalityLevel"))
+                    assertEquals(false, payload.getBoolean("slangEnabled"))
+                    assertEquals(true, payload.getBoolean("voiceEnabled"))
+                    assertEquals(true, payload.getBoolean("autoPlayEnabled"))
+                    assertEquals(3, payload.getInt("speechSpeedLevel"))
+                    // No pool picker in the two-step flow. The initial wire codec supplies its legacy defaults.
+                    assertEquals("CET_4", payload.getString("basicVocabulary"))
+                    assertEquals(0, payload.getJSONArray("purposeVocabularies").length())
                     current.settingsRequests.incrementAndGet()
                     val response = suspendCoroutine<HttpResponse> { continuation ->
                         check(current.pendingSave.compareAndSet(null, continuation))

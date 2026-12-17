@@ -194,6 +194,17 @@ class ExplanationReadingViewModel(
     private fun explainExpression(expressionId: String, regenerate: Boolean = false) {
         val current = mutableUiState.value
         if ((current.loading && expressionJob?.isActive != true) || current.expressions.none { it.expressionId == expressionId }) return
+        // The active underline toggles back to the saved sentence explanation. An
+        // unanswered occurrence still retries normally, as does explicit regeneration.
+        if (!regenerate && !current.loading && current.selectedExpression?.expressionId == expressionId) {
+            change {
+                it.copy(
+                    activeExpressionId = null, selectedExpression = null, loadingFailed = false,
+                    pronunciationText = null, audioPlaying = false, audioFailed = false, explaining = false,
+                )
+            }
+            return
+        }
         val generation = ++expressionGeneration
         expressionJob?.cancel()
         val expression = current.expressions.first { it.expressionId == expressionId }

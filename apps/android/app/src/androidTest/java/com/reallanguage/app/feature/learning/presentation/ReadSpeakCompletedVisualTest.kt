@@ -17,7 +17,6 @@ import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.learning.domain.FixedLearningChapter
 import com.reallanguage.app.feature.learning.domain.FixedLearningSentence
 import java.io.File
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +25,7 @@ import org.junit.Test
 class ReadSpeakCompletedVisualTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun completedPageHasRoundHolesNoGenericFeedbackAndAnInwardTrailingArrow() {
+    @Test fun completedPageHasRoundHolesNoGenericFeedbackAndFullReadingProgress() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.activityRule.scenario.onActivity {
             it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -56,12 +55,8 @@ class ReadSpeakCompletedVisualTest {
         compose.onNodeWithText("已读完").assertIsDisplayed()
         compose.onNodeWithText(READ_SPEAK_NO_AUDIO_COMPLETION_COPY).assertDoesNotExist()
 
-        val holes = compose.onNodeWithTag("learning-round-hole-strip").assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot
-        assertEquals("The punch-hole artwork must retain its source aspect ratio",
-            320f / 1536f, holes.width / holes.height, .02f)
-
-        val bitmap = compose.onNodeWithTag("learning-current-trailing-arrow").assertIsDisplayed()
+        assertStudySheetHoles(compose.onNodeWithTag("learning-round-hole-strip"))
+        val bitmap = compose.onNodeWithTag("learning-english-read-completed").assertIsDisplayed()
             .captureToImage().asAndroidBitmap()
         try {
             val coloredXs = buildList {
@@ -75,9 +70,8 @@ class ReadSpeakCompletedVisualTest {
                     }
                 }
             }
-            assertTrue("The trailing arrow needs visible action-colored pixels", coloredXs.isNotEmpty())
-            assertTrue("A left-pointing triangle has its color centroid to the right of center",
-                coloredXs.average() > (bitmap.width - 1) / 2f)
+            assertTrue("The filled terracotta rule must span the whole reading area",
+                coloredXs.distinct().size >= bitmap.width * .98)
 
             val output = File(instrumentation.targetContext.cacheDir, CAPTURE_NAME)
             output.outputStream().use { check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)) }
@@ -86,6 +80,6 @@ class ReadSpeakCompletedVisualTest {
     }
 
     private companion object {
-        const val CAPTURE_NAME = "read-speak-completed-v97.png"
+        const val CAPTURE_NAME = "read-speak-completed.png"
     }
 }

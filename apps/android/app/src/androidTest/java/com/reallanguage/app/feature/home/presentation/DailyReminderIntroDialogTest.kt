@@ -53,16 +53,16 @@ class DailyReminderIntroDialogTest {
         )
     }
 
-    @Test fun referenceLayoutSeparatesTheBellFromDaytimeAndKeepsItsClosingAssuranceWhole() {
-        composeRule.setContent { RlTheme { Box(Modifier.requiredSize(915.5.dp, 429.5.dp).consumeWindowInsets(WindowInsets.safeDrawing)) {
-            DailyReminderIntroContent(DailyReminderIntroUiState(), {})
-        } } }
+    @Test fun referenceLayoutKeepsBellInTheEnableActionAndAssuranceBelowTheTimeline() {
+        renderReference()
         composeRule.onNodeWithTag("daily-reminder-title-underline").assertIsDisplayed()
         val daytime = composeRule.onNodeWithTag("daily-reminder-daytime-icon").fetchSemanticsNode().boundsInRoot
-        val bell = composeRule.onNodeWithTag("daily-reminder-notification-marker").fetchSemanticsNode().boundsInRoot
+        val bell = composeRule.onNodeWithTag("daily-reminder-notification-marker", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val evening = composeRule.onNodeWithTag("daily-reminder-evening-icon").fetchSemanticsNode().boundsInRoot
-        assertTrue("Reference has its own reminder marker between the day and evening, not replacing the sun",
-            bell.center.x > daytime.right && bell.center.x < evening.left)
+        val enable = composeRule.onNodeWithTag("daily-reminder-enable").fetchSemanticsNode().boundsInRoot
+        val note = composeRule.onNodeWithTag("daily-reminder-permission-note").fetchSemanticsNode().boundsInRoot
+        assertTrue("Timeline must stay above the permission notice", daytime.right < evening.left && evening.bottom < note.top)
+        assertTrue("Bell must be inside the enabled reminder control", enable.contains(bell.center) && bell.top > note.bottom)
         assertWholeText("daily-reminder-settings-assurance")
         val root = composeRule.onNodeWithTag("daily-reminder-sheet").fetchSemanticsNode().boundsInRoot
         val footer = composeRule.onNodeWithTag("daily-reminder-settings-assurance").fetchSemanticsNode().boundsInRoot
@@ -87,8 +87,7 @@ class DailyReminderIntroDialogTest {
     @Test fun shortLandscapeLargeFontCanReadFailureAndReachBothChoicesWithoutTruncation() {
         val actions = mutableListOf<DailyReminderIntroAction>()
         composeRule.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+            CompositionLocalProvider(LocalDensity provides Density(2f, 2f)) {
                 RlTheme { Box(Modifier.requiredSize(640.dp, 320.dp).consumeWindowInsets(WindowInsets.safeDrawing)) {
                     DailyReminderIntroContent(DailyReminderIntroUiState(error = DailyReminderIntroError.SAVE_FAILED), actions::add)
                 } }
@@ -99,20 +98,32 @@ class DailyReminderIntroDialogTest {
         composeRule.onNodeWithText("暂时无法保存选择，请重试；这不会阻止你继续使用首页。")
             .performScrollTo().assertIsDisplayed()
         listOf("daily-reminder-enable", "daily-reminder-not-now").forEach {
-            composeRule.onNodeWithTag(it).performScrollTo().assertIsDisplayed().performClick()
+            composeRule.onNodeWithTag(it).assertIsDisplayed().performClick()
         }
         assertEquals(listOf(DailyReminderIntroAction.RetryRequested, DailyReminderIntroAction.NotNowRequested), actions)
     }
 
-    @Test fun referencePanelRetainsTheOriginalRightHandFrameBelowTheTitle() {
-        composeRule.setContent { RlTheme { Box(Modifier.requiredSize(915.5.dp, 429.5.dp).consumeWindowInsets(WindowInsets.safeDrawing)) {
-            DailyReminderIntroContent(DailyReminderIntroUiState(), {})
-        } } }
+    @Test fun singlePaperKeepsTheRightHandNoticeBetweenTheHeaderAndActions() {
+        renderReference()
         val root = composeRule.onNodeWithTag("daily-reminder-sheet").getUnclippedBoundsInRoot()
         val panel = composeRule.onNodeWithTag("daily-reminder-main-panel").getUnclippedBoundsInRoot()
-        assertTrue("Original right panel starts around x=803px", (panel.left - root.left).value in 395f..410f)
-        assertTrue("Original right frame begins below its 130px title region", (panel.top - root.top).value in 64f..75f)
-        assertTrue("Original right frame extends toward the sheet bottom", (panel.bottom - root.top).value in 417f..429.5f)
+        val header = composeRule.onNodeWithTag("daily-reminder-title-underline").getUnclippedBoundsInRoot()
+        val buttons = composeRule.onNodeWithTag("daily-reminder-enable").getUnclippedBoundsInRoot()
+        assertTrue("Calendar should occupy about a third of the page", (panel.left - root.left).value in 303f..318f)
+        assertTrue("Notice belongs below the heading", panel.top > header.bottom && (panel.top - root.top).value in 78f..84f)
+        assertTrue("Footer should be outside the notice", panel.bottom < buttons.top && (panel.bottom - root.top).value in 342f..348f)
+    }
+
+    private fun renderReference() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
+                RlTheme {
+                    Box(Modifier.requiredSize(915.5.dp, 429.5.dp).consumeWindowInsets(WindowInsets.safeDrawing)) {
+                        DailyReminderIntroContent(DailyReminderIntroUiState(), {})
+                    }
+                }
+            }
+        }
     }
 
     private fun assertWholeText(tag: String) {

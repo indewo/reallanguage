@@ -200,12 +200,15 @@ class SceneResponseTechnicalRetryVisibilityTest {
         assertTrue(layout.lineCount > 0)
         assertFalse("No text may be truncated", layout.multiParagraph.didExceedMaxLines)
         assertEquals(label.length, layout.getLineEnd(layout.lineCount - 1))
+        val coordinate = node.fetchSemanticsNode().layoutInfo.coordinates
+        val nodeOrigin = coordinate.localToRoot(Offset.Zero)
+        val origin = sceneParagraphOrigin(layout, nodeOrigin, coordinate.size.width, "label=$label owner=$ownerBounds")
+        val dx = origin.x - nodeOrigin.x
         repeat(layout.lineCount) { line ->
             assertFalse("Every original line must remain, not an ellipsis", layout.isLineEllipsized(line))
-            assertTrue(layout.getLineLeft(line) >= -1f && layout.getLineRight(line) <= layout.size.width + 1f)
+            assertTrue("Line $line of $label must fit the drawn paragraph",
+                layout.getLineLeft(line) + dx >= -1f && layout.getLineRight(line) + dx <= layout.size.width + 1f)
         }
-        val coordinate = node.fetchSemanticsNode().layoutInfo.coordinates
-        val origin = coordinate.localToRoot(Offset.Zero)
         val clip = coordinate.findRootCoordinates().localBoundingBoxOf(coordinate, clipBounds = true)
             .intersect(ownerBounds).intersect(compose.onNodeWithTag(VIEWPORT).fetchSemanticsNode().boundsInRoot)
         val glyphs = label.indices.filter { !label[it].isWhitespace() }

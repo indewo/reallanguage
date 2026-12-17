@@ -27,16 +27,17 @@ class CompleteWritingVisualEvidenceTest {
         }
     }
 
-    @Test fun capturesExpandedSilentWritingPaperAndInwardSentenceArrows() {
+    @Test fun capturesSilentWritingWithNotebookAndHiddenAnswer() {
         compose.setContent { RlTheme { CompleteWritingScreen(fixture(CompleteWritingPhase.SILENT_SINGLE), {}) } }
         compose.waitForIdle()
 
         compose.onNodeWithTag("chapter-writing-workspace-artwork").assertDoesNotExist()
         compose.onNodeWithText("无声书写").assertDoesNotExist()
         compose.onNodeWithTag("complete-writing-input-single").assertIsDisplayed()
-        compose.onNodeWithTag("learning-current-leading-arrow").assertIsDisplayed()
-        compose.onNodeWithTag("learning-current-trailing-arrow").assertIsDisplayed()
-        capture("complete-writing-silent-v91.png")
+        compose.onNodeWithTag("complete-writing-notebook").assertIsDisplayed()
+        compose.onNodeWithText("英文已隐藏").assertIsDisplayed()
+        compose.onNodeWithText("It is a beautiful day today.").assertDoesNotExist()
+        capture("complete-writing-silent-study.png")
     }
 
     @Test fun capturesAudibleWritingWithTheSameExpandedLayout() {
@@ -47,9 +48,10 @@ class CompleteWritingVisualEvidenceTest {
         compose.onNodeWithText("有声书写").assertDoesNotExist()
         compose.onNodeWithText("听完整句发音，键盘写出英文。").assertDoesNotExist()
         compose.onNodeWithTag("complete-writing-input-single").assertIsDisplayed()
-        compose.onNodeWithTag("learning-current-leading-arrow").assertIsDisplayed()
-        compose.onNodeWithTag("learning-current-trailing-arrow").assertIsDisplayed()
-        capture("complete-writing-audible-v91.png")
+        compose.onNodeWithTag("complete-writing-notebook").assertIsDisplayed()
+        compose.onNodeWithText("英文已隐藏").assertIsDisplayed()
+        compose.onNodeWithText("It is a beautiful day today.").assertDoesNotExist()
+        capture("complete-writing-audible-study.png")
     }
 
     private fun capture(name: String) {
@@ -57,8 +59,8 @@ class CompleteWritingVisualEvidenceTest {
         instrumentation.uiAutomation.waitForIdle(200, 5_000)
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
-            assertEquals(2340, bitmap.width)
-            assertEquals(1080, bitmap.height)
+            assertEquals(compose.activity.window.decorView.width, bitmap.width)
+            assertEquals(compose.activity.window.decorView.height, bitmap.height)
             val directory = File(requireNotNull(instrumentation.targetContext.getExternalFilesDir(null)), "visual-qa")
             check(directory.isDirectory || directory.mkdirs())
             val output = File(directory, name)

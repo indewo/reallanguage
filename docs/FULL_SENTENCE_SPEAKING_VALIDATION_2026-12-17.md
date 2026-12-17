@@ -2,6 +2,8 @@
 
 2026-12-17，分支 `codex/android-feedback-fixes-20261116`，基线 `7d6d301a07ecabd9e949356305f514eb8f845d4f`。已在 OPPO PFFM10（Android 15，横屏 2400 × 1080）测试，待用户验收。
 
+后续学习页面落地、同一句再次学习及数字人陪练见[新版验证记录](STUDY_SHEET_AND_GUIDE_2026-12-17.md)。
+
 ## 页面增量
 
 | 页面 | 进度 | 这次的变化 |

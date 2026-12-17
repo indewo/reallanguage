@@ -2,7 +2,6 @@ package com.reallanguage.app.feature.learning.presentation
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.util.Log
 import android.view.ViewTreeObserver
@@ -14,13 +13,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -40,7 +43,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
-import com.reallanguage.app.R
 import com.reallanguage.app.core.app.configureFocusedLearningWindow
 import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.learning.domain.ChapterArchiveSummary
@@ -59,12 +61,12 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Real Screen plus unchanged artwork; neutral display fixtures, no SQL, account, HTTP or AI. */
+/** Study result sheet with independent ledger and reinforcement scrolling; neutral display fixtures, no SQL, account, HTTP or AI. */
 class ChapterResultReinforcementPaperFitTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val captureRun = UUID.randomUUID().toString()
 
-    @Before fun useTheProductionWindowAndOriginalArtwork() {
+    @Before fun useTheProductionWindow() {
         compose.activityRule.scenario.onActivity {
             it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             configureFocusedLearningWindow(it.window)
@@ -72,16 +74,15 @@ class ChapterResultReinforcementPaperFitTest {
         compose.waitUntil(5_000) {
             compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         }
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
-        BitmapFactory.decodeResource(compose.activity.resources, R.drawable.rl_torn_note, options)
-        assertEquals(1700, options.outWidth)
-        assertEquals(630, options.outHeight)
     }
 
-    @Test fun bothPatternAbilitiesCanBeReadInsideTheActualPaperRatherThanItsTornEdge() {
+    @Test fun bothPatternAbilitiesAreGroupedOnceAndRemainReadableOnThePaper() {
         val actions = mutableListOf<ChapterResultAction>()
         render("表达感受", actions)
         val footer = footerBounds()
+        compose.onAllNodesWithText("feel + adjective").assertCountEquals(1)
+        compose.onAllNodesWithText("表达感受").assertCountEquals(1)
+        assertWholeTextOnPaper(itemText("PATTERN_SPEAKING", "句式会说"), "句式会说", 13f)
         val last = itemText("PATTERN_WRITING", "句式会写")
         val layout = measuredText(last, "句式会写", 13f)
         reachLastLineByTouch(last, layout)
@@ -92,7 +93,7 @@ class ChapterResultReinforcementPaperFitTest {
     }
 
     @Test fun longExplanationAndItsFinalAbilityLineRemainWholeAndTouchReachableOnThePaper() {
-        val explanation = "这条句式用于描述人在某个具体时刻的感受，后面需要一个恰当的形容词；原来的语境和说话对象不能省略。".repeat(4) +
+        val explanation = "这条句式用于描述人在某个具体时刻的感受，后面需要一个恰当的形容词。原来的语境和说话对象不能省略。".repeat(10) +
             "最后一行仍是本目标的完整解释，不应掉到纸外。"
         val actions = mutableListOf<ChapterResultAction>()
         render(explanation, actions)
@@ -100,7 +101,7 @@ class ChapterResultReinforcementPaperFitTest {
         val paragraph = itemText("PATTERN_WRITING", explanation)
         val layout = measuredText(paragraph, explanation, 15f)
         assertTrue("This fixture must genuinely need local scrolling", layout.lineCount > 6)
-        assertTrue("A real touch gesture must reach the last line of the second long item",
+        assertTrue("A real touch gesture must reach the last line of the grouped long explanation",
             reachLastLineByTouch(paragraph, layout) > 0)
         val label = itemText("PATTERN_WRITING", "句式会写")
         reachLastLineByTouch(label, measuredText(label, "句式会写", 13f))
@@ -113,7 +114,7 @@ class ChapterResultReinforcementPaperFitTest {
         render("表达感受", actions)
         val footer = footerBounds()
         assertEquals("Initial rendering must really be at the top, not a pre-scrolled fixture", 0f, scrollPosition(), .01f)
-        assertWholeTextOnPaper(itemText("PATTERN_SPEAKING", "feel + adjective"), "feel + adjective", 17f)
+        assertWholeTextOnPaper(itemText("PATTERN_SPEAKING", "feel + adjective"), "feel + adjective", 18f)
         assertWholeTextOnPaper(itemText("PATTERN_SPEAKING", "表达感受"), "表达感受", 15f)
         assertWholeTextOnPaper(itemText("PATTERN_SPEAKING", "句式会说"), "句式会说", 13f)
         assertWholeTextOnPaper(compose.onNodeWithText("需要继续巩固"), "需要继续巩固", 16f)
@@ -122,7 +123,7 @@ class ChapterResultReinforcementPaperFitTest {
     }
 
     @Test fun afterReadingTheLastItemTouchCanReturnTheHeadingAndFirstItemToTheSafePaperTop() {
-        val explanation = "这条句式解释保留完整语境与说话对象，读完后仍应能够回到同一便签的开头。".repeat(5)
+        val explanation = "这条句式解释保留完整语境与说话对象，读完后仍应能够回到同一张纸的开头。".repeat(13)
         val actions = mutableListOf<ChapterResultAction>()
         render(explanation, actions)
         val footer = footerBounds()
@@ -144,7 +145,7 @@ class ChapterResultReinforcementPaperFitTest {
         assertEquals("The original heading must be reachable at the actual start of the scroll", 0f, scrollPosition(), .01f)
         assertEquals("Scrolling in both directions must not move the footer", footer, footerBounds())
         assertTrue(actions.isEmpty())
-        assertWholeTextOnPaper(itemText("PATTERN_SPEAKING", "feel + adjective"), "feel + adjective", 17f)
+        assertWholeTextOnPaper(itemText("PATTERN_SPEAKING", "feel + adjective"), "feel + adjective", 18f)
         assertWholeTextOnPaper(compose.onNodeWithText("需要继续巩固"), "需要继续巩固", 16f)
         compose.onNodeWithText("返回首页").performClick()
         assertEquals(listOf(ChapterResultAction.ReturnHomeRequested), actions)
@@ -154,10 +155,10 @@ class ChapterResultReinforcementPaperFitTest {
         val actions = mutableListOf<ChapterResultAction>()
         render("表达感受", actions, widthDp = 640f, heightDp = 360f, fontScale = 2f)
         captureShortIfRequested("initial")
-        // Measure the actual Text child, not the merged 220dp button semantics.
+        // Measure the actual Text child, inside the merged button semantics.
         val footer = compose.onNodeWithText("返回首页", useUnmergedTree = true).assertIsDisplayed()
         val footerBefore = footerBounds()
-        val footerLayout = measuredText(footer, "返回首页", 16f)
+        val footerLayout = measuredText(footer, "返回首页", 15f)
         val footerCoordinates = footer.fetchSemanticsNode().layoutInfo.coordinates
         val footerOrigin = realParagraphOrigin(footerLayout, footerCoordinates.localToRoot(Offset.Zero), footerCoordinates.size.width)
         val footerClip = footerCoordinates.findRootCoordinates().localBoundingBoxOf(footerCoordinates, clipBounds = true)
@@ -173,40 +174,27 @@ class ChapterResultReinforcementPaperFitTest {
         assertEquals(listOf(ChapterResultAction.ReturnHomeRequested), actions)
     }
 
-    @Test fun shortLargeTextCanTouchReadBothHeadingsAndTheLongExplanationWithoutMovingItsFooter() {
+    @Test fun shortLargeTextAllowsIndependentTouchScrollingWithTheTitleAndFooterFixed() {
         val actions = mutableListOf<ChapterResultAction>()
         val explanation = "本句描述具体时刻的感受，形容词应符合原来的语境与说话对象。" +
-            "这是同一个目标的完整中文说明，最后一行也要读全。"
+            "这是同一个目标的完整中文说明，最后一行也要读全。".repeat(3)
         render(explanation, actions, widthDp = 640f, heightDp = 360f, fontScale = 2f)
         val footer = footerBounds()
-        val headingScroll = compose.onNodeWithTag("chapter-result-heading-scroll")
         val title = compose.onNodeWithText("本章结果", useUnmergedTree = true)
-        val archive = compose.onNodeWithText("本章已完成并归档", useUnmergedTree = true)
-        assertWholeTextInViewport(title, "本章结果", 26f)
-        val archiveLayout = measuredText(archive, "本章已完成并归档", 26f)
-        assertEquals(2f, archiveLayout.layoutInput.density.fontScale, .001f)
-        var gestures = 0
-        while (!wholeTextInViewport(archive, archiveLayout) && gestures < 16) {
-            headingScroll.performTouchInput {
-                swipe(Offset(width * .5f, height * .8f), Offset(width * .5f, height * .2f), 250)
-            }
+        val titleBefore = title.fetchSemanticsNode().boundsInRoot
+        assertWholeTextInViewport(title, "本章结果", 22f)
+        val ledger = compose.onNode(hasScrollAction() and
+            hasAnyDescendant(hasTestTag("chapter-result-ledger-INCOMPLETE")))
+        val originalRight = scrollPosition()
+        repeat(3) {
+            ledger.performTouchInput { swipe(Offset(width * .5f, height * .85f), Offset(width * .5f, height * .15f), 300) }
             compose.waitForIdle()
-            gestures++
         }
-        assertTrue("The short header must be read by a real touch, not silently hidden", gestures > 0)
-        assertWholeTextInViewport(archive, "本章已完成并归档", 26f)
-        var returnGestures = 0
-        while (headingScroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f &&
-            returnGestures < 16) {
-            headingScroll.performTouchInput {
-                swipe(Offset(width * .5f, height * .2f), Offset(width * .5f, height * .8f), 250)
-            }
-            compose.waitForIdle()
-            returnGestures++
-        }
-        assertTrue(returnGestures > 0)
-        assertEquals(0f, headingScroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), .01f)
-        assertWholeTextInViewport(title, "本章结果", 26f)
+        val ledgerAfter = ledger.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        assertTrue("The short ledger must really scroll", ledgerAfter > 0f)
+        assertEquals(originalRight, scrollPosition(), .01f)
+        assertEquals(titleBefore, title.fetchSemanticsNode().boundsInRoot)
+        assertEquals(footer, footerBounds())
         val paragraph = itemText("PATTERN_WRITING", explanation)
         val paragraphLayout = measuredText(paragraph, explanation, 15f)
         assertTrue("Keep a genuinely long paragraph at the original 200% size", paragraphLayout.lineCount > 6)
@@ -214,7 +202,11 @@ class ChapterResultReinforcementPaperFitTest {
         assertTrue(reachLastLineByTouch(paragraph, paragraphLayout, maxGestures = 96, capture = false) > 0)
         val label = itemText("PATTERN_WRITING", "句式会写")
         reachLastLineByTouch(label, measuredText(label, "句式会写", 13f), capture = false)
-        assertEquals("Header and paper scroll independently of the footer", footer, footerBounds())
+        assertEquals("The reinforcement column does not move the ledger", ledgerAfter,
+            ledger.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), .01f)
+        assertEquals(titleBefore, title.fetchSemanticsNode().boundsInRoot)
+        assertWholeTextInViewport(title, "本章结果", 22f)
+        assertEquals("Neither scroll moves the footer", footer, footerBounds())
         assertTrue(actions.isEmpty())
         compose.onNodeWithText("返回首页").performClick()
         assertEquals(listOf(ChapterResultAction.ReturnHomeRequested), actions)
@@ -227,9 +219,10 @@ class ChapterResultReinforcementPaperFitTest {
         val before = labels.map { compose.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
         labels.forEach { label ->
             val text = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-            val layout = measuredText(text, label, 16f)
+            val expectedSize = if (label == "进入下一章") 15f else 14f
+            val layout = measuredText(text, label, expectedSize)
             assertEquals(2f, layout.layoutInput.density.fontScale, .001f)
-            assertWholeTextInViewport(text, label, 16f)
+            assertWholeTextInViewport(text, label, expectedSize)
         }
         assertTrue("The two real action targets must not overlap", before[0].right <= before[1].left + 1f)
         val last = itemText("PATTERN_WRITING", "句式会写")
@@ -274,10 +267,15 @@ class ChapterResultReinforcementPaperFitTest {
         assertEquals((heightDp * 2).toInt(), viewport.height)
     }
 
-    private fun itemText(capability: String, text: String) = compose.onNode(
-        hasText(text) and hasAnyAncestor(hasTestTag("chapter-reinforcement-s1-$capability-p1")),
-        useUnmergedTree = true,
-    )
+    private fun itemText(capability: String, text: String): SemanticsNodeInteraction {
+        val group = hasAnyAncestor(hasTestTag("chapter-reinforcement-group-s1-p1"))
+        val matcher = hasText(text) and group
+        return compose.onNode(
+            if (text == "句式会写" || text == "句式会说") matcher and hasTestTag("chapter-reinforcement-s1-$capability-p1")
+            else matcher,
+            useUnmergedTree = true,
+        )
+    }
 
     private fun measuredText(node: SemanticsNodeInteraction, expected: String, fontSize: Float): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
@@ -318,7 +316,7 @@ class ChapterResultReinforcementPaperFitTest {
         val allGlyphs = expected.indices.filter { !expected[it].isWhitespace() }
             .map { layout.getBoundingBox(it).translate(geometry.origin) }
         val entireText = geometry.copy(glyphs = allGlyphs)
-        assertTrue("Every original glyph must fit inside the unchanged paper ROI, including its y=90/630 top: " +
+        assertTrue("Every glyph must fit inside the visible reinforcement column: " +
             "text=$expected geometry=$entireText", entireText.isWhole())
     }
 
@@ -332,16 +330,7 @@ class ChapterResultReinforcementPaperFitTest {
         val coordinates = node.fetchSemanticsNode().layoutInfo.coordinates
         val origin = realParagraphOrigin(layout, coordinates.localToRoot(Offset.Zero), coordinates.size.width)
         val paperCoordinates = compose.onNodeWithTag(PAPER).fetchSemanticsNode().layoutInfo.coordinates
-        val paperOrigin = paperCoordinates.localToRoot(Offset.Zero)
-        // RlPaperPanel's actual rl_torn_note Image is matchParentSize + FillBounds.
-        // Its 1700 x 630 PNG includes shadow/outer background, not usable paper.
-        // Reuse the accepted original-image paper ROI, not the full composable bounds.
-        val safePaper = Rect(
-            paperOrigin.x + paperCoordinates.size.width * (45f / 1700f),
-            paperOrigin.y + paperCoordinates.size.height * (90f / 630f),
-            paperOrigin.x + paperCoordinates.size.width * (1655f / 1700f),
-            paperOrigin.y + paperCoordinates.size.height * (540f / 630f),
-        )
+        val safePaper = compose.onNodeWithTag("learning-page-scroll-viewport").fetchSemanticsNode().boundsInRoot
         val clip = coordinates.findRootCoordinates().localBoundingBoxOf(coordinates, clipBounds = true)
             .intersect(paperCoordinates.findRootCoordinates().localBoundingBoxOf(paperCoordinates, clipBounds = true))
             .intersect(compose.onNodeWithTag(VIEWPORT).fetchSemanticsNode().boundsInRoot)
@@ -385,7 +374,7 @@ class ChapterResultReinforcementPaperFitTest {
             if (position() == oldPosition) break
         }
         if (capture) captureShortIfRequested("last-line")
-        assertTrue("Every last-line glyph must be touch reachable inside actual paper, not its shadow/torn edge: " +
+        assertTrue("Every last-line glyph must be touch reachable inside the visible paper: " +
             "text=${layout.layoutInput.text.text} gestures=$gestures position=${position()} geometry=$geometry",
             geometry.isWhole())
         return gestures
@@ -414,7 +403,7 @@ class ChapterResultReinforcementPaperFitTest {
         check(folder.isDirectory || folder.mkdirs())
         val output = File(folder, "32-paper-short-$suffix-$phase-$captureRun.png")
         check(output.canonicalFile.parentFile == folder.canonicalFile && !output.exists())
-        val bitmap = requireNotNull(automation.takeScreenshot())
+        val bitmap = compose.onNodeWithTag(VIEWPORT).captureToImage().asAndroidBitmap()
         try {
             assertEquals(1280, bitmap.width)
             assertEquals(720, bitmap.height)

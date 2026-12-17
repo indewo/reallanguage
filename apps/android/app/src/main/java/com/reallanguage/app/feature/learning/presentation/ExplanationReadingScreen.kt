@@ -1,70 +1,51 @@
 package com.reallanguage.app.feature.learning.presentation
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.foundation.text.ClickableText
-import androidx.compose.material3.Surface
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import com.reallanguage.app.core.designsystem.EditorialFont
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.reallanguage.app.R
+import com.reallanguage.app.core.designsystem.EditorialFont
 import com.reallanguage.app.core.designsystem.RlColor
-import com.reallanguage.app.core.designsystem.RlPrimaryButton
-import com.reallanguage.app.core.designsystem.RlSpace
+import com.reallanguage.app.core.designsystem.RlFont
 import com.reallanguage.app.core.designsystem.RlShape
+import com.reallanguage.app.core.designsystem.RlSpace
 
-@Suppress("DEPRECATION")
 @Composable
 fun ExplanationReadingScreen(state: ExplanationReadingUiState, onAction: (ExplanationReadingAction) -> Unit) {
     ExplanationReadingScreen(state, onAction, targetAssessment = {})
 }
 
-@Suppress("DEPRECATION")
 @Composable
 fun ExplanationReadingScreen(
     state: ExplanationReadingUiState,
@@ -78,210 +59,241 @@ fun ExplanationReadingScreen(
         primaryText = "重新获取", onPrimary = { confirmRegeneration = false; onAction(ExplanationReadingAction.RegenerateExplanationRequested) },
         secondaryText = "取消", onSecondary = { confirmRegeneration = false },
     )
-    ChapterLearningFrame(
-        chapter = state.chapter,
-        currentFocusSentenceId = state.currentFocusSentenceId,
-        stageTitle = stringResource(R.string.explanation_reading_title),
-        leftPaneWeight = .98f,
-        rightPaneWeight = 1.26f,
-        englishPaneWeight = 1.4f,
-        leftContentEndPadding = RlSpace.Space16,
-        modulePaper = false,
-        contextTopAccent = false,
-        focusSentenceMinHeight = 52.dp,
-        // On the 845.5dp-wide / 429.5dp-high device, its 25dp cutout leaves
-        // a 337.5dp body viewport. The full three-row ledger used 168.5dp;
-        // compact row spacing recovers 19dp while retaining 20sp focus text
-        // and a >=52dp focus target. The formula itself was not overflowing:
-        // its 40px layout had only 29px visible because its parent clipped it.
-        compactContextRowsOnShortScreen = true,
-        focusOnlyContext = true,
-        fixedPageWithModuleOverflow = true,
-        limitContextHeight = true,
-        leftPanelFooter = {
-            val phrase = state.cardSubject()?.display
-                ?: stringResource(R.string.explanation_reading_title)
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { targetAssessment(phrase) }
-        },
-        leftPanelContent = {
-            val activeId = state.activeExpressionId ?: state.selectedExpression?.expressionId
-            val subject = state.cardSubject()
-            val phrase = subject?.display
-                ?: stringResource(R.string.explanation_reading_title)
-            BoxWithConstraints(Modifier.fillMaxSize().testTag("explanation_expression_card_content"), contentAlignment = Alignment.Center) {
-              val shortCard = maxHeight < 100.dp
-              val meaningInset = maxWidth * .24f
-              Column(
-                  Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(end = 12.dp),
-                  verticalArrangement = Arrangement.spacedBy(if (shortCard) 2.dp else 6.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-              ) {
-                Text(
-                    phrase,
-                    modifier = Modifier.fillMaxWidth().testTag("explanation_expression_card_display"),
-                    textAlign = TextAlign.Center,
-                    color = RlColor.OnPrimary,
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontFamily = EditorialFont.Serif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (shortCard) 17.sp else 21.sp,
-                        lineHeight = if (shortCard) 20.sp else 25.sp,
-                    ),
-                )
-                val explanationText = subject?.meaningZh?.takeIf { it.isNotBlank() }
-                    ?: if (activeId != null && state.loading) "正在获取当前词语解释…"
-                    else if (activeId != null && state.loadingFailed) "当前词语解释暂时不可用，请重新点击该词重试。"
-                    else null
-                explanationText?.let { Text(
-                    it,
-                    // The lower-left paper collage is decorative; keep the meaning in the clear blue area.
-                    modifier = Modifier.fillMaxWidth().padding(start = meaningInset).testTag("explanation_expression_card_meaning"),
-                    textAlign = TextAlign.Center,
-                    color = RlColor.OnPrimary.copy(alpha = .86f),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = EditorialFont.Serif,
-                        fontSize = if (shortCard) 12.sp else 15.sp,
-                        lineHeight = if (shortCard) 16.sp else 19.sp,
-                    ),
-                ) }
-              }
-            }
-        },
-        interactiveEnglishContent = { sentence, modifier ->
-            var textLayout by remember(sentence.textEn) { mutableStateOf<TextLayoutResult?>(null) }
-            val boxColor = RlColor.Primary
-            val annotatedSentence = buildAnnotatedString {
-                append(sentence.textEn)
-                state.expressions.forEach { expression ->
-                    if (
-                        expression.startOffset >= 0 &&
-                        expression.endOffset <= sentence.textEn.length &&
-                        expression.startOffset < expression.endOffset
-                    ) {
-                        addStringAnnotation(
-                            tag = "expression",
-                            annotation = expression.expressionId,
-                            start = expression.startOffset,
-                            end = expression.endOffset,
-                        )
-                        addStyle(
-                            SpanStyle(
-                                color = RlColor.Primary,
-                                textDecoration = TextDecoration.None,
-                            ),
-                            expression.startOffset,
-                            expression.endOffset,
-                        )
-                    }
-                }
-            }
-            ClickableText(
-                text = annotatedSentence,
-                modifier = modifier.testTag("explanation-clickable-words").drawBehind {
-                    val layout = textLayout ?: return@drawBehind
-                    state.expressions.forEach { expression ->
-                        if (expression.startOffset < 0 || expression.endOffset > sentence.textEn.length ||
-                            expression.startOffset >= expression.endOffset) return@forEach
-                        (expression.startOffset until expression.endOffset)
-                            .groupBy(layout::getLineForOffset).values.forEach { offsets ->
-                                val boxes = offsets.map(layout::getBoundingBox)
-                                val left = boxes.minOf { it.left } + .5.dp.toPx()
-                                val top = boxes.minOf { it.top }
-                                val width = boxes.maxOf { it.right } - left - .5.dp.toPx()
-                                val height = boxes.maxOf { it.bottom } - top
-                                if (width > 0f) {
-                                    drawRoundRect(boxColor.copy(alpha = .05f), Offset(left, top), Size(width, height), CornerRadius(3.dp.toPx()))
-                                    drawRoundRect(boxColor.copy(alpha = .5f), Offset(left, top), Size(width, height), CornerRadius(3.dp.toPx()), style = Stroke(.7.dp.toPx()))
-                                }
-                            }
-                    }
-                },
-                onTextLayout = { textLayout = it },
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = Color.Unspecified,
-                    fontFamily = EditorialFont.Serif,
-                    fontSize = 20.sp,
-                    lineHeight = 28.sp,
-                ),
-                onClick = { offset ->
-                    annotatedSentence.getStringAnnotations("expression", offset, offset)
-                        .firstOrNull()
-                        ?.let {
-                            onAction(ExplanationReadingAction.ExpressionRequested(it.item))
-                        }
-                },
-            )
-        },
-        footer = {
-            ExplanationControls(state, onAction)
-        },
+    val sentence = state.chapter.sentences.first { it.sentenceId == state.currentFocusSentenceId }
+    val activeId = state.activeExpressionId ?: state.selectedExpression?.expressionId
+    StudySheet(
+        title = stringResource(R.string.explanation_reading_title),
+        onBack = { onAction(ExplanationReadingAction.BackRequested) },
+        footer = { ExplanationControls(state, onAction) },
     ) {
-        Column(
-            modifier = Modifier.testTag("explanation_content"),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            if (state.audioFailed) {
-                Text(stringResource(R.string.learning_audio_failed), color = RlColor.Error)
-                TextButton(onClick = { onAction(ExplanationReadingAction.RegenerateAudioRequested) },
-                    enabled = state.voiceEnabled && !state.loading && !state.progressFailed) { Text("重新生成发音（重新计费）") }
-            }
-            if (!state.voiceEnabled) Text("语音已在设置中关闭，可继续阅读文字。", color = RlColor.TextSecondary)
-            // Temporary reading hints are not the selected expression's usage or formula.
-            state.currentIncrementalHint?.let {
-                Surface(color = RlColor.Secondary, shape = RlShape.Small) {
-                    Text(it, modifier = Modifier.fillMaxWidth().padding(RlSpace.Space8),
-                        color = RlColor.OnSecondary, fontFamily = EditorialFont.Serif,
-                        fontSize = 14.sp, lineHeight = 18.sp)
-                }
-            }
-            state.selectedExpression?.let { explanation ->
-                ExplanationDetailRow(stringResource(R.string.completed_step_usage), example = false) {
-                    Text(explanation.usageZh ?: stringResource(R.string.expression_usage_not_provided),
-                        color = if (explanation.usageZh == null) RlColor.TextSecondary else RlColor.Ink,
-                        fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
-                }
-                ExplanationDetailRow("自然例句", example = true) {
-                        val example = explanation.naturalExample
-                        if (example == null) {
-                            Text("此份讲解未包含例句。", color = RlColor.TextSecondary)
-                        } else {
-                            Text(example.textEn, color = RlColor.Ink, fontFamily = EditorialFont.Serif,
-                                fontSize = 14.sp, lineHeight = 18.sp)
-                            Text(example.textZh, color = RlColor.Ink, fontFamily = EditorialFont.Serif,
-                                fontSize = 13.sp, lineHeight = 18.sp)
-                            TextButton(onClick = { onAction(ExplanationReadingAction.ExampleAudioRequested) },
-                                enabled = state.voiceEnabled && !state.loading && !state.progressFailed,
-                                modifier = Modifier.testTag("explanation_example_audio")) { Text("例句发音") }
-                        }
-                }
-                explanation.expressionHintZh?.let { ExpressionUsageHint(it) }
-                if (state.regeneratingExplanation) Text("正在重新获取，当前仍显示上次结果。", color = RlColor.TextSecondary, fontFamily = EditorialFont.Serif)
-                if (state.loadingFailed) Text("未取得新的解释，当前仍为上次结果。", color = RlColor.Error, fontFamily = EditorialFont.Serif)
-                if (state.canRegenerateExplanation) TextButton(
-                    onClick = { confirmRegeneration = true }, enabled = !state.loading && !state.progressFailed,
-                    modifier = Modifier.testTag("explanation-regenerate"),
-                ) { Text("重新获取词语解释") }
-            }
-            // Selected targets already show their meaning, usage and example above.
-            if (state.selectedExpression == null && state.activeExpressionId == null && state.baseExplanationZh.isNotBlank()) {
-                Text(stringResource(R.string.explanation_reading_title), color = RlColor.Ink,
-                    fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(state.baseExplanationZh, color = RlColor.Ink,
-                    fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
-            }
-            if (state.loadingFailed) {
-                Text(
-                    stringResource(R.string.explanation_loading_failed),
-                    color = RlColor.Error,
-                )
-            }
-            if (state.progressFailed) {
-                Text(stringResource(R.string.learning_exit_save_failed), color = RlColor.Error)
-                TextButton(onClick = { onAction(ExplanationReadingAction.RetryProgressRequested) }) {
-                    Text(stringResource(R.string.diary_retry))
+        val compact = maxWidth < 590.dp || maxHeight < 185.dp
+        FamiliarBilingualContent(sentence, english = { modifier ->
+            ExplanationSentence(sentence.textEn, state, activeId, compact, modifier, onAction)
+        }) {
+            val topicWidth = maxWidth * .43f
+            val gap = maxWidth * if (compact) .024f else .034f
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                key(sentence.sentenceId, activeId) {
+                    ExplanationCard(state, activeId, Modifier.width(topicWidth).fillMaxHeight(), targetAssessment)
+                    ExplanationText(state, compact, Modifier.weight(1f).fillMaxHeight(), onAction) {
+                        confirmRegeneration = true
+                    }
                 }
             }
         }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun ExplanationSentence(
+    english: String,
+    state: ExplanationReadingUiState,
+    activeId: String?,
+    compact: Boolean,
+    modifier: Modifier,
+    onAction: (ExplanationReadingAction) -> Unit,
+) {
+    var layout by remember(english) { mutableStateOf<TextLayoutResult?>(null) }
+    val selectable = remember(english, state.expressions) {
+        state.expressions.filter { it.startOffset >= 0 && it.startOffset < it.endOffset && it.endOffset <= english.length }
+    }
+    // A locked phrase and its individual words may overlap. Keep the provider's hit
+    // order, but draw one underline and apply the selected style last.
+    val underlines = remember(selectable, activeId) {
+        selectable.filter { item ->
+            item.expressionId == activeId || selectable.none { other ->
+                other.startOffset <= item.startOffset && other.endOffset >= item.endOffset &&
+                    (other.startOffset < item.startOffset || other.endOffset > item.endOffset)
+            }
+        }.sortedBy { it.expressionId == activeId }
+    }
+    val sentence = remember(english, selectable, activeId) {
+        buildAnnotatedString {
+            append(english)
+            selectable.forEach { expression ->
+                addStringAnnotation("expression", expression.expressionId, expression.startOffset, expression.endOffset)
+                addStyle(SpanStyle(color = Color(0xFF435F77)), expression.startOffset, expression.endOffset)
+            }
+            selectable.firstOrNull { it.expressionId == activeId }?.let { selected ->
+                addStyle(SpanStyle(color = RlColor.Ink, background = Color(0xA6EDD699)),
+                    selected.startOffset, selected.endOffset)
+            }
+        }
+    }
+    ClickableText(
+        text = sentence,
+        modifier = modifier.testTag("explanation-clickable-words").drawBehind {
+            val text = layout ?: return@drawBehind
+            val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))
+            underlines.forEach { expression ->
+                val color = if (expression.expressionId == activeId) Color(0xFFAE8143) else Color(0x9768869A)
+                val first = text.getLineForOffset(expression.startOffset)
+                val last = text.getLineForOffset(expression.endOffset - 1)
+                for (line in first..last) {
+                    val start = maxOf(expression.startOffset, text.getLineStart(line))
+                    val end = minOf(expression.endOffset, text.getLineEnd(line, visibleEnd = true))
+                    if (end <= start) continue
+                    val y = text.getLineBottom(line) - .5.dp.toPx()
+                    drawLine(color, Offset(text.getBoundingBox(start).left, y),
+                        Offset(text.getBoundingBox(end - 1).right, y), 1.dp.toPx(), pathEffect = dash)
+                }
+            }
+        },
+        style = MaterialTheme.typography.bodyMedium.copy(
+            color = RlColor.Ink, fontFamily = RlFont.Brand, letterSpacing = (-.45).sp,
+            fontSize = if (compact) 18.sp else 21.sp, lineHeight = if (compact) 23.sp else 28.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        onTextLayout = { layout = it },
+        onClick = { offset ->
+            sentence.getStringAnnotations("expression", offset, offset).firstOrNull()?.let {
+                onAction(ExplanationReadingAction.ExpressionRequested(it.item))
+            }
+        },
+    )
+}
+
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val ExplanationTopicFont = FontFamily(
+    Font(R.font.source_serif_4_variable, weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(620))),
+)
+
+@Composable
+private fun ExplanationCard(
+    state: ExplanationReadingUiState,
+    activeId: String?,
+    modifier: Modifier,
+    targetAssessment: @Composable (String) -> Unit,
+) {
+    val subject = state.cardSubject()
+    val phrase = subject?.display ?: stringResource(R.string.explanation_reading_title)
+    val meaning = subject?.meaningZh?.takeIf { it.isNotBlank() }
+        ?: if (activeId != null && state.loading) "正在获取当前词语解释…"
+        else if (activeId != null && state.loadingFailed) "当前词语解释暂时不可用，请重新点击该词重试。"
+        else null
+    BoxWithConstraints(modifier.clipToBounds()) {
+        val compact = maxHeight < 122.dp || maxWidth < 235.dp
+        Image(painterResource(R.drawable.rl_torn_blue), null,
+            Modifier.matchParentSize().graphicsLayer { scaleX = 1.01f; scaleY = 1.14f },
+            contentScale = ContentScale.FillBounds)
+        val assessmentHeight = maxHeight * .48f
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = if (compact) 10.dp else 14.dp,
+                vertical = if (compact) 4.dp else 8.dp).testTag("explanation_expression_card_content"),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 5.dp)) {
+                Text(
+                    phrase, Modifier.fillMaxWidth().testTag("explanation_expression_card_display"),
+                    color = RlColor.OnPrimary, fontFamily = if (subject == null) EditorialFont.Serif else ExplanationTopicFont,
+                    fontWeight = FontWeight.SemiBold, letterSpacing = (-.25).sp,
+                    fontSize = if (compact) 15.sp else 16.sp, lineHeight = if (compact) 19.sp else 21.sp,
+                )
+                if (meaning != null) {
+                    Text(meaning, Modifier.fillMaxWidth().testTag("explanation_expression_card_meaning"),
+                        color = Color(0xFFFFFBF1), fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Medium,
+                        fontSize = if (compact) 12.sp else 13.sp, lineHeight = if (compact) 16.sp else 19.sp)
+                }
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = assessmentHeight).verticalScroll(rememberScrollState())) {
+                targetAssessment(phrase)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExplanationText(
+    state: ExplanationReadingUiState,
+    compact: Boolean,
+    modifier: Modifier,
+    onAction: (ExplanationReadingAction) -> Unit,
+    regenerate: () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val overflow by remember { derivedStateOf { scroll.maxValue > 0 } }
+    val details = state.selectedExpression
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(
+        color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Medium, letterSpacing = 0.sp,
+        fontSize = if (compact) 13.sp else 14.sp, lineHeight = if (compact) 20.sp else 23.sp,
+    )
+    val titleStyle = bodyStyle.copy(fontSize = if (compact) 14.sp else 16.sp, fontWeight = FontWeight.Bold)
+    Box(modifier.testTag("learning-module-scroll-window")) {
+        Column(
+            Modifier.fillMaxSize().padding(end = 8.dp).verticalScroll(scroll, enabled = overflow)
+                .testTag("learning-module-scroll-content"),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().testTag("explanation_content"),
+                verticalArrangement = Arrangement.spacedBy(if (details != null) 4.dp else 7.dp),
+            ) {
+                if (state.audioFailed) {
+                    Text(stringResource(R.string.learning_audio_failed), color = RlColor.Error)
+                    TextButton(onClick = { onAction(ExplanationReadingAction.RegenerateAudioRequested) },
+                        enabled = state.voiceEnabled && !state.loading && !state.progressFailed) { Text("重新生成发音（重新计费）") }
+                }
+                if (!state.voiceEnabled) Text("语音已在设置中关闭，可继续阅读文字。", color = RlColor.TextSecondary)
+                // Temporary reading hints are not the selected expression's usage or formula.
+                state.currentIncrementalHint?.let {
+                    Surface(color = RlColor.Secondary, shape = RlShape.Small) {
+                        Text(it, modifier = Modifier.fillMaxWidth().padding(RlSpace.Space8),
+                            color = RlColor.OnSecondary, fontFamily = EditorialFont.Serif,
+                            fontSize = 14.sp, lineHeight = 18.sp)
+                    }
+                }
+                if (details != null) {
+                    val example = details.naturalExample
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("用法", Modifier.weight(1f), style = titleStyle)
+                        if (example != null) {
+                            Row(Modifier.heightIn(min = 28.dp).testTag("explanation_example_audio")
+                                .clickable(enabled = state.voiceEnabled && !state.loading && !state.progressFailed,
+                                    role = Role.Button) { onAction(ExplanationReadingAction.ExampleAudioRequested) },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.AutoMirrored.Outlined.VolumeUp, null, Modifier.size(17.dp), tint = RlColor.PrimaryPressed)
+                                Text("例句发音", style = bodyStyle.copy(fontSize = 13.sp, color = RlColor.PrimaryPressed))
+                            }
+                        }
+                    }
+                    Text(details.usageZh ?: stringResource(R.string.expression_usage_not_provided),
+                        style = bodyStyle, color = if (details.usageZh != null) RlColor.Ink else RlColor.TextSecondary)
+                    if (example != null) {
+                        Text(example.textEn, style = bodyStyle.copy(fontFamily = RlFont.Brand))
+                        Text(example.textZh, style = bodyStyle, color = RlColor.TextSecondary)
+                    } else Text("此份讲解未包含例句。", style = bodyStyle, color = RlColor.TextSecondary)
+                    details.expressionHintZh?.let { ExpressionUsageHint(it) }
+                    if (state.regeneratingExplanation) Text("正在重新获取，当前仍显示上次结果。", color = RlColor.TextSecondary, fontFamily = EditorialFont.Serif)
+                    if (state.loadingFailed) Text("未取得新的解释，当前仍为上次结果。", color = RlColor.Error, fontFamily = EditorialFont.Serif)
+                    if (state.canRegenerateExplanation) TextButton(
+                        onClick = regenerate, enabled = !state.loading && !state.progressFailed,
+                        modifier = Modifier.testTag("explanation-regenerate"),
+                    ) { Text("重新获取词语解释") }
+                }
+                if (details == null && state.activeExpressionId == null && state.baseExplanationZh.isNotBlank()) {
+                    Text(stringResource(R.string.explanation_reading_title), style = titleStyle)
+                    Text(state.baseExplanationZh, style = bodyStyle)
+                }
+                if (state.loadingFailed) {
+                    Text(
+                        stringResource(R.string.explanation_loading_failed),
+                        color = RlColor.Error,
+                    )
+                }
+                if (state.progressFailed) {
+                    Text(stringResource(R.string.learning_exit_save_failed), color = RlColor.Error)
+                    TextButton(onClick = { onAction(ExplanationReadingAction.RetryProgressRequested) }) {
+                        Text(stringResource(R.string.diary_retry))
+                    }
+                }
+            }
+        }
+        if (overflow) LearningOverflowScrollbar(scroll, Modifier.align(Alignment.CenterEnd))
     }
 }
 
@@ -317,31 +329,18 @@ private fun ExplanationControls(
     state: ExplanationReadingUiState,
     onAction: (ExplanationReadingAction) -> Unit,
 ) {
-  Box(Modifier.fillMaxWidth()) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-        horizontalArrangement = Arrangement.spacedBy(RlSpace.Space8),
-    ) {
-        LearningAction(
-            text = stringResource(R.string.formation_back),
-            onClick = { onAction(ExplanationReadingAction.BackRequested) },
-            enabled = !state.loading && !state.progressFailed,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
-        LearningAction(
-            text = stringResource(if (state.audioPlaying) R.string.learning_mute else R.string.learning_pronounce),
-            onClick = { onAction(ExplanationReadingAction.AudioToggled) },
-            enabled = state.voiceEnabled && !state.loading && !state.progressFailed,
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("explanation_audio_toggle"),
-        )
-        StudySkipAction(Modifier.weight(1f), !state.loading && !state.progressFailed)
-        LearningAction(
-            text = stringResource(R.string.explanation_understood),
-            enabled = !state.loading && !state.progressFailed,
-            onClick = { onAction(ExplanationReadingAction.UnderstoodRequested) },
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("explanation_understood"),
-            primary = true,
-        )
-    }
-  }
+    val enabled = !state.loading && !state.progressFailed
+    LearningAction(
+        text = stringResource(if (state.audioPlaying) R.string.learning_mute else R.string.learning_pronounce),
+        onClick = { onAction(ExplanationReadingAction.AudioToggled) },
+        enabled = state.voiceEnabled && enabled,
+        modifier = Modifier.testTag("explanation_audio_toggle"),
+    )
+    StudySkipAction(enabled = enabled)
+    LearningAction(
+        text = stringResource(R.string.explanation_understood),
+        enabled = enabled,
+        onClick = { onAction(ExplanationReadingAction.UnderstoodRequested) },
+        modifier = Modifier.testTag("explanation_understood"), primary = true,
+    )
 }

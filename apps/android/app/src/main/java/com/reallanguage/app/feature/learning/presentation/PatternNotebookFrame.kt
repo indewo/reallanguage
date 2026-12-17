@@ -1,114 +1,181 @@
 package com.reallanguage.app.feature.learning.presentation
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reallanguage.app.R
-import com.reallanguage.app.core.designsystem.*
+import com.reallanguage.app.core.designsystem.EditorialFont
+import com.reallanguage.app.core.designsystem.RlColor
+import com.reallanguage.app.core.designsystem.RlFont
 import com.reallanguage.app.feature.learning.domain.LockedSpeakingPattern
 import com.reallanguage.app.feature.learning.domain.PatternPracticeExample
+import com.reallanguage.app.feature.learning.domain.SelfAssessmentAbility
+import com.reallanguage.app.feature.learning.domain.SelfAssessmentTarget
 
-/** The approved notebook layout keeps actions and context outside the exercise scroll. */
+private val PatternRule = Color(0x9CC9B99E)
+
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val PatternFormulaFont = FontFamily(
+    Font(R.font.source_serif_4_variable, weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
+
+internal val PatternSpeakingUiState.promptExample: PatternPracticeExample?
+    get() = if (stage == PatternSpeakingStage.READING) {
+        examples.firstOrNull { it.exampleId == (readingExampleId ?: feedbackExampleId) }
+            ?: examples.firstOrNull { it.exampleId !in completedReadingExampleIds }
+            ?: examples.lastOrNull()
+    } else currentResponseExample
+
 @Composable
-internal fun PatternNotebookFrame(state: PatternSpeakingUiState, scroll: ScrollState,
-    onBack: () -> Unit, targetAssessment: @Composable (LockedSpeakingPattern) -> Unit,
-    pinSample: Boolean, onPronounce: () -> Unit,
-    footer: @Composable RowScope.() -> Unit, content: @Composable () -> Unit) {
-    NotebookPage(stringResource(R.string.pattern_speaking_title),
-        LocalLearningExitAction.current ?: onBack, "退出学习", titleAccessory = studyProgressTitleAccessory(), footer = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(.25f)) {
-                  if (state.examples.isNotEmpty()) {
-                      Text(if (state.stage == PatternSpeakingStage.READING)
-                        "例句指读 · ${state.completedReadingExampleIds.size} / ${state.examples.size}"
-                        else "场景 ${state.responseIndex + 1} / ${state.examples.size}",
-                        Modifier.testTag("pattern-speaking-scene-progress"), color = RlColor.Secondary, fontSize = 13.sp)
-                  }
-                  if (state.recording) Text("正在收音", color = RlColor.ActionVivid, fontSize = 12.sp)
-                }
-                Row(Modifier.weight(.75f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    footer()
-                }
-            }
-        }) {
-        LearningPaper(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(state.currentPattern?.structure.orEmpty(), fontSize = 18.sp, color = RlColor.Secondary)
-                Text(state.currentPattern?.explanationZh.orEmpty(), Modifier.weight(1f), fontSize = 14.sp)
-            }
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (state.examples.isEmpty()) {
-                NotebookPanel(Modifier.fillMaxSize().testTag("pattern-exercise-paper"), scroll = scroll,
-                    scrollTag = "pattern-exercise-content") { content() }
-                return@BoxWithConstraints
-            }
-            val compact = maxWidth < 540.dp || LocalDensity.current.fontScale > 1.3f
-            val sidebar: @Composable (Modifier) -> Unit = { pane ->
-                NotebookPanel(pane, tint = androidx.compose.ui.graphics.Color(0xFFF0F0D9)) {
-                    LearningRibbon(if (state.stage == PatternSpeakingStage.READING) "例句指读" else "具体回应")
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(state.currentResponseExample?.sceneZh ?: state.currentPattern?.explanationZh.orEmpty(), fontSize = 13.sp, lineHeight = 18.sp)
-                        state.currentResponseExample?.let { Text(it.aiPromptEn, fontSize = 12.sp, color = RlColor.TextSecondary) }
-                        state.currentPattern?.let { targetAssessment(it) }
+internal fun PatternNotebookFrame(
+    state: PatternSpeakingUiState,
+    scroll: ScrollState,
+    onBack: (() -> Unit)?,
+    targetAssessment: @Composable (LockedSpeakingPattern) -> Unit,
+    footer: @Composable RowScope.() -> Unit,
+    content: @Composable () -> Unit,
+) {
+    StudySheet(stringResource(R.string.pattern_speaking_title), onBack,
+        backEnabled = !state.submitting && !state.recording, footer = footer) {
+        val pattern = state.currentPattern
+        val compact = maxWidth < 550.dp || maxHeight < 190.dp
+        val formulaMaxHeight = maxHeight * .34f
+        val reading = state.stage == PatternSpeakingStage.READING
+        val current = state.promptExample
+        val contextScroll = key(pattern?.patternId, state.stage, current?.exampleId) { rememberScrollState() }
+        Column(Modifier.fillMaxSize().testTag("pattern-exercise-paper")) {
+            if (pattern != null) {
+                key(pattern.patternId) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(max = formulaMaxHeight)
+                            .verticalScroll(rememberScrollState()).height(IntrinsicSize.Min)
+                            .testTag("learning-focus-${state.currentFocusSentenceId}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(pattern.structure, Modifier.weight(.47f).padding(end = 14.dp),
+                            fontFamily = PatternFormulaFont, color = Color(0xFF435F77), fontWeight = FontWeight.Bold,
+                            fontSize = if (compact) 16.sp else 17.sp, lineHeight = 22.sp)
+                        VerticalDivider(color = PatternRule)
+                        Text(pattern.explanationZh, Modifier.weight(.53f).padding(start = 18.dp),
+                            fontFamily = EditorialFont.Serif, color = RlColor.Ink,
+                            fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+                            style = TextStyle(lineBreak = LineBreak.Heading))
                     }
                 }
+                HorizontalDivider(Modifier.padding(top = 4.dp, bottom = if (compact) 5.dp else 9.dp), color = PatternRule)
             }
-            val exercise: @Composable (Modifier) -> Unit = { pane ->
-                val progress: @Composable () -> Unit = {
-                    if (state.stage == PatternSpeakingStage.RESPONDING) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            state.examples.forEachIndexed { index, _ ->
-                                LearningRibbon("${index + 1}", Modifier.weight(1f), if (index == state.responseIndex) RlColor.ActionVivid else RlColor.Secondary)
+            if (state.recording || state.submitting && current != null) {
+                PracticeRecordingStatus(state.recording)
+            }
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (current != null) {
+                    BoxWithConstraints(Modifier.weight(.42f).fillMaxHeight().padding(end = if (compact) 10.dp else 17.dp)) {
+                        val gap = if (compact || maxHeight < 170.dp) 4.dp else 6.dp
+                        val assessmentLimit = maxHeight - minOf(42.dp, maxHeight * .32f)
+                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                                val viewportHeight = maxHeight
+                                Column(Modifier.fillMaxSize().testTag("pattern-scene-scroll").verticalScroll(contextScroll)) {
+                                    Column(Modifier.fillMaxWidth().heightIn(min = viewportHeight),
+                                        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
+                                        val number = if (reading) state.completedReadingExampleIds.size else state.responseIndex + 1
+                                        val stage = if (reading) "例句指读" else "具体回应"
+                                        StudyLabel("$stage  |  $number / ${state.examples.size}", Modifier.testTag("pattern-speaking-scene-progress"))
+                                        Text(current.aiPromptEn.ifBlank { current.sceneZh }, color = RlColor.Ink,
+                                            fontFamily = if (current.aiPromptEn.isBlank()) EditorialFont.Serif else RlFont.Brand,
+                                            fontWeight = FontWeight.Medium, fontSize = if (compact) 14.sp else 15.sp,
+                                            lineHeight = if (compact) 18.sp else 19.sp, letterSpacing = (-.15).sp)
+                                    }
+                                    if (current.aiPromptEn.isNotBlank() && current.sceneZh.isNotBlank()) {
+                                        Text(current.sceneZh, Modifier.padding(top = 6.dp), color = RlColor.TextSecondary,
+                                            fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
+                                    }
+                                }
+                            }
+                            // Reserve space before measuring the prompt. Even a long failure notice stays reachable.
+                            if (pattern != null) key(pattern.patternId) {
+                                Column(Modifier.fillMaxWidth().heightIn(max = assessmentLimit)
+                                    .verticalScroll(rememberScrollState())) { targetAssessment(pattern) }
                             }
                         }
-                        if (pinSample) state.currentResponseExample?.let {
-                            PatternExamplePrompt(it, onPronounce, !state.submitting && !state.recording && !state.technicalRetryPending && !state.technicalRetryBlocked)
-                        }
                     }
+                    VerticalDivider(color = PatternRule)
                 }
-                NotebookPanel(pane.testTag("pattern-exercise-paper"), scroll = scroll, scrollTag = "pattern-exercise-content", header = progress) {
-                    if (compact) {
-                        Text(state.currentResponseExample?.sceneZh ?: state.currentPattern?.explanationZh.orEmpty(), fontSize = 14.sp)
-                        state.currentResponseExample?.let { Text(it.aiPromptEn, color = RlColor.TextSecondary, fontSize = 12.sp) }
-                    }
+                Column(
+                    Modifier.weight(.58f).fillMaxHeight().padding(start = if (current == null) 0.dp else if (compact) 10.dp else 20.dp)
+                        .testTag("pattern-exercise-content").verticalScroll(scroll),
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     content()
-                    if (compact) {
-                        state.currentPattern?.let { targetAssessment(it) }
-                    }
                 }
-            }
-            if (compact) exercise(Modifier.fillMaxSize())
-            else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                sidebar(Modifier.weight(.25f).fillMaxHeight())
-                exercise(Modifier.weight(.75f).fillMaxHeight())
             }
         }
     }
 }
 
+/** Pattern explanations already appear above both columns. Keep the two abilities independent. */
 @Composable
-internal fun PatternExamplePrompt(example: PatternPracticeExample, onPronounce: () -> Unit, enabled: Boolean) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconButton(onClick = onPronounce, enabled = enabled) { Icon(Icons.Outlined.PlayCircleOutline, "播放示范", tint = RlColor.Secondary) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(example.targetResponseEn, fontFamily = EditorialFont.Serif, fontSize = 15.sp, lineHeight = 21.sp)
-            Text(example.targetResponseZh, color = RlColor.TextSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+internal fun PatternAssessmentActions(
+    state: TargetSelfAssessmentUiState,
+    targets: List<SelfAssessmentTarget>,
+    enabled: Boolean,
+    onAction: (TargetSelfAssessmentAction) -> Unit,
+) {
+    if (state.failed) {
+        Text("自评未能保存或读取，请重试。", color = RlColor.Error, fontSize = 13.sp)
+        LearningAction("重试自评", { onAction(TargetSelfAssessmentAction.Retry) }, enabled = enabled && !state.busy)
+    }
+    targets.forEach { target ->
+        FlowRow(
+            Modifier.fillMaxWidth(), maxItemsInEachRow = 2,
+            horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            target.abilities.forEach { ability ->
+                val assessed = ability in target.assessedAbilities
+                val label = when (ability) {
+                    SelfAssessmentAbility.MEANING_WRITING -> if (assessed) "暂定已会" else "会了"
+                    SelfAssessmentAbility.PATTERN_WRITING -> if (assessed) "会写：暂定已会" else "我会写"
+                    SelfAssessmentAbility.PATTERN_SPEAKING -> if (assessed) "会说：暂定已会" else "我会说"
+                }
+                val available = enabled && !state.busy && !state.failed && !assessed
+                Box(
+                    Modifier.weight(1f).widthIn(min = with(LocalDensity.current) { 39.sp.toDp() } + 10.dp)
+                        .heightIn(min = 32.dp)
+                        .border(1.dp, if (assessed) Color(0xFFB3C1A5) else Color(0xFFB7A990), RoundedCornerShape(5.dp))
+                        .clickable(enabled = available, role = Role.Button) {
+                            onAction(TargetSelfAssessmentAction.Mark(target.targetId, ability))
+                        }.padding(horizontal = 4.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = if (assessed) Color(0xFF50664A) else Color(0xFF435F77).copy(alpha = if (available) 1f else .65f),
+                        fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
