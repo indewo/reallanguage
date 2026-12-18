@@ -1,5 +1,8 @@
 package com.reallanguage.app.core.app
 
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
+
 import com.reallanguage.app.feature.formation.domain.toFixedSourceProjection
 import com.reallanguage.app.feature.formation.domain.SemanticUnit
 
@@ -377,6 +380,7 @@ import com.reallanguage.app.feature.learning.domain.withSavedExpression
 import com.reallanguage.app.feature.learning.presentation.CompleteWritingEffect
 import com.reallanguage.app.feature.learning.presentation.CompleteWritingScreen
 import com.reallanguage.app.feature.learning.presentation.CompleteWritingAction
+import com.reallanguage.app.feature.learning.presentation.CompleteWritingUiState
 import com.reallanguage.app.feature.learning.presentation.CompleteWritingViewModel
 import com.reallanguage.app.feature.learning.domain.CompleteWritingEvaluator
 import com.reallanguage.app.feature.learning.presentation.SceneResponseAction
@@ -2014,8 +2018,11 @@ internal fun HomeProductionFlow(
             is HomeDiaryRoute.SceneChineseReview -> HomeDiaryRoute.SceneQuestions(
                 current.session.start, current.session.contentType, current.session.operationId, current.session.answers,
             )
-            is HomeDiaryRoute.ReviewChapter -> HomeDiaryRoute.TodayReview
-            is HomeDiaryRoute.ReviewAbilityExecution -> HomeDiaryRoute.ReviewChapter(current.reviewChapterId, current.entryId)
+            is HomeDiaryRoute.ReviewChapter, is HomeDiaryRoute.ReviewAbilityExecution -> {
+                // Keep the live entry and unsaved answer mounted until the same decision as the page exit.
+                reviewExitTarget = current
+                current
+            }
             is HomeDiaryRoute.ReviewResult -> HomeDiaryRoute.Home
             is HomeDiaryRoute.Input -> homeDiaryRoute(current, HomeDiaryEvent.ReturnHome)
             is HomeDiaryRoute.SafetyCheck -> current.returnRoute ?: if (current.sourceType == SourceType.DIARY) HomeDiaryRoute.Input(current.text) else HomeDiaryRoute.Home
@@ -2128,7 +2135,22 @@ internal fun HomeProductionFlow(
     FormationActionGate(gatedRoute,
         save = { input, index, canApply -> graph.prepareFormation(input, index, canApply) != null },
         onNavigate = { route = it }, initialSentenceIndex = formationSnapshot?.targetSentenceIndex ?: 0) { displayedRoute, progress ->
-    Box(modifier = Modifier.fillMaxSize()) {
+    val guide = tutorRoute(displayedRoute)
+    TutorHost(
+        destination = milestone ?: displayedRoute,
+        fallback = guide?.let { ExerciseHint(it.text, it.pose, it.quiet) },
+        covered = connectionIncident != null || showLearningExit || reviewExitTarget != null || pendingBilingual != null,
+        integrated = milestone != null || when (displayedRoute) {
+            is HomeDiaryRoute.ReviewAbilityExecution -> displayedRoute.ability.module != ReviewAbilityModule.PATTERN_SPEAKING
+            is HomeDiaryRoute.ChapterLearning, is HomeDiaryRoute.ChapterSelection,
+            is HomeDiaryRoute.ChapterExplanation, is HomeDiaryRoute.ExplanationReading,
+            is HomeDiaryRoute.ReadSpeak, is HomeDiaryRoute.Handwriting, is HomeDiaryRoute.AudioDictation,
+            is HomeDiaryRoute.FullSentenceSpeaking, is HomeDiaryRoute.PatternSpeaking,
+            is HomeDiaryRoute.CompleteWriting, is HomeDiaryRoute.SceneResponse,
+            is HomeDiaryRoute.ChapterResult, is HomeDiaryRoute.IncompleteLearning -> true
+            else -> false
+        },
+    ) {
     val currentMilestone = milestone
     if (currentMilestone != null) {
         val next = currentMilestone.destination as? HomeDiaryRoute.ResumeLearning
@@ -4280,7 +4302,6 @@ private fun ReviewWritingReadyRoute(
     onComplete: (ReviewAbilityResultDraft) -> Unit,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
     val repository = remember(route.ability.abilityId) { ReviewWritingAdapter() }
     val writing: CompleteWritingViewModel = viewModel(
         key = "review-writing:${route.entryId}:${route.ability.abilityId}",
@@ -4290,15 +4311,7 @@ private fun ReviewWritingReadyRoute(
         },
     )
     val state by writing.uiState.collectAsState()
-    val speaker = rememberConnectionAwareSentenceSpeaker()
-    DisposableEffect(speaker) { onDispose { speaker.close() } }
-    LaunchedEffect(state.phase, state.sentenceIndex, state.audioPlaying, state.audioSentenceId) {
-        if (!state.audioPlaying) speaker.stop() else {
-            val sentenceId = state.audioSentenceId ?: state.currentFocusSentenceId
-            state.focusSentences.firstOrNull { it.sentenceId == sentenceId }
-                ?.let { speaker.start(it.textEn, speechRate = 0.82f) }
-        }
-    }
+    val speaker = rememberConnectionAwareSentenceSpeaker(route.ability.abilityId)
     LaunchedEffect(writing) {
         writing.effects.collect { effect ->
             when (effect) {
@@ -4309,7 +4322,11 @@ private fun ReviewWritingReadyRoute(
             }
         }
     }
-    CompleteWritingScreen(state, writing::onAction)
+    CompositionLocalProvider(
+        com.reallanguage.app.feature.learning.presentation.LocalStudyNextLabel provides stringResource(R.string.review_exit_continue),
+    ) {
+        CompleteWritingWithPlayback(state, speaker, writing::onAction)
+    }
 }
 
 @Composable
@@ -4752,21 +4769,31 @@ private fun CompleteWritingReadyRoute(
         onSceneResponse = onSceneResponse,
     ) { state, onAction ->
         val speaker = rememberConnectionAwareSentenceSpeaker(route) { _, allowed -> graph.remoteSentenceSpeaker(allowed) }
-        DisposableEffect(speaker) { onDispose { speaker.close() } }
-        com.reallanguage.app.feature.learning.presentation.CompleteWritingAudioPlayback(
-            state = state,
-            play = { text, rate -> speaker.play(text.normalizedEnglishTypography(), speechRate = rate) },
-            stop = speaker::stop,
-            onAction = onAction,
-        )
-        CompleteWritingScreen(state) { action ->
-            if (action == CompleteWritingAction.RegenerateAudioRequested) {
-                val sentenceId = state.failedAudioSentenceId ?: state.currentFocusSentenceId
-                val text = state.focusSentences.firstOrNull { it.sentenceId == sentenceId }?.textEn?.normalizedEnglishTypography()
-                if (!state.audioFailed || text == null || !speaker.requestRegeneration(text)) return@CompleteWritingScreen
-            }
-            onAction(action)
+        CompleteWritingWithPlayback(state, speaker, onAction)
+    }
+}
+
+/** Ordinary study and review must both finish the correct playback request, including errors. */
+@Composable
+private fun CompleteWritingWithPlayback(
+    state: CompleteWritingUiState,
+    speaker: AndroidSentenceSpeaker,
+    onAction: (CompleteWritingAction) -> Unit,
+) {
+    DisposableEffect(speaker) { onDispose { speaker.close() } }
+    com.reallanguage.app.feature.learning.presentation.CompleteWritingAudioPlayback(
+        state = state,
+        play = { text, rate -> speaker.play(text.normalizedEnglishTypography(), speechRate = rate) },
+        stop = speaker::stop,
+        onAction = onAction,
+    )
+    CompleteWritingScreen(state) { action ->
+        if (action == CompleteWritingAction.RegenerateAudioRequested) {
+            val sentenceId = state.failedAudioSentenceId ?: state.currentFocusSentenceId
+            val text = state.focusSentences.firstOrNull { it.sentenceId == sentenceId }?.textEn?.normalizedEnglishTypography()
+            if (!state.audioFailed || text == null || !speaker.requestRegeneration(text)) return@CompleteWritingScreen
         }
+        onAction(action)
     }
 }
 

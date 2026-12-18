@@ -41,6 +41,15 @@ import com.reallanguage.app.core.designsystem.RlLedgerWorkspace
 
 @Composable
 fun ReviewResultScreen(state: ReviewResultUiState, onAction: (ReviewResultAction) -> Unit) {
+    val summary = state.summary
+    ExerciseTutor(when {
+        state.settlementFailed -> encouragement("回顾结果还没保存好，点「重试」。")
+        state.settling || summary == null -> waitingHint("正在整理今天的回顾结果。")
+        summary.cycleCompleted -> praise("这轮回顾完成了，辛苦了！")
+        summary.remainingFocusSentenceCount > 0 ->
+            encouragement("剩下的句子留到下个回顾日。")
+        else -> ExerciseHint("本次回顾已结束，可以返回首页。")
+    })
     LearningArchivePage {
       Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())

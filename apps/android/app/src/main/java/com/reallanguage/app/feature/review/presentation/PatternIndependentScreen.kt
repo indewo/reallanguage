@@ -45,6 +45,19 @@ fun PatternIndependentScreen(
     state: PatternIndependentUiState,
     onAction: (PatternIndependentAction) -> Unit,
 ) {
+    ExerciseTutor(when {
+        state.recording -> listeningHint("说完后点「说完了」。")
+        state.loading -> waitingHint("正在准备一个新场景。")
+        state.evaluating -> waitingHint("正在核对这次的回应。")
+        state.notNaturallyVerifiable -> ExerciseHint("这次先不练这个句式，点「继续」。")
+        state.failed && state.technicalRetryBlocked -> ExerciseHint("点「重新录音」，再说一次。")
+        state.failed && state.technicalRetryPending -> ExerciseHint("录音还在，点「重试」就好。")
+        state.failed -> encouragement("这次没成功，点「重试」。")
+        state.decision == PatternIndependentDecision.INCONCLUSIVE -> encouragement("点「重试」，再说一次试试。")
+        state.decision == PatternIndependentDecision.PASS -> praise("答对了！点「继续」往下练。")
+        state.decision == PatternIndependentDecision.FAIL -> encouragement("看看反馈，想想还能怎么说。")
+        else -> ExerciseHint("看懂场景后，点「开始回应」用英语接话。")
+    })
     LearningPage {
       Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 6.dp),

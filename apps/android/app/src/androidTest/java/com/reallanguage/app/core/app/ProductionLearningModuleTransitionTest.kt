@@ -114,15 +114,23 @@ class ProductionLearningModuleTransitionTest {
         mounted = true
         openActualUnfinishedRow()
         waitForTag("audio-dictation-input-panel")
-        compose.onNodeWithTag("learning-focus-s2").assertExists()
-        compose.onNodeWithTag("learning-focus-s1").assertDoesNotExist()
-        compose.onNodeWithTag("audio-dictation-loop-status").assertTextEquals("播放已停止").assertIsDisplayed()
+        // The other sentence is still visible as context. Only s2 may be the dictation prompt.
+        val inPrompt = hasAnyAncestor(hasTestTag("audio-dictation-input-panel"))
+        compose.onNode(hasTestTag("learning-chinese-s2") and inPrompt)
+            .assertTextEquals("我长距离散步。").assertIsDisplayed()
+        compose.onNode(hasTestTag("learning-chinese-s1") and inPrompt).assertDoesNotExist()
+        compose.onNodeWithTag("learning-english-s1").assertTextEquals(firstText).assertIsDisplayed()
+        compose.onNodeWithText(secondText).assertDoesNotExist()
+        compose.onNode(hasText("播放已停止") and hasAnyAncestor(hasTestTag("audio-dictation-loop-status")))
+            .assertIsDisplayed()
         compose.onNodeWithText("提示").performClick()
-        compose.onNodeWithText("• long walk：长距离散步").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("audio-dictation-hint-panel").performScrollTo()
+            .assertTextEquals("本句已选学习内容 · long walk：长距离散步").assertIsDisplayed()
         compose.onNodeWithText("green tea：绿茶", substring = true).assertDoesNotExist()
-        compose.onNode(hasSetTextAction()).performTextInput(secondText)
+        val answer = compose.onNode(hasSetTextAction() and inPrompt)
+        answer.performScrollTo().assertIsDisplayed().performTextInput(secondText)
         try {
-            compose.onNode(hasSetTextAction()).assert(
+            answer.assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(secondText)),
             )
             compose.onNodeWithText("提交").assertIsEnabled().assertIsDisplayed().performClick()
@@ -146,7 +154,13 @@ class ProductionLearningModuleTransitionTest {
 
         compose.onNodeWithText("继续").performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("阶段小结").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("熟悉原句 · 已结束").assertIsDisplayed()
+        val phaseStrip = hasAnyAncestor(hasTestTag("tutor-pane"))
+        val phase = compose.onNode(phaseStrip and hasText("熟悉原句"), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val status = compose.onNode(phaseStrip and hasText("已结束"), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Phase and completion should share the tutor's status line",
+            phase.right <= status.left && phase.bottom > status.top && status.bottom > phase.top)
         compose.onNodeWithText("进入整句会说").assertIsDisplayed().assertIsEnabled().performClick()
         assertFirstSpeakingPage()
         awaitCheckpoint(firstGraph)
@@ -183,7 +197,9 @@ class ProductionLearningModuleTransitionTest {
         compose.onNodeWithTag("learning-heading-title").assertTextEquals("整句会说").assertIsDisplayed()
         compose.onNodeWithTag("learning-focus-s1").assertExists()
         compose.onNodeWithTag("learning-focus-s2").assertDoesNotExist()
-        compose.onNode(fullSpeakingAttempt("中英跟读", 1), useUnmergedTree = true).assertIsDisplayed()
+        val firstAttempt = hasAnyAncestor(fullSpeakingAttempt("中英跟读", 1))
+        compose.onNode(firstAttempt and hasText("中英跟读"), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(firstAttempt and hasText("1 / 5"), useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("full-sentence-recording-status").assertDoesNotExist()
     }
 

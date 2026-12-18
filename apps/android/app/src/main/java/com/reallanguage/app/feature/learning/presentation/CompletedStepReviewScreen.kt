@@ -30,6 +30,14 @@ fun CompletedStepReviewScreen(state: CompletedStepReviewUiState, onAction: (Comp
     val isScene = state.snapshot.stepId == "LR-09"
     val reviewed = state.snapshot.reviewedExpression.takeUnless { isScene }
     val sceneUnavailable = isScene && !state.loading && state.snapshot.completedSceneTasks.isEmpty()
+    ExerciseTutor(when {
+        state.returning || state.loading -> waitingHint("正在读取学习进度。")
+        state.audioPlaying -> listeningHint("听一听这句的读音。")
+        state.loadingFailed || sceneUnavailable -> encouragement("回看内容没能打开，点重试。")
+        state.audioFailed -> encouragement("发音没播出来，先看文字吧。")
+        state.explanationVisible -> ExerciseHint("对照讲解，再读一次原句。")
+        else -> ExerciseHint("回看完了，就回到刚才的练习。")
+    })
     val showSavedFacts = !isScene || (!state.loading && !state.loadingFailed && !sceneUnavailable)
     val contentReady = !state.returning && !state.loading && !state.loadingFailed && !sceneUnavailable
     LearningArchivePage(Modifier.testTag("completed-step-review-sheet"), startFraction = .105f) {

@@ -273,7 +273,7 @@
     <string name="pattern_speaking_continue_writing">进入完整书写</string>
     <string name="dev_preview_pattern_speaking">句式会说</string>
     <string name="complete_writing_title">完整书写</string>
-    <string name="complete_writing_audible">听完整句发音，键盘写出英文。</string>
+    <string name="complete_writing_audible">听发音，写出当前重点句。</string>
     <string name="complete_writing_silent">根据中文写出当前重点句。</string>
     <string name="complete_writing_final">本章最终书写：所有重点句英文已隐藏。</string>
     <string name="complete_writing_view">查看</string>

@@ -174,7 +174,7 @@ class ProductionFullSpeakingModuleTransitionTest {
                 compose.onNodeWithTag("learning-focus-${focus.id}").assertExists()
                 click(if (round < 2) R.string.full_sentence_speaking_start_follow else R.string.full_sentence_speaking_start_read)
                 waitTag("full-sentence-recording-status")
-                click(if (round < 2) R.string.full_sentence_speaking_follow_finished else R.string.full_sentence_speaking_read_finished)
+                click(R.string.full_sentence_speaking_retell_finished)
                 waitText(base.getString(R.string.full_sentence_speaking_continue))
                 assertEquals("Training cannot write an independent result", focuses.take(focusIndex).associate { it.id to 1 }, awaitIo { decisions() })
                 click(R.string.full_sentence_speaking_continue)
@@ -555,17 +555,20 @@ class ProductionFullSpeakingModuleTransitionTest {
         assertEquals(listOf(focuses.last().targetId), requireNotNull(graph.loadSpeakingPatterns(chapterId, "s2")).map { it.patternId })
     }
     private fun assertPatternFirstPage(expectedPlaybacks: Int) {
-        waitTag("pattern-speaking-workspace")
-        // The notebook renders the target and its examples, not a bilingual focus-sentence row.
-        // assertPatternBinding also verifies that this exact target belongs to focus s1, not s2.
-        waitTag("pattern-reading-example-first-example")
+        // The new pattern column scrolls independently of the tutor and footer.
+        waitTag("pattern-exercise-paper")
         waitText(exampleEn)
-        val example = hasAnyAncestor(hasTestTag("pattern-reading-example-first-example"))
-        compose.onNode(example and hasText(exampleEn)).assertIsDisplayed()
-        compose.onNode(example and hasText(exampleZh)).assertIsDisplayed()
-        compose.onNodeWithText(focuses.first().structure).assertIsDisplayed()
+        val focus = hasAnyAncestor(hasTestTag("learning-focus-s1"))
+        compose.onNode(focus and hasText(focuses.first().structure)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("learning-focus-s2").assertDoesNotExist()
         compose.onNodeWithText(focuses.last().structure).assertDoesNotExist()
-        compose.onNodeWithText(base.getString(R.string.pattern_speaking_start_responses)).assertIsNotEnabled()
+        val example = hasAnyAncestor(hasTestTag("pattern-speaking-workspace")) and
+            hasAnyAncestor(hasTestTag("pattern-reading-example-first-example"))
+        compose.onNode(example and hasText(exampleEn)).performScrollTo().assertIsDisplayed()
+        compose.onNode(example and hasText(exampleZh)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(base.getString(R.string.pattern_speaking_start_responses))
+            .assertIsDisplayed().assertIsNotEnabled()
+        compose.waitUntil(15_000) { assertFixtureHealthy(); examplePlaybacks.size >= expectedPlaybacks }
         assertEquals(List(expectedPlaybacks) { Triple(exampleEn, .82f, Locale.US) }, examplePlaybacks.toList())
     }
     private fun openUnfinished() { waitTag("incomplete-learning-resume-$chapterId"); compose.onNodeWithTag("incomplete-learning-resume-$chapterId").performClick() }
@@ -580,7 +583,13 @@ class ProductionFullSpeakingModuleTransitionTest {
             assertFixtureHealthy()
             compose.onAllNodes(attempt, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNode(attempt, useUnmergedTree = true).assertIsDisplayed()
+        val inStage = hasAnyAncestor(attempt)
+        val label = compose.onNode(inStage and hasText(mode), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val count = compose.onNode(inStage and hasText("$round / 5"), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Speaking mode and round should share one status line",
+            label.right <= count.left && label.bottom > count.top && count.bottom > label.top)
     }
     private fun waitTag(tag: String) {
         compose.waitUntil(15_000) { assertFixtureHealthy(); compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }

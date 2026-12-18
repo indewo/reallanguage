@@ -265,7 +265,7 @@ class ProductionLearningCaptureConnectionTest {
         val protectedRows = awaitIo { productRows() }.filterKeys { it !in mutableTables() }
         startCapture()
         compose.waitUntil(5_000) { active.get() }
-        tapText(R.string.pattern_speaking_response_finished)
+        tapText(if (module == Module.SCENE) R.string.pattern_speaking_response_finished else R.string.read_speak_manual_finished)
         if (module == Module.SCENE) tapText(R.string.scene_response_confirm_transcript)
         compose.waitUntil(5_000) { feedbackRequests.size == 1 }
         pending.complete(HttpResponse(503, "{}"))
@@ -360,7 +360,7 @@ class ProductionLearningCaptureConnectionTest {
         val protectedRows = awaitIo { productRows() }.filterKeys { it !in mutableTables() }
         startCapture()
         compose.waitUntil(5_000) { active.get() }
-        tapText(if (module == Module.READ) R.string.read_speak_manual_finished else R.string.pattern_speaking_response_finished)
+        tapText(if (module == Module.SCENE) R.string.pattern_speaking_response_finished else R.string.read_speak_manual_finished)
         if (module == Module.SCENE) tapText(R.string.scene_response_confirm_transcript)
         compose.waitUntil(5_000) { calls.contains(module.feedbackCall) }
         assertEquals(1, finishes.get())

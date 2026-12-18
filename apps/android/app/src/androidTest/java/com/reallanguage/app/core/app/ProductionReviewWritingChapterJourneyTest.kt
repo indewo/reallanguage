@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.database.Cursor
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,6 +24,7 @@ import com.reallanguage.app.feature.formation.data.AndroidFormationPayloadKeys
 import com.reallanguage.app.feature.formation.data.toJson
 import com.reallanguage.app.feature.formation.domain.SourceEvidence
 import com.reallanguage.app.feature.learning.data.AndroidChapterArchiveRepository
+import com.reallanguage.app.feature.learning.data.AndroidSentenceSpeaker
 import com.reallanguage.app.feature.learning.domain.ChapterArchiveResult
 import com.reallanguage.app.testing.ReviewNoJudgmentFixture
 import java.security.MessageDigest
@@ -42,7 +44,8 @@ import org.junit.Test
  * Only the fixed content, two earlier ordinary learning days and already accepted ordinary
  * module decisions are fixtures. The real archive creates the current obligations and third
  * ordinary day. No review queue/result, oral attempt, microphone input, HTTP or AI is fabricated.
- * Automatic local TTS is muted through its real control; its quality is not asserted.
+ * The speaker uses Android's native TTS in this isolated test. The UI must return to its
+ * idle state on completion or stop. Remote voice quality is outside this test.
  */
 class ProductionReviewWritingChapterJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -110,17 +113,13 @@ class ProductionReviewWritingChapterJourneyTest {
         assertSame(firstLease, firstGraph.currentPatternReviewEntry())
         assertNoPartialCommit(before)
 
-        systemBack()
-        waitTag("review-exit-continue")
-        compose.onNodeWithTag("review-exit-continue").performClick()
+        chooseAfterSystemBack("review-exit-continue")
         assertReviewPending(wholeWriting = false)
         assertSame(firstLease, firstGraph.currentPatternReviewEntry())
         assertNoPartialCommit(before)
 
-        systemBack()
-        waitTag("review-exit-confirm")
-        compose.onNodeWithTag("review-exit-confirm").performClick()
-        waitTag("home-review-card")
+        chooseAfterSystemBack("review-exit-confirm")
+        assertHomeReview(due = true)
         assertNull(firstGraph.currentPatternReviewEntry())
         assertFalse(firstLease.isActiveFor(fixture.account, fixture.runtime.accountEpoch))
         assertNoPartialCommit(before)
@@ -150,7 +149,7 @@ class ProductionReviewWritingChapterJourneyTest {
         completeActualWritingSession()
         if (failLastChapterCommit) {
             waitText(text(R.string.review_chapter_commit_failed))
-            compose.onNodeWithText(text(R.string.review_chapter_commit_failed)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.review_chapter_commit_failed)).performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("review-result-summary").assertDoesNotExist()
             compose.onNodeWithTag("review-chapter-continue").assertDoesNotExist()
             compose.onNodeWithTag("complete-writing-workspace").assertDoesNotExist()
@@ -169,7 +168,7 @@ class ProductionReviewWritingChapterJourneyTest {
             assertEquals(9, inputsBeforeRetry)
             assertEquals(0, requests.get())
             assertEquals(0, credentialAccess.get())
-            val retry = compose.onNodeWithText(text(R.string.diary_retry)).assertIsDisplayed().assertIsEnabled()
+            val retry = compose.onNodeWithText(text(R.string.diary_retry)).performScrollTo().assertIsDisplayed().assertIsEnabled()
             val retryClick = requireNotNull(retry.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             awaitIo { removeLateCommitFailure(reviewId) }
             // As in the LR09 journey, dispatch two intentions through the same actual
@@ -191,9 +190,7 @@ class ProductionReviewWritingChapterJourneyTest {
 
         val settled = awaitIo { allTables() }
         compose.onNodeWithTag("review-result-home").assertIsEnabled().performClick()
-        waitTag("home-diary-card")
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("home-review-card").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithTag("home-review-card").assertDoesNotExist()
+        assertHomeReview(due = false)
         assertFalse(awaitIo { newGraph.hasDueReview() })
         assertEquals("Returning home must not repeat settlement or consume another learning day", settled, awaitIo { allTables() })
         assertEquals(3, completedWritingSessions.get())
@@ -281,11 +278,25 @@ class ProductionReviewWritingChapterJourneyTest {
     }
 
     private fun openReviewFromHome() {
-        waitTag("home-review-card")
+        waitTag("home-translate")
+        compose.onNodeWithTag("home-translate").assertIsSelected()
+        compose.onNodeWithTag("home-study").assertIsNotSelected().performClick()
+        assertHomeReview(due = true)
         compose.onNodeWithTag("home-review-card").performClick()
         waitTag("today-review-start")
-        compose.onNodeWithText("1 个重点句 · 2 项待回顾能力").assertExists()
-        compose.onNodeWithTag("today-review-start").performClick()
+        compose.onNodeWithText("1 个重点句 · 2 项待回顾能力").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("today-review-start").assertIsEnabled().performClick()
+    }
+
+    private fun assertHomeReview(due: Boolean) {
+        waitTag("home-study")
+        compose.onNodeWithTag("home-study").assertIsSelected()
+        waitTag("home-review-card")
+        // The entry is permanent. Settlement clears its due marker without removing the entry.
+        val label = if (due) "统一回顾已到期" else "统一回顾"
+        waitText(label)
+        compose.onNodeWithTag("home-review-card").assertTextEquals(label).assertIsEnabled()
+        if (!due) compose.onNodeWithText("统一回顾已到期").assertDoesNotExist()
     }
 
     private fun assertReviewPending(wholeWriting: Boolean) {
@@ -307,17 +318,25 @@ class ProductionReviewWritingChapterJourneyTest {
         waitTag("complete-writing-workspace")
         waitText(text(R.string.complete_writing_audible))
         assertSingleWritingPrompt()
-        // This is only the audible training phase, so muting does not use help.
-        compose.onNodeWithText(text(R.string.learning_mute)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.complete_writing_silent)).assertDoesNotExist()
+        // Confirm automatic completion on the first run. On later runs exercise the stop
+        // control while sound is still playing, without restarting an already finished clip.
+        val audio = compose.onNodeWithTag("complete-writing-audio").assertIsDisplayed()
+        if (completedWritingSessions.get() > 0 && compose.onAllNodesWithText("停止播放").fetchSemanticsNodes().isNotEmpty()) {
+            audio.assertTextEquals("停止播放").performClick()
+        }
+        waitText(text(R.string.learning_pronounce))
+        audio.assertTextEquals(text(R.string.learning_pronounce))
         submitText(original)
         waitText(text(R.string.complete_writing_next))
         compose.onNodeWithText(text(R.string.complete_writing_next)).performClick()
         waitText(text(R.string.complete_writing_silent))
         assertSingleWritingPrompt()
+        compose.onNodeWithText(text(R.string.complete_writing_audible)).assertDoesNotExist()
         submitText(original)
         waitText(text(R.string.complete_writing_next))
         compose.onNodeWithText(text(R.string.complete_writing_next)).performClick()
-        waitText(text(R.string.complete_writing_final))
+        waitText("根据中文连续写出全部重点句。英文已隐藏。")
         compose.onNodeWithTag("complete-writing-input-$sentenceId")
             .performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("complete-writing-input-context").assertDoesNotExist()
@@ -325,14 +344,17 @@ class ProductionReviewWritingChapterJourneyTest {
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(1)
         compose.onNode(hasText(originalZh) and hasAnyAncestor(hasTestTag("complete-writing-workspace")))
             .assertExists()
-        compose.onNode(hasText(contextZh) and hasAnyAncestor(hasTestTag("complete-writing-workspace")))
-            .assertDoesNotExist()
+        // Context stays readable, but only the current focus has an answer field.
+        compose.onNodeWithTag("learning-english-context").assertTextEquals(contextEn)
+        compose.onNodeWithTag("learning-chinese-context").assertTextEquals(contextZh)
+        compose.onNodeWithText(original).assertDoesNotExist()
         submitText(changedSentenceWithTheSameTeaOccurrence)
-        waitText(text(R.string.complete_writing_continue))
+        waitText(text(R.string.review_exit_continue))
         compose.onNodeWithText(text(R.string.complete_writing_final_recorded)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text(R.string.complete_writing_final_supported)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.complete_writing_evaluation_unavailable)).assertDoesNotExist()
-        compose.onNodeWithText(text(R.string.complete_writing_continue)).assertIsEnabled().performClick()
+        compose.onNodeWithText(text(R.string.complete_writing_continue)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.review_exit_continue)).assertIsDisplayed().assertIsEnabled().performClick()
         completedWritingSessions.incrementAndGet()
     }
 
@@ -341,16 +363,24 @@ class ProductionReviewWritingChapterJourneyTest {
             .performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(1)
         compose.onNodeWithText(originalZh).assertExists()
-        // ChapterWritingFrame deliberately hides the current focus English, while
-        // keeping the original CONTEXT visible. It has no learning-focus-* tags.
+        // The current English answer stays hidden, while surrounding context is visible.
         compose.onNodeWithText(original).assertDoesNotExist()
         compose.onNodeWithText(contextEn).assertExists()
+        compose.onNodeWithText(contextZh).assertExists()
         compose.onNodeWithTag("complete-writing-input-context").assertDoesNotExist()
     }
 
     private fun submitText(value: String) {
         compose.onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed().performTextInput(value)
         compose.onNode(hasSetTextAction()).assertTextContains(value)
+        if (submittedInputs.get() == 0) {
+            // The in-progress ability and the chapter overview have separate back routes.
+            chooseAfterSystemBack("review-exit-continue")
+            compose.onNodeWithTag("review-chapter-continue").assertDoesNotExist()
+            compose.onNodeWithText(text(R.string.complete_writing_audible)).assertExists()
+            compose.onNodeWithTag("complete-writing-input-single")
+                .performScrollTo().assertIsDisplayed().assertIsEnabled().assertTextContains(value)
+        }
         compose.onNodeWithText(text(R.string.audio_dictation_submit)).assertIsEnabled().assertIsDisplayed().performClick()
         submittedInputs.incrementAndGet()
     }
@@ -448,12 +478,26 @@ class ProductionReviewWritingChapterJourneyTest {
         }
         host.value = graph
         compose.setContent { RlTheme { RlPaperBackground {
-            host.value?.let { activeGraph -> key(activeGraph) { HomeProductionFlow(activeGraph) } }
+            CompositionLocalProvider(LocalSentenceSpeakerFactory provides { context, allowed ->
+                AndroidSentenceSpeaker(context, allowed)
+            }) {
+                host.value?.let { activeGraph -> key(activeGraph) { HomeProductionFlow(activeGraph) } }
+            }
         } } }
         mounted = true
     }
 
-    private fun systemBack() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    private fun chooseAfterSystemBack(actionTag: String) {
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitTag("review-exit-sheet")
+        compose.onNodeWithText(text(R.string.review_exit_page_title)).assertIsDisplayed()
+        compose.onNodeWithTag("today-review-start").assertDoesNotExist()
+        compose.onNodeWithTag("review-exit-continue").assertIsEnabled()
+        compose.onNodeWithTag("review-exit-confirm").assertIsEnabled()
+        compose.onNodeWithTag(actionTag).performScrollTo().assertIsDisplayed().performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("review-exit-sheet").fetchSemanticsNodes().isEmpty() }
+    }
+
     private fun text(id: Int) = fixture.context.getString(id)
     private fun waitTag(tag: String) {
         compose.waitUntil(15_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }

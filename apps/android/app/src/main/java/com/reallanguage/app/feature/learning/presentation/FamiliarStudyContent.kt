@@ -87,6 +87,23 @@ internal fun BoxWithConstraintsScope.FamiliarIllustratedContent(
     val artworkWidth = maxWidth * if (compact) .218f else .28f
     val gap = maxWidth * if (compact) .025f else .047f
     val contextLimit = maxHeight * .2f
+    if (LocalTutor.current != null) {
+        Row(Modifier.fillMaxSize().testTag("learning-module-paper")) {
+            illustration(Modifier.fillMaxHeight().fillMaxWidth(TutorFraction).familiarDivider())
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = minOf(gap, 19.dp))) {
+                if (multi && focusIndex > 0) {
+                    FamiliarContext(sentences.take(focusIndex), Modifier.heightIn(max = contextLimit))
+                    HorizontalDivider(color = FamiliarRule)
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).testTag("learning-page-workspace"), content = content)
+                if (multi && focusIndex < sentences.lastIndex) {
+                    HorizontalDivider(color = FamiliarRule)
+                    FamiliarContext(sentences.drop(focusIndex + 1), Modifier.heightIn(max = contextLimit))
+                }
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().testTag("learning-module-paper")) {
         if (multi && focusIndex > 0) {
             FamiliarContext(sentences.take(focusIndex), Modifier.heightIn(max = contextLimit))

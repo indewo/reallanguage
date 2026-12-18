@@ -26,6 +26,7 @@ fun AudioDictationScreen(
     onAction: (AudioDictationAction) -> Unit,
 ) {
     val sentence = state.chapter.sentences.first { it.sentenceId == state.currentFocusSentenceId }
+    ExerciseTutor(state.tutorHint())
     StudySheet(
         title = stringResource(R.string.audio_dictation_title),
         onBack = { onAction(AudioDictationAction.BackRequested) },
@@ -125,4 +126,17 @@ fun AudioDictationScreen(
             }
         }
     }
+}
+
+internal fun AudioDictationUiState.tutorHint(): ExerciseHint = when {
+    submitting -> waitingHint("正在处理听写进度。")
+    audioLooping -> listeningHint("边听边写，先记下听清的词。")
+    saveFailed -> encouragement("进度没能同步，请再提交一次。")
+    correct -> praise("整句都写对了！")
+    incorrect -> encouragement("和原句有点出入，接下来核对一下。")
+    emptySubmission -> ExerciseHint("先输入听到的英文，再提交。")
+    audioFailed -> encouragement("发音没播出来，可以先看中文。")
+    hintExpanded && lockedHintItems.isNotEmpty() -> ExerciseHint("对照提示，补上没听清的地方。")
+    input.isNotBlank() -> ExerciseHint("检查一下拼写，再提交。")
+    else -> ExerciseHint("写下听到的整句，没听清可以重放。")
 }

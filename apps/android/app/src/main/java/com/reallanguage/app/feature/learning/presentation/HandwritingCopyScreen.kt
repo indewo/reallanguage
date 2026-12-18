@@ -55,10 +55,16 @@ fun HandwritingCopyScreen(
     val hasInk by remember(state.chapter.chapterId, sentence.sentenceId, attempt, state.skippedCopyCount) {
         derivedStateOf { points.isNotEmpty() }
     }
+    ExerciseTutor(state.tutorHint(hasInk))
+    val guided = LocalTutor.current != null
     StudySheet(
         title = stringResource(R.string.handwriting_title),
         onBack = { onAction(HandwritingCopyAction.BackRequested) },
-        footer = { HandwritingControls(state, onAction, hasInk) { points.clear() } },
+        tutorBesideTask = true,
+        footer = {
+            if (guided) CopyProgress(state)
+            HandwritingControls(state, onAction, hasInk) { points.clear() }
+        },
     ) {
         val compact = maxWidth < 590.dp || maxHeight < 185.dp
         FamiliarBilingualContent(sentence, english = { modifier ->
@@ -69,9 +75,9 @@ fun HandwritingCopyScreen(
             val noteWidth = (maxWidth * .21f).coerceAtLeast(110.dp).coerceAtMost(maxWidth * .32f)
             Row(Modifier.fillMaxSize().testTag("handwriting-workspace"),
                 horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
-                CopyInstructions(state, Modifier.width(noteWidth).fillMaxHeight().familiarDivider())
+                if (!guided) CopyInstructions(state, Modifier.width(noteWidth).fillMaxHeight().familiarDivider())
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    if (state.saving || state.saveFailed) {
+                    if (!guided && (state.saving || state.saveFailed)) {
                         Text(
                             stringResource(if (state.saving) R.string.handwriting_saving else R.string.handwriting_save_failed),
                             Modifier.heightIn(max = 48.dp).verticalScroll(rememberScrollState()),
@@ -85,6 +91,26 @@ fun HandwritingCopyScreen(
                 }
             }
         }
+    }
+}
+
+/** Progress stays with the actions so that saving never changes the canvas coordinates. */
+@Composable
+private fun CopyProgress(state: HandwritingCopyUiState) {
+    val attempt = state.confirmedCopyCount + state.skippedCopyCount + 1
+    val status = when {
+        state.saving -> "正在保存…"
+        state.saveFailed -> "保存失败，请重试"
+        state.copyInProgress && attempt > state.requiredCopyCount -> "加练第 ${attempt - state.requiredCopyCount} 次"
+        state.copyInProgress -> "第 $attempt / ${state.requiredCopyCount} 次"
+        state.skippedCopyCount > 0 -> "已写 ${state.confirmedCopyCount} 次 · 跳过 ${state.skippedCopyCount} 次"
+        else -> "已完成 ${state.confirmedCopyCount} 次"
+    }
+    Box(Modifier.padding(end = 6.dp).testTag("handwriting-attempt-status-container")) {
+        Text(status, Modifier.testTag("handwriting-attempt-status"),
+            color = if (state.saveFailed) RlColor.Error else RlColor.TextSecondary,
+            fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Medium,
+            fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
@@ -220,4 +246,14 @@ private fun HandwritingControls(
         },
         modifier = Modifier.testTag("handwriting-finish"), primary = true,
     )
+}
+
+internal fun HandwritingCopyUiState.tutorHint(hasInk: Boolean): ExerciseHint = when {
+    saving -> waitingHint("正在同步抄写进度。")
+    saveFailed -> encouragement("进度没能同步，请再试一次。")
+    !copyInProgress && minimumCompleted -> praise("写完啦！对照原句再看一眼。")
+    !copyInProgress -> ExerciseHint("继续，或再抄一遍。", TutorPose.Rest)
+    hasInk -> waitingHint("抄完这一遍，点「我已写完」。")
+    confirmedCopyCount > 0 -> encouragement("再抄一遍，留意单词的拼写。")
+    else -> ExerciseHint("照着英文，用手指把整句写下来。")
 }

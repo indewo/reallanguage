@@ -39,6 +39,8 @@ fun ExplanationPreparationScreen(
     onAction: (ExplanationPreparationAction) -> Unit,
 ) {
     val display = ExplanationPreparationFailureDisplay()
+    ExerciseTutor(if (state.failed) encouragement("讲解没能打开，点重试。")
+        else waitingHint("正在准备这句的讲解。"))
     val back = { onAction(ExplanationPreparationAction.BackRequested) }
     StudySheet(display.title, onBack = back, footer = {
         if (state.failed) {
@@ -91,6 +93,11 @@ fun ExplanationPreparationScreen(
     failureDisplay: ExplanationPreparationFailureDisplay,
     onAction: (ExplanationPreparationAction) -> Unit,
 ) {
+    ExerciseTutor(when {
+        !state.failed -> waitingHint("正在读取学习内容。")
+        failureDisplay.showRetry -> encouragement("这次没能继续，点重试。")
+        else -> ExerciseHint("点「${failureDisplay.backLabel}」重新进入。")
+    })
     LearningPage {
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {

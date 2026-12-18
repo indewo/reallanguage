@@ -45,6 +45,19 @@ import com.reallanguage.app.core.designsystem.RlColor
 import com.reallanguage.app.feature.learning.domain.FixedLearningChapter
 import com.reallanguage.app.feature.learning.domain.normalizedEnglishTypography
 
+/** Keep the guide out of the chapter's scroll containers and the full-width actions. */
+@Composable
+internal fun ChapterTutorBody(modifier: Modifier, content: @Composable BoxWithConstraintsScope.() -> Unit) {
+    if (LocalTutor.current == null) {
+        BoxWithConstraints(modifier, content = content)
+    } else {
+        Row(modifier) {
+            TutorPane(Modifier.fillMaxHeight().fillMaxWidth(.315f).familiarDivider().padding(end = 10.dp))
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp), content = content)
+        }
+    }
+}
+
 @Composable
 fun ChapterEntryScreen(
     state: ChapterEntryUiState,
@@ -58,6 +71,16 @@ fun ChapterEntryScreen(
     onRepetitionChange: (String, Int) -> Unit = { _, _ -> },
     onPracticeSettings: (() -> Unit)? = null,
 ) {
+    var detail by rememberSaveable(state.chapter?.chapterId) { mutableStateOf(false) }
+    ExerciseTutor(when {
+        state.failed -> encouragement("章节没打开，点「重试」。")
+        onRetryPlan != null -> encouragement("练习安排没加载好，点「重试」。")
+        state.loading || state.chapter == null || !planReady -> waitingHint("正在准备这一章的练习。")
+        !editable -> ExerciseHint("按上次的安排接着练。", TutorPose.Rest)
+        detail -> ExerciseHint("点次数就能改，只对这一章生效。")
+        edited.isNotEmpty() -> encouragement("本章的安排改好了，点「开始学习」。")
+        else -> ExerciseHint("点卡片上的「调整」，选这次练几遍。", TutorPose.Wave)
+    })
     LearningPage {
         val fontScale = LocalDensity.current.fontScale
         val compact = maxHeight < 400.dp * fontScale
@@ -78,26 +101,30 @@ fun ChapterEntryScreen(
             .testTag("chapter_entry_fixed_page"), verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp)) {
             LearningHeading("学习准备", onBack = { onAction(ChapterEntryAction.BackRequested) },
                 trailing = settingsButton.takeIf { headerSettings })
+            val failed = state.failed || onRetryPlan != null
             when {
-                state.failed || onRetryPlan != null -> Column(
-                    Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    PracticeText(if (state.failed) "无法读取已确认章节" else "无法读取练习安排")
-                    LearningAction("重试", onRetryPlan ?: { onAction(ChapterEntryAction.RetryRequested) }, primary = true)
-                }
-                state.loading || state.chapter == null || !planReady -> Box(Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                failed || state.loading || state.chapter == null || !planReady ->
+                    ChapterTutorBody(Modifier.weight(1f).fillMaxWidth()) {
+                        if (failed) Column(
+                            Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            PracticeText(if (state.failed) "无法读取已确认章节" else "无法读取练习安排")
+                            LearningAction("重试", onRetryPlan ?: { onAction(ChapterEntryAction.RetryRequested) }, primary = true)
+                        } else CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    }
                 else -> {
                     val chapter = state.chapter
-                    var detail by rememberSaveable(chapter.chapterId) { mutableStateOf(false) }
                     val estimate = remember(chapter, patternCount) {
                         { values: Map<String, Int> -> practiceDurations(chapter, patternCount, values) }
                     }
                     val steps = chapterPlanFor(counts, patternCount > 0).modules.size
                     val time = durationText(estimate(counts).sum())
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        val focusHeight = (maxHeight * .22f).coerceIn(48.dp * fontScale, 95.dp * fontScale)
+                    ChapterTutorBody(Modifier.weight(1f).fillMaxWidth()) {
+                        val guided = LocalTutor.current != null
+                        val stackCards = if (guided) maxWidth < 440.dp * fontScale else narrow
+                        val focusMin = if (guided && maxWidth < 525.dp * fontScale) 63.dp else 48.dp
+                        val focusHeight = (maxHeight * .22f).coerceIn(focusMin * fontScale, 95.dp * fontScale)
                         val gap = if (compact) 4.dp else 10.dp
                         val cardHeight = (maxHeight - focusHeight - gap)
                             .coerceIn(145.dp * fontScale, 300.dp * fontScale)
@@ -109,7 +136,7 @@ fun ChapterEntryScreen(
                                 .background(Color(0x88FCFAF6), RoundedCornerShape(8.dp))
                                 .border(1.dp, RlColor.Border, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
-                            else if (narrow) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(cardHeight)
+                            else if (stackCards) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(cardHeight)
                             PracticeArrangement(counts, editable, onRepetitionChange, patternCount > 0, estimate,
                                 showCards = !detail, edited = edited, modifier = area.testTag("chapter_entry_stages"))
                         }

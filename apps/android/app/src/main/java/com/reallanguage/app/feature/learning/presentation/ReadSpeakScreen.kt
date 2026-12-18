@@ -30,6 +30,7 @@ fun ReadSpeakScreen(
     onAction: (ReadSpeakAction) -> Unit,
 ) {
     val title = stringResource(R.string.read_speak_title)
+    ExerciseTutor(state.tutorHint())
     val sentence = state.chapter.sentences.first { it.sentenceId == state.currentFocusSentenceId }
     StudySheet(
         title = title,
@@ -171,4 +172,22 @@ private fun ReadSpeakControls(state: ReadSpeakUiState, onAction: (ReadSpeakActio
             primary = true,
         )
     }
+}
+
+internal fun ReadSpeakUiState.tutorHint(): ExerciseHint = when {
+    listening -> listeningHint("读到句尾，再点「录完了」。")
+    submitting -> waitingHint("稍等一下。")
+    audioPlaying -> listeningHint("听一听，留意句尾的读音。")
+    progressFailed -> encouragement("进度没能同步，请再试一次。")
+    completed && readingRound < requiredReadingCount -> encouragement("这一遍结束了，点「再读一遍」。")
+    completed -> praise("读完了，接着往下练吧！")
+    microphoneDenied -> encouragement("先允许使用麦克风，再来朗读。")
+    pendingFeedbackRetry -> encouragement("点重试，继续处理刚才的录音。")
+    feedbackRetryBlocked -> encouragement("这段录音没法用，请重新录一遍。")
+    recognitionUncertain && !recognizedText.isNullOrBlank() -> ExerciseHint("先核对识别结果，再确认是否读完。")
+    recognitionUncertain -> encouragement("这次没听清，可以再读一次。")
+    captureFailed && feedbackZh != null -> encouragement("再读一次，最后几个词放慢点。")
+    captureFailed -> encouragement("这次没录好，点重试再读一遍。")
+    audioFailed -> encouragement("示范没播出来，也可以直接指读。")
+    else -> ExerciseHint("沿着英文，边滑边读。", TutorPose.Listen)
 }

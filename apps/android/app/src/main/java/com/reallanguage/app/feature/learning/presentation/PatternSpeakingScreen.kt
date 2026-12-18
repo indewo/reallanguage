@@ -46,6 +46,8 @@ fun PatternSpeakingScreen(
     targetAssessment: @Composable (LockedSpeakingPattern) -> Unit,
 ) {
     val current = state.currentResponseExample
+    ExerciseTutor(state.tutorHint(playing, advanceFailed = onAdvanceRetry != null,
+        continueCompleted = onContinueCompleted != null))
     // Busy and retry updates keep the current reading position. A different prompt starts at the top.
     val scroll = key(state.currentFocusSentenceId, state.currentPattern?.patternId, state.stage,
         if (state.stage == PatternSpeakingStage.RESPONDING) current?.exampleId else null) {
@@ -79,7 +81,7 @@ fun PatternSpeakingScreen(
                     PracticePreparationStatus(stringResource(R.string.pattern_speaking_loading))
                 }
                 PatternSpeakingStage.READING -> {
-                    if (!state.recording && !state.submitting) {
+                    if (!state.recording && !state.submitting && LocalTutor.current == null) {
                         Text(stringResource(R.string.pattern_speaking_read_instruction), color = RlColor.TextSecondary,
                             fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
                     }
@@ -107,7 +109,7 @@ fun PatternSpeakingScreen(
                         }
                         PatternExample(example, Modifier.weight(1f))
                     }
-                    StudyTranscript(
+                    if (LocalTutor.current == null || state.transcript.isNotBlank() || state.failureMessageVisible) StudyTranscript(
                         state.transcript,
                         if (canRespond && !state.currentResponseCompleted) {
                             { value -> onAction(PatternSpeakingAction.TranscriptChanged(value)) }
@@ -170,7 +172,7 @@ private fun PatternReadAction(state: PatternSpeakingUiState, id: String, onActio
         text = stringResource(when {
             state.technicalRetryPending && state.feedbackExampleId == id -> R.string.read_speak_retry
             state.technicalRetryBlocked && state.feedbackExampleId == id -> R.string.full_sentence_speaking_new_recording
-            recording -> R.string.pattern_speaking_response_finished
+            recording -> R.string.read_speak_manual_finished
             completed -> R.string.pattern_speaking_read_complete
             else -> R.string.pattern_speaking_read_once
         }),
@@ -214,12 +216,14 @@ private fun PatternNotebookControls(
     val label = if (state.progressFailed) "重试保存" else when (state.stage) {
         PatternSpeakingStage.LOADING -> "重试生成"
         PatternSpeakingStage.READING -> "开始具体回应"
-        PatternSpeakingStage.UNAVAILABLE -> stringResource(R.string.pattern_speaking_continue_writing)
+        PatternSpeakingStage.UNAVAILABLE -> if (state.lockedPatterns.any {
+            it.patternId != state.currentPattern?.patternId && it.patternId !in state.processedPatternIds
+        }) "下一句式" else LocalStudyNextLabel.current ?: "继续"
         PatternSpeakingStage.RESPONDING -> when {
             state.technicalRetryPending -> "重试"
             state.technicalRetryBlocked -> stringResource(R.string.full_sentence_speaking_new_recording)
             state.currentResponseCompleted -> if (state.responseIndex == state.examples.lastIndex) "继续" else "下一场景"
-            state.recording -> "回应完毕"
+            state.recording -> stringResource(R.string.pattern_speaking_response_finished)
             state.failureMessageVisible -> "重新回应"
             else -> "开始回应"
         }
@@ -243,4 +247,35 @@ private fun PatternNotebookControls(
         PatternSpeakingStage.RESPONDING -> state.currentResponseCompleted || hasExample
         PatternSpeakingStage.UNAVAILABLE -> true
     }))
+}
+
+internal fun PatternSpeakingUiState.tutorHint(
+    playing: Boolean = false,
+    advanceFailed: Boolean = false,
+    continueCompleted: Boolean = false,
+): ExerciseHint = when {
+    recording && stage == PatternSpeakingStage.READING -> listeningHint("读完这句，点「录完了」。")
+    recording -> listeningHint("说完点「回应完毕」。")
+    playing -> listeningHint("听听这个句式在整句话里怎么读。")
+    submitting -> waitingHint(if (stage == PatternSpeakingStage.LOADING) "正在准备句式练习。" else "稍等一下。")
+    advanceFailed -> encouragement("点「重试进入下一步」再试一次。")
+    continueCompleted -> ExerciseHint("点「继续」，接着往下练。")
+    progressFailed -> encouragement("进度没能同步，点「重试保存」。")
+    completed -> waitingHint("正在切换练习。")
+    technicalRetryPending -> encouragement("录音还在，点重试继续检查。")
+    technicalRetryBlocked -> encouragement("这段录音没法用，请重新录一遍。")
+    stage == PatternSpeakingStage.LOADING && failureMessageVisible -> encouragement("场景没准备好，点「重试生成」。")
+    stage == PatternSpeakingStage.LOADING -> waitingHint("正在准备句式练习。")
+    stage == PatternSpeakingStage.UNAVAILABLE -> ExerciseHint("暂时没有合适的场景，可以继续。")
+    failureMessageVisible -> encouragement("这次没能拿到反馈，再录一遍吧。")
+    stage == PatternSpeakingStage.READING -> when {
+        examples.isEmpty() -> waitingHint("正在准备例句。")
+        completedReadingExampleIds.size == examples.size -> praise("例句读完啦！试试「开始具体回应」。")
+        completedReadingExampleIds.isNotEmpty() -> encouragement("接着找一句还没读过的。")
+        else -> ExerciseHint("点「指读这一句」，再读出例句。")
+    }
+    currentResponseCompleted && repeatRecommended -> encouragement("看看反馈，可以再说一遍。")
+    currentResponseCompleted && responseIndex == examples.lastIndex -> ExerciseHint("看完反馈，点「继续」。")
+    currentResponseCompleted -> ExerciseHint("看完反馈，试试下一个场景。")
+    else -> ExerciseHint("想一想，怎么用这个句式来回答？")
 }

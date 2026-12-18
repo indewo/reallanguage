@@ -61,6 +61,12 @@ internal fun StudyIllustration(
     art: Int, label: String, modifier: Modifier = Modifier, count: String? = null,
     labelModifier: Modifier = Modifier, imageModifier: Modifier = Modifier,
 ) {
+    if (LocalTutor.current != null) {
+        Box(modifier) {
+            TutorPane(Modifier.fillMaxSize().padding(horizontal = 6.dp), label, count, labelModifier, imageModifier)
+        }
+        return
+    }
     val round = count
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val density = LocalDensity.current

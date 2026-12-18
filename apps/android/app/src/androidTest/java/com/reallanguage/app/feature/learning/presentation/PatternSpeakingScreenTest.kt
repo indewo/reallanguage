@@ -24,6 +24,43 @@ import org.junit.Before
 class PatternSpeakingScreenTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun unavailableExampleUsesRemainingPatternThenTheSelectedStudyPlan() {
+        val actions = mutableListOf<PatternSpeakingAction>()
+        val pattern = LockedSpeakingPattern("p1", "s1", "structure", "说明")
+        val state = androidx.compose.runtime.mutableStateOf(PatternSpeakingUiState(
+            FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "Original sentence.", "原句。", true))),
+            "s1", listOf(pattern, pattern.copy(patternId = "p2")), stage = PatternSpeakingStage.UNAVAILABLE,
+        ))
+        composeRule.setContent {
+            RlTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalStudyNextLabel provides "进入场景回应") {
+                    PatternSpeakingScreen(state.value, actions::add)
+                }
+            }
+        }
+        composeRule.onNodeWithText("进入完整书写").assertDoesNotExist()
+        composeRule.onNodeWithText("下一句式").assertIsEnabled().performClick()
+        composeRule.runOnIdle { state.value = state.value.copy(patternIndex = 1, processedPatternIds = setOf("p1")) }
+        composeRule.onNodeWithText("进入场景回应").assertIsEnabled().performClick()
+        assertEquals(List(2) { PatternSpeakingAction.ContinueWithoutPatternRequested }, actions)
+    }
+
+    @Test fun readingAnExampleEndsItsRecordingWithoutSubmittingASceneResponse() {
+        val actions = mutableListOf<PatternSpeakingAction>()
+        val state = PatternSpeakingUiState(
+            FixedLearningChapter("c1", 1, listOf(FixedLearningSentence("s1", "Original sentence.", "原句。", true))),
+            "s1", listOf(LockedSpeakingPattern("p1", "s1", "structure", "说明")),
+            stage = PatternSpeakingStage.READING,
+            examples = listOf(PatternPracticeExample("e1", "具体场景", "Question?", "Answer.", "回答。")),
+            readingExampleId = "e1",
+            recording = true,
+        )
+        composeRule.setContent { RlTheme { PatternSpeakingScreen(state, actions::add) } }
+        composeRule.onNodeWithText("回应完毕").assertDoesNotExist()
+        composeRule.onNodeWithText("录完了").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(listOf(PatternSpeakingAction.ReadingFinished("e1")), actions)
+    }
+
     @Test
     fun failedResponseRevealsItsErrorWithoutManualScrolling() {
         val state = androidx.compose.runtime.mutableStateOf(PatternSpeakingUiState(

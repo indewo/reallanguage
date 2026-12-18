@@ -92,7 +92,7 @@ export class TranslationInsightController {
       return validateInsight(input, await this.generate(accountId, key, input));
     } catch (error) {
       if (!(error instanceof InvalidTranslationInsightError)) throw error;
-      throw new BadGatewayException({
+      const failure = new BadGatewayException({
         error: {
           code: "AI_OUTPUT_BUSINESS_INVALID",
           message: "暂时无法生成讲解，请重试。",
@@ -101,6 +101,9 @@ export class TranslationInsightController {
           details: {},
         },
       });
+      // The exception filter logs .message but sends only the response above.
+      failure.message = `Translation insight rejected (${input.kind}/${error.reason})`;
+      throw failure;
     }
   }
 }

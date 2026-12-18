@@ -30,6 +30,7 @@ internal fun StudySheet(
     onExit: (() -> Unit)? = LocalLearningExitAction.current,
     backEnabled: Boolean = true,
     footerModifier: Modifier = Modifier,
+    tutorBesideTask: Boolean = false,
     footer: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
@@ -58,10 +59,16 @@ internal fun StudySheet(
                 progress?.let { RetellProgress(it, narrow, Modifier.align(Alignment.CenterEnd)) }
             }
             RetellPaper(Modifier.weight(1f).fillMaxWidth().testTag("learning-context-paper")) {
-                BoxWithConstraints(Modifier.fillMaxSize()
+                val area = Modifier.fillMaxSize()
                     .padding(horizontal = unit * 3.3f, vertical = if (compact) 6.dp else unit * 1.3f)
                     .padding(start = unit)
-                    .testTag("learning-page-scroll-viewport"), content = content)
+                    .testTag("learning-page-scroll-viewport")
+                if (tutorBesideTask && LocalTutor.current != null) {
+                    Row(area) {
+                        TutorPane(Modifier.fillMaxHeight().fillMaxWidth(TutorFraction).familiarDivider().padding(end = unit))
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(start = unit * 2f), content = content)
+                    }
+                } else BoxWithConstraints(area, content = content)
             }
             if (footer != null) {
                 Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 52.dp else unit * 9.3f)
@@ -86,7 +93,7 @@ internal fun StudySheet(
 internal fun SheetAction(text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, primary: Boolean) {
     val narrow = LocalSheetActions.current == true
     val symbol = when {
-        text.startsWith("停止播放") || text in listOf("停止", "静音", "回应完毕") -> Icons.Outlined.Stop
+        text.startsWith("停止播放") || text in listOf("停止", "静音", "录完了", "回应完毕") -> Icons.Outlined.Stop
         text.startsWith("播放") || text in listOf("发音", "听原句", "听一遍", "重听") -> Icons.AutoMirrored.Outlined.VolumeUp
         text.endsWith("提示") -> Icons.Outlined.Lightbulb
         text == "重试" -> Icons.Outlined.Refresh

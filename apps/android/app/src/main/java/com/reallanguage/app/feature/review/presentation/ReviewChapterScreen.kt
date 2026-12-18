@@ -28,6 +28,15 @@ import com.reallanguage.app.feature.review.domain.ReviewAbilityModule
 
 @Composable
 fun ReviewChapterScreen(state: ReviewChapterUiState, onAction: (ReviewChapterAction) -> Unit) {
+    val module = state.currentAbility?.module
+    ExerciseTutor(when {
+        state.loading -> waitingHint("正在准备这一章的回顾。")
+        state.loadFailed -> encouragement("这一章没打开，点「重试」。")
+        state.commitFailed -> encouragement("结果还没保存好，点「重试」。")
+        state.committing -> waitingHint("正在保存这一章的回顾结果。")
+        state.completed || module == null -> waitingHint("正在准备下一步。")
+        else -> ExerciseHint("先看看原句，接着练「${stringResource(module.labelResource())}」。")
+    })
     val chapterNumber = state.chapter?.originalChapterNumber?.takeIf { it > 0 }
     val originalSentences = state.chapter?.let { chapter ->
         chapter.originalSentences?.takeIf { sentences ->

@@ -32,6 +32,8 @@ import com.reallanguage.app.feature.learning.domain.OrdinaryLearningCheckpoint
 import com.reallanguage.app.feature.learning.domain.WritingTargetType
 import com.reallanguage.app.testing.IsolatedLearningDatabaseContext
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -45,9 +47,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Production Graph, screens, JSON and SQLite. Only the two scene-generation HTTP replies are doubles.
+ * Production graph, screens, JSON and SQLite. The scene and pronunciation HTTP replies are doubles.
  * Starts with accepted fixed facts, not precompleted writing or pregenerated scene tasks.
- * No microphone action, synthetic audio, permission change, credential access or real AI is needed.
+ * Silent PCM exercises automatic playback without using the microphone, a provider or real credentials.
  * Rebuilding the Graph checks local reentry; it is not an operating-system process-death test.
  */
 class ProductionCompleteWritingModuleTransitionTest {
@@ -82,6 +84,8 @@ class ProductionCompleteWritingModuleTransitionTest {
     private val host = mutableStateOf<ProductionAppGraph?>(null)
     private var mounted = false
     private val requests = Collections.synchronizedList(mutableListOf<HttpRequest>())
+    private val speechRequests = Collections.synchronizedList(mutableListOf<String>())
+    private val speechReference = "tts_$runId"
     private val fixtureFailure = AtomicReference<Throwable?>(null)
     private val credentialsAccess = AtomicInteger()
 
@@ -131,6 +135,9 @@ class ProductionCompleteWritingModuleTransitionTest {
                 }
                 assertEquals("", training["input"])
                 assertEquals("false", training["helpUsed"])
+                compose.onNodeWithTag("learning-chinese-${focus.id}").performScrollTo()
+                    .assertIsDisplayed().assertTextEquals(focus.zh)
+                compose.onNodeWithText(focus.en).assertDoesNotExist()
                 compose.onNodeWithTag("complete-writing-input-single").performScrollTo()
                     .assertIsDisplayed().assertIsEnabled().performTextReplacement(focus.en)
                 click(R.string.audio_dictation_submit)
@@ -142,9 +149,14 @@ class ProductionCompleteWritingModuleTransitionTest {
             }
         }
 
-        waitText(base.getString(R.string.complete_writing_final))
+        waitText("根据中文连续写出全部重点句。英文已隐藏。")
         val finalStart = awaitProgress(runtime, "LR-08") { it["phase"] == "FINAL_BATCH" }
         assertEquals("0", finalStart["sentenceIndex"])
+        focuses.forEach { focus ->
+            compose.onNodeWithText(focus.en).assertDoesNotExist()
+            compose.onNodeWithTag("learning-chinese-${focus.id}").performScrollTo()
+                .assertIsDisplayed().assertTextEquals(focus.zh)
+        }
         focuses.forEach { focus ->
             compose.onNodeWithTag("complete-writing-input-${focus.id}").performScrollTo()
                 .assertIsDisplayed().assertIsEnabled().performTextReplacement(focus.en)
@@ -225,7 +237,7 @@ class ProductionCompleteWritingModuleTransitionTest {
         assertEquals("Fresh Graph must reuse all persisted results/tasks rather than rewrite them", afterScene, awaitIo { allRows() })
         assertRequestBudget()
         assertEquals(0, credentialsAccess.get())
-        Log.i("RealLanguageJourney", "LR08_TWO_FOCUS_SAVE_RETRY_TO_LR09 run=$runId trainingSubmissions=4 finalSqlFailures=1 acceptedBatches=1 resultRows=4 sceneTasks=2 graphRebuilt=true fixtureHttp=2 realAi=0 realMicrophone=0")
+        Log.i("RealLanguageJourney", "LR08_TWO_FOCUS_SAVE_RETRY_TO_LR09 run=$runId trainingSubmissions=4 finalSqlFailures=1 acceptedBatches=1 resultRows=4 sceneTasks=2 graphRebuilt=true scenePosts=2 speechPosts=${speechRequests.size} realAi=0 realMicrophone=0")
     }
 
     private fun session() = SessionRuntime().apply { update("synthetic-session-no-real-credential", account) }
@@ -242,6 +254,33 @@ class ProductionCompleteWritingModuleTransitionTest {
     })
 
     @Synchronized private fun fixtureResponse(request: HttpRequest): HttpResponse {
+        // LR08 automatically plays the next focus. LR09 reads the scene on each fresh entry.
+        // Account for those separately from the two strictly one-shot task generation requests.
+        val speech = "/api/v1/media/sentence-audio"
+        if (request.path == speech) {
+            assertEquals("POST", request.method)
+            val body = JSONObject(requireNotNull(request.body))
+            assertEquals("READING", body.getString("purpose"))
+            assertEquals("en-US", body.getString("language"))
+            assertFalse(body.has("retryOfCommandId"))
+            val expected = if (speechRequests.isEmpty()) focuses.last().en
+                else "${focuses.first().background} ${focuses.first().prompt}"
+            assertEquals(expected, body.getString("text"))
+            assertTrue("Unexpected repeated playback", speechRequests.size < 3)
+            speechRequests.add(expected)
+            return HttpResponse(200, JSONObject().put("audioObjectRef", speechReference)
+                .put("durationMs", 100).put("expiresAtMs", System.currentTimeMillis() + 60_000).toString())
+        }
+        if (request.path == "$speech/$speechReference/payload") {
+            assertEquals("GET", request.method)
+            val pcmBytes = 3200 // 100 ms at 16 kHz, mono signed 16-bit PCM
+            val wav = ByteBuffer.allocate(44 + pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
+                .put("RIFF".toByteArray()).putInt(36 + pcmBytes).put("WAVEfmt ".toByteArray())
+                .putInt(16).putShort(1).putShort(1).putInt(16000).putInt(32000).putShort(2).putShort(16)
+                .put("data".toByteArray()).putInt(pcmBytes).array()
+            return HttpResponse(200, JSONObject().put("audioMimeType", "audio/wav")
+                .put("audioBase64", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)).toString())
+        }
         assertEquals("POST", request.method)
         assertEquals("/api/v1/learning/scene-response-tasks", request.path)
         val position = requestCount()
@@ -316,14 +355,19 @@ class ProductionCompleteWritingModuleTransitionTest {
     }
     private fun assertInitialScenePage() {
         waitTag("scene-response-workspace")
-        waitText("AI: ${focuses.first().prompt}")
+        val focus = focuses.first()
+        val prompt = focus.prompt
+        waitText(prompt)
         compose.onNodeWithTag("scene-dialogue-scroll").assertIsDisplayed()
-            .assertTextEquals("AI: ${focuses.first().prompt}")
-        compose.onNodeWithTag("scene-background-scroll").assertTextEquals(focuses.first().background)
-        compose.onNodeWithTag("scene-transcript-scroll").assertTextEquals(focuses.first().en)
+            .assertTextEquals(prompt)
         compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 1, 3)).assertIsDisplayed()
+        compose.onNodeWithTag("scene-background-scroll").performScrollTo().assertIsDisplayed().assertTextEquals(focus.background)
+        // During training, the model answer belongs to the scene. No learner has spoken yet.
+        compose.onNode(hasText(focus.en) and hasAnyAncestor(hasTestTag("scene-background-viewport")))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("scene-transcript").assertDoesNotExist()
         compose.onNodeWithText(base.getString(R.string.pattern_speaking_start_response)).assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText(focuses.last().prompt).assertDoesNotExist()
+        compose.onNodeWithText(focuses.last().prompt, substring = true).assertDoesNotExist()
     }
     private fun assertSceneProgress(scene: Map<String, String>) {
         assertEquals("0", scene["taskIndex"]); assertEquals("0", scene["roundIndex"])

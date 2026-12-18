@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
@@ -29,6 +30,17 @@ import com.reallanguage.app.feature.learning.domain.ChapterResultSummaryItem
 @Composable
 fun ChapterResultScreen(state: ChapterResultUiState, onAction: (ChapterResultAction) -> Unit) {
     val summary = state.summary
+    val pending = summary?.items.orEmpty().filter { it.completedCount < it.totalCount ||
+        it.category == ChapterResultCategory.WRONG || it.category == ChapterResultCategory.INCOMPLETE }
+    ExerciseTutor(when {
+        state.archiveFailed -> encouragement("本章还没保存好，点「重试」。")
+        state.archiving || summary == null -> waitingHint("正在保存这一章的练习记录。")
+        summary.reinforcementItems.isNotEmpty() || pending.isNotEmpty() ->
+            encouragement("右边列出的内容，下次可以再练练。")
+        summary.hasNextChapter -> ExerciseHint("点「进入下一章」，选接下来练哪章。")
+        summary.shortened -> ExerciseHint("这次的练习已保存，可以返回首页。")
+        else -> praise("这一章练完了！辛苦了。")
+    })
     StudySheet(stringResource(R.string.chapter_result_title), onBack = null, onExit = null, progress = null,
         footerModifier = Modifier.testTag("chapter-result-footer"), footer = {
             if (!state.archiving) {
@@ -45,44 +57,62 @@ fun ChapterResultScreen(state: ChapterResultUiState, onAction: (ChapterResultAct
                 }
             }
         }) {
-        val leftFraction = if (maxWidth < 540.dp) .38f else .32f
-        when {
-            state.archiving -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(color = Color(0xFF50664A))
-                Text(stringResource(R.string.chapter_result_archiving))
-            }
-            state.archiveFailed -> Text(stringResource(R.string.chapter_result_failed), Modifier.align(Alignment.Center),
-                color = RlColor.Error)
-            summary != null -> Row(Modifier.fillMaxSize().testTag("chapter-result-summary"),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.fillMaxHeight().fillMaxWidth(leftFraction)
-                    .padding(end = 16.dp).testTag("chapter-result-scroll-viewport").verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Icon(Icons.Outlined.CheckCircle, null, Modifier.size(19.dp), tint = Color(0xFF50664A))
-                        Text(if (summary.shortened) "本次练习已归档" else "本章已完成并归档",
-                            color = Color(0xFF50664A), fontFamily = EditorialFont.Serif, fontSize = 16.sp,
-                            lineHeight = 22.sp, fontWeight = FontWeight.Bold)
-                    }
-                    summary.items.forEach { SummaryLedgerRow(it) }
+        ChapterTutorBody(Modifier.fillMaxSize()) {
+            val scale = LocalDensity.current.fontScale
+            val guided = LocalTutor.current != null
+            val area = Modifier.fillMaxSize().testTag("chapter-result-summary")
+            when {
+                state.archiving -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = Color(0xFF50664A))
+                    Text(stringResource(R.string.chapter_result_archiving))
                 }
-                VerticalDivider(color = RlColor.Border.copy(alpha = .6f))
-                ReviewItems(summary, Modifier.weight(1f).fillMaxHeight().padding(start = 22.dp))
+                state.archiveFailed -> Text(stringResource(R.string.chapter_result_failed), Modifier.align(Alignment.Center),
+                    color = RlColor.Error)
+                summary != null -> if (guided && maxWidth < 425.dp * scale) {
+                    Column(area.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SummaryLedger(summary, Modifier.fillMaxWidth().testTag("chapter-result-scroll-viewport"))
+                        HorizontalDivider(color = RlColor.Border.copy(alpha = .6f))
+                        ReviewItems(summary, pending, Modifier.fillMaxWidth().testTag("chapter-result-reinforcement-paper"))
+                    }
+                } else {
+                    val leftFraction = if (maxWidth < 540.dp * (if (guided) scale else 1f)) .38f else .32f
+                    Row(area, verticalAlignment = Alignment.CenterVertically) {
+                        SummaryLedger(summary, Modifier.fillMaxHeight().fillMaxWidth(leftFraction)
+                            .padding(end = if (guided) 10.dp else 16.dp).testTag("chapter-result-scroll-viewport")
+                            .verticalScroll(rememberScrollState()))
+                        VerticalDivider(color = RlColor.Border.copy(alpha = .6f))
+                        ReviewItems(summary, pending, Modifier.weight(1f).fillMaxHeight()
+                            .padding(start = if (guided) 12.dp else 22.dp).testTag("chapter-result-reinforcement-paper")
+                            .verticalScroll(rememberScrollState()))
+                    }
+                }
             }
         }
     }
 }
 
+@Composable
+private fun SummaryLedger(summary: ChapterArchiveSummary, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(Icons.Outlined.CheckCircle, null, Modifier.size(19.dp), tint = Color(0xFF50664A))
+            Text(if (summary.shortened) "本次练习已归档" else "本章已完成并归档",
+                color = Color(0xFF50664A), fontFamily = EditorialFont.Serif, fontSize = 16.sp,
+                lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+        }
+        summary.items.forEach { SummaryLedgerRow(it) }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReviewItems(summary: ChapterArchiveSummary, modifier: Modifier) {
+private fun ReviewItems(summary: ChapterArchiveSummary, pending: List<ChapterResultSummaryItem>, modifier: Modifier) {
     // One sentence can need several skills. Keep each sense and each source sentence distinct.
     val groups = summary.reinforcementItems.distinctBy { Triple(it.sentenceId, it.capabilityType, it.targetId) }
         .groupBy { Triple(it.sentenceId, it.display, it.explanationZh) }
-    val pending = summary.items.filter { it.completedCount < it.totalCount ||
-        it.category == ChapterResultCategory.WRONG || it.category == ChapterResultCategory.INCOMPLETE }
-    Column(modifier.testTag("chapter-result-reinforcement-paper").verticalScroll(rememberScrollState()),
+    Column(modifier,
         verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically)) {
         if (groups.isEmpty() && pending.isEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),

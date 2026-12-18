@@ -48,6 +48,7 @@ fun CompleteWritingScreen(
         // Visibility is local. A collapsed answer or an audio-only hint still counts as help.
         var expanded by rememberSaveable { mutableStateOf(false) }
         val showAnswer = expanded && state.helpUsed
+        ExerciseTutor(state.tutorHint(showAnswer))
         val label = when {
             finalBatch -> "连续书写"
             showAnswer -> "提示已查看"
@@ -117,6 +118,7 @@ fun CompleteWritingScreen(
                                         Text(when {
                                             state.helpUsed -> stringResource(R.string.complete_writing_supported_only)
                                             finalBatch -> "根据中文连续写出全部重点句。英文已隐藏。"
+                                            state.phase == CompleteWritingPhase.AUDIBLE_SINGLE -> stringResource(R.string.complete_writing_audible)
                                             else -> stringResource(R.string.complete_writing_silent)
                                         }, fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Medium,
                                             fontSize = 14.sp, lineHeight = 21.sp, color = RlColor.TextSecondary)
@@ -234,4 +236,21 @@ private fun CompleteWritingStatus(state: CompleteWritingUiState, onAction: (Comp
         withFrameNanos { }
         reveal.bringIntoView()
     }
+}
+
+internal fun CompleteWritingUiState.tutorHint(showAnswer: Boolean = false): ExerciseHint = when {
+    saving -> waitingHint("正在同步书写进度。")
+    audioPlaying -> listeningHint("仔细听，留意每个词的顺序。")
+    evaluationUnavailable -> encouragement("这次没法判断，检查一下再提交。")
+    saveFailed -> encouragement("进度没能同步，请再试一次。")
+    emptySubmission -> ExerciseHint("还有空着的地方，写完整再提交。")
+    finalResult == FinalWritingBatchResult.SupportedLearningOnly -> ExerciseHint("这轮用过提示，可以继续了。")
+    finalResult is FinalWritingBatchResult.Valid -> encouragement("这轮写完了，继续往下练吧！")
+    currentAttemptCorrect == true -> praise("这句写对了，真棒！")
+    currentAttemptCorrect == false -> encouragement("看看有没有漏词，可以再写一次。")
+    showAnswer -> ExerciseHint("看清楚后，收起原句试着写。")
+    audioFailed -> encouragement("发音没播出来，试着看中文写。")
+    phase == CompleteWritingPhase.FINAL_BATCH -> ExerciseHint("看中文写出每句英文，再一起提交。")
+    phase == CompleteWritingPhase.SILENT_SINGLE -> ExerciseHint("这遍看中文，试着凭记忆写。")
+    else -> ExerciseHint("把听到的整句写下来。")
 }

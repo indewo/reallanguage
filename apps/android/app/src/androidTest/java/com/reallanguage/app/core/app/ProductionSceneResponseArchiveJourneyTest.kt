@@ -1,22 +1,20 @@
 package com.reallanguage.app.core.app
 
-import android.Manifest
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.database.Cursor
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.AnnotatedString
-import androidx.core.content.ContextCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlPaperBackground
@@ -33,14 +31,19 @@ import com.reallanguage.app.feature.home.domain.IncompleteLearningLoadResult
 import com.reallanguage.app.feature.learning.data.AndroidExplanationCache
 import com.reallanguage.app.feature.learning.data.AndroidLearningCheckpointRepository
 import com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore
+import com.reallanguage.app.feature.learning.data.AndroidSentenceSpeaker
 import com.reallanguage.app.feature.learning.data.CapturedReadSpeakAudio
 import com.reallanguage.app.feature.learning.data.ReadSpeakAudioCapture
+import com.reallanguage.app.feature.learning.data.SentenceSpeechEngine
 import com.reallanguage.app.feature.learning.domain.CheckpointSaveResult
 import com.reallanguage.app.feature.learning.domain.OrdinaryLearningCheckpoint
 import com.reallanguage.app.testing.IsolatedLearningDatabaseContext
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Base64
 import java.util.Collections
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -59,9 +62,9 @@ import org.junit.Test
  * Fixed source and already-accepted upstream LR06/LR08 drafts are explicit local fixtures.
  * No LR09 task, judgment, completion, capability or archive is seeded. Zero selected optional
  * vocabulary/pattern targets is legal; this case does not certify knowledge-item archival.
- * 14 local POST fixtures plus 2 GET voice-preference reads, 6 NOT_AUDIO captures;
+ * 14 local scene POST fixtures plus 2 GET voice-preference reads, one silent LR02 replay and 6 NOT_AUDIO captures;
  * no real microphone or AI quality claim.
- * RECORD_AUDIO is never granted/revoked here; the host must preserve its prior permission.
+ * Only this isolated fixture reports a microphone grant. The host permission must remain unchanged.
  */
 class ProductionSceneResponseArchiveJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -79,8 +82,7 @@ class ProductionSceneResponseArchiveJourneyTest {
     private val directory = File(base.cacheDir, "scene-archive-journey-$runId")
     private val preferences = Collections.synchronizedSet(mutableSetOf<String>())
     private val isolatedDb = IsolatedLearningDatabaseContext(base, "scene-archive-journey-$runId")
-    private val context = object : ContextWrapper(isolatedDb) {
-        override fun getApplicationContext(): Context = this
+    private val context = object : FullSpeakingFixtureContext(isolatedDb) {
         override fun getNoBackupFilesDir() = File(directory, "private")
         override fun getFilesDir() = File(directory, "files").apply { mkdirs() }
         override fun getCacheDir() = File(directory, "cache").apply { mkdirs() }
@@ -101,12 +103,13 @@ class ProductionSceneResponseArchiveJourneyTest {
     private data class Mounted(val graph: ProductionAppGraph, val initialRoute: HomeDiaryRoute)
     private val host = mutableStateOf<Mounted?>(null)
     private var mounted = false
-    private var initialPermission: Int? = null
     private val requests = Collections.synchronizedList(mutableListOf<HttpRequest>())
     private val sceneRecoveryKeys = com.reallanguage.app.testing.IsolatedFormationPayloadKeys()
     private val fixtureFailure = AtomicReference<Throwable?>(null)
     private val credentialAccesses = AtomicInteger()
     private val voicePreferenceReads = AtomicInteger()
+    private val replayRequests = AtomicInteger()
+    private val replayPayloads = AtomicInteger()
     private val captureCreations = AtomicInteger()
     private val captureStarts = AtomicInteger()
     private val captureFinishes = AtomicInteger()
@@ -115,6 +118,17 @@ class ProductionSceneResponseArchiveJourneyTest {
     private val inconclusiveRetryChosen = AtomicBoolean(false)
     private fun expectedSceneCaptures() = if (inconclusiveFinalFixture) 7 else 6
     private fun expectedScenePosts() = if (inconclusiveFinalFixture) 16 else 14
+
+    // Exercise the real speaker orchestration without reaching a TTS provider or the device speaker.
+    private class SilentSpeech : SentenceSpeechEngine {
+        override suspend fun awaitReady() = true
+        override fun start(text: String, rate: Float, locale: Locale, finished: (Boolean) -> Unit): Boolean {
+            finished(true)
+            return true
+        }
+        override fun stop() = Unit
+        override fun close() = Unit
+    }
 
     @After fun cleanOnlyThisUuidFixture() {
         if (mounted) {
@@ -133,8 +147,7 @@ class ProductionSceneResponseArchiveJourneyTest {
             check(directory.name == "scene-archive-journey-$runId")
             check(!directory.exists() || directory.deleteRecursively())
         }
-        initialPermission?.let { assertEquals("The test must not change microphone permission", it,
-            ContextCompat.checkSelfPermission(base, Manifest.permission.RECORD_AUDIO)) }
+        context.assertMicrophonePermissionUnchanged()
     }
 
     @Test(timeout = 240_000)
@@ -152,8 +165,6 @@ class ProductionSceneResponseArchiveJourneyTest {
     private fun runJourney(failArchiveAfterCapabilitySettlement: Boolean, retryInconclusiveFinal: Boolean = false, verifyHeader: Boolean = false) {
         check(!failArchiveAfterCapabilitySettlement || !retryInconclusiveFinal)
         inconclusiveFinalFixture = retryInconclusiveFinal
-        initialPermission = ContextCompat.checkSelfPermission(base, Manifest.permission.RECORD_AUDIO)
-        assertEquals("Host owns permission setup/restoration; this test never grants it", PackageManager.PERMISSION_GRANTED, initialPermission)
         val runtime = session()
         awaitIo { seedAcceptedUpstreamFacts(runtime) }
         val before = awaitIo { allRows() }
@@ -164,11 +175,15 @@ class ProductionSceneResponseArchiveJourneyTest {
             configureFocusedLearningWindow(it.window)
         }
         host.value = Mounted(firstGraph, HomeDiaryRoute.IncompleteLearning())
-        compose.setContent { RlTheme { RlPaperBackground {
+        compose.setContent { CompositionLocalProvider(
+            LocalContext provides context,
+            LocalActivityResultRegistryOwner provides context,
+            LocalSentenceSpeakerFactory provides { _, allowed -> AndroidSentenceSpeaker(SilentSpeech(), allowed) },
+        ) { RlTheme { RlPaperBackground {
             host.value?.let { current -> key(current.graph) {
                 HomeProductionFlow(current.graph, initialRoute = current.initialRoute)
             } }
-        } } }
+        } } } }
         mounted = true
         openUnfinished(chapterId)
         waitTag("scene-response-workspace")
@@ -200,22 +215,27 @@ class ProductionSceneResponseArchiveJourneyTest {
             repeat(3) { round ->
                 waitTag("scene-response-workspace")
                 awaitSceneProgress(runtime) { it["taskIndex"] == focusIndex.toString() && it["roundIndex"] == round.toString() }
-                compose.onNodeWithText(base.getString(R.string.scene_response_round_total, round + 1, 3)).assertIsDisplayed()
-                compose.onNodeWithTag("scene-dialogue-scroll").assertTextEquals(
-                    focus.lines.joinToString("   ") { "${it.first}: ${it.second}" })
+                compose.onNodeWithText(base.getString(R.string.scene_response_round_total, round + 1, 3))
+                    .performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("scene-dialogue-scroll").performScrollTo().assertIsDisplayed().assertTextEquals(
+                    if (focus.lines.size == 1) focus.lines.single().second else
+                        focus.lines.joinToString("\n") { "${it.first} · ${it.second}" })
                 focus.background?.let { compose.onNodeWithTag("scene-background-scroll").assertTextEquals(it) }
                 if (round == 2) {
                     // Before recording/transcription the user's fixed answer must be hidden.
-                    compose.onNodeWithTag("scene-transcript-scroll").assertTextEquals("")
+                    compose.onNodeWithTag("scene-transcript").assertDoesNotExist()
                     compose.onAllNodesWithText(focus.en).assertCountEquals(0)
-                } else compose.onNodeWithTag("scene-transcript-scroll").assertTextEquals(focus.en)
+                } else {
+                    compose.onNodeWithText(focus.en).performScrollTo().assertIsDisplayed()
+                    compose.onNodeWithTag("scene-transcript").assertDoesNotExist()
+                }
                 if (focusIndex == 0 && round == 2) captureJourneyFrame("30-third-round-hidden", "scene-response-workspace")
 
                 click(R.string.pattern_speaking_start_response)
                 waitText(base.getString(R.string.scene_response_listening))
                 click(R.string.pattern_speaking_response_finished)
                 waitText(base.getString(R.string.scene_response_confirm_transcript))
-                compose.onNode(hasSetTextAction()).assertIsDisplayed().assert(
+                compose.onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed().assert(
                     SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(focus.en)),
                 )
                 assertEquals("Transcription and training never save a formal scene judgment",
@@ -266,8 +286,13 @@ class ProductionSceneResponseArchiveJourneyTest {
             }
         }
 
-        // The last actual accepted evaluation drives the real chapter-result factory and archive.
-        // Do not seed an archive, call archive from this test, or navigate straight to this page.
+        // The final accepted response opens the chapter milestone. Only its actual action may archive.
+        waitText("本章收尾")
+        compose.onNodeWithText("本章收尾").assertIsDisplayed()
+        compose.onNodeWithTag("chapter-result-summary").assertDoesNotExist()
+        assertEquals(0, awaitIo { count("chapter_archives", chapterId) })
+        assertEquals(focuses.associate { it.id to 1 }, awaitIo { sceneDecisions() })
+        compose.onNodeWithText("查看本章结果").assertIsDisplayed().assertIsEnabled().performClick()
         if (failArchiveAfterCapabilitySettlement) {
             val failureText = base.getString(R.string.chapter_result_failed)
             waitText(failureText)
@@ -299,7 +324,7 @@ class ProductionSceneResponseArchiveJourneyTest {
             compose.runOnIdle { assertTrue(retryClick()); assertTrue(retryClick()) }
         }
         waitTag("chapter-result-summary")
-        compose.onNodeWithText("本章已完成并归档").assertIsDisplayed()
+        compose.onNodeWithText("本章已完成并归档").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("本章结果").assertIsDisplayed()
         captureJourneyFrame("32-archived-result", "chapter-result-summary")
         val archived = awaitIo { assertArchived(); allRows() }
@@ -321,9 +346,9 @@ class ProductionSceneResponseArchiveJourneyTest {
         assertNextExplanation()
         captureJourneyFrame("23-next-explanation", "explanation_content")
         awaitCheckpoint(firstGraph)
-        // Initial LR02 entry has a durable resume pointer, but no changed working snapshot.
-        // Exercise the existing skip-explanation action before requiring saved module state.
-        click(R.string.explanation_skip)
+        // Replaying the sentence saves a working LR02 snapshot without moving to the next module.
+        // The current "跳过本步" action would advance to reading, invalidating this reentry check.
+        compose.onNodeWithTag("explanation_audio_toggle").assertIsDisplayed().assertIsEnabled().performClick()
         val nextProgress = awaitIo { withTimeout(15_000) {
             var value: Map<String, String>?
             do {
@@ -334,6 +359,12 @@ class ProductionSceneResponseArchiveJourneyTest {
         } }
         assertEquals("0", nextProgress["reads"])
         assertEquals("false", nextProgress["explaining"])
+        compose.waitUntil(15_000) {
+            assertFixtureHealthy()
+            replayPayloads.get() == 1 && compose.onAllNodes(hasTestTag("explanation_audio_toggle") and
+                hasText(base.getString(R.string.learning_pronounce))).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(base.getString(R.string.learning_audio_failed)).assertDoesNotExist()
         click(R.string.learning_exit_open)
         waitText(base.getString(R.string.learning_exit_page_title))
         captureJourneyFrame("31-learning-exit", "learning-exit-pause")
@@ -351,7 +382,12 @@ class ProductionSceneResponseArchiveJourneyTest {
         assertNotSame(firstGraph, newGraph)
         assertEquals(expectedNextCheckpoint(), awaitIo { newGraph.learningCheckpointRepository.read(nextChapterId) })
         compose.runOnIdle { host.value = Mounted(newGraph, HomeDiaryRoute.Home) }
+        // A fresh Home composition now opens on translation. Use its actual tab to resume learning.
+        waitTag("home-study")
+        compose.onNodeWithTag("home-translate").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag("home-study").assertIsNotSelected().assertIsEnabled().performClick()
         waitTag("home-incomplete-card")
+        compose.onNodeWithTag("home-study").assertIsSelected()
         compose.onNodeWithTag("home-incomplete-card").assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("incomplete-learning-resume-$nextChapterId")
         compose.onNodeWithTag("incomplete-learning-resume-$chapterId").assertDoesNotExist()
@@ -398,17 +434,15 @@ class ProductionSceneResponseArchiveJourneyTest {
         assertEquals("Inconclusive evidence may save working state but no PASS, FAIL, mastery, obligation or archive",
             beforeEvaluation.filterKeys { it !in workingProgressOnly }, afterEvaluation.filterKeys { it !in workingProgressOnly })
         waitText(base.getString(R.string.scene_response_inconclusive))
-        compose.onNodeWithText(base.getString(R.string.scene_response_inconclusive)).assertIsDisplayed()
+        compose.onNodeWithText(base.getString(R.string.scene_response_inconclusive)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(base.getString(R.string.full_sentence_speaking_stop)).assertDoesNotExist()
         compose.onNodeWithTag("chapter-result-summary").assertDoesNotExist()
         assertFixtureBudget(inconclusiveRetryCompleted = false)
         assertEquals(6, captureStarts.get()); assertEquals(6, captureFinishes.get())
         assertFalse(synchronized(attemptFiles) { attemptFiles.any(File::exists) })
 
-        // Both existing retry buttons dispatch the same action. Select an actual clickable
-        // button instead of assuming its duplicate label uniquely identifies a node.
         val retryText = base.getString(R.string.read_speak_retry)
-        compose.onAllNodes(hasText(retryText) and hasClickAction()).onFirst()
+        compose.onNode(hasTestTag("scene-response-main-action") and hasText(retryText) and hasClickAction())
             .assertIsDisplayed().assertIsEnabled().performClick()
         check(inconclusiveRetryChosen.compareAndSet(false, true))
         val reset = awaitSceneProgress(runtime) {
@@ -417,8 +451,9 @@ class ProductionSceneResponseArchiveJourneyTest {
         assertEquals("", reset["transcript"])
         assertFalse(reset.containsKey("candidateDecision"))
         assertEquals("false", reset["completed"])
-        compose.onNodeWithTag("scene-transcript-scroll").assertTextEquals("")
-        compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 3, 3)).assertIsDisplayed()
+        compose.onNodeWithTag("scene-transcript").assertDoesNotExist()
+        compose.onNodeWithText(base.getString(R.string.scene_response_round_total, 3, 3))
+            .performScrollTo().assertIsDisplayed()
         assertFixtureBudget(inconclusiveRetryCompleted = false)
         assertEquals(6, captureStarts.get()); assertEquals(6, captureFinishes.get())
         assertEquals(mapOf(focuses.first().id to 1), awaitIo { sceneDecisions() })
@@ -427,7 +462,7 @@ class ProductionSceneResponseArchiveJourneyTest {
         waitText(base.getString(R.string.scene_response_listening))
         click(R.string.pattern_speaking_response_finished)
         waitText(base.getString(R.string.scene_response_confirm_transcript))
-        compose.onNode(hasSetTextAction()).assertIsDisplayed().assert(
+        compose.onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed().assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(focus.en)),
         )
         assertEquals(15, observedRequests().size)
@@ -436,7 +471,7 @@ class ProductionSceneResponseArchiveJourneyTest {
         assertEquals(0, awaitIo { count("chapter_archives", chapterId) })
         assertTrue(synchronized(attemptFiles) { attemptFiles.last().exists() })
         click(R.string.scene_response_confirm_transcript)
-        waitTag("chapter-result-summary")
+        waitText("本章收尾")
         // The enclosing journey independently reads the one archive and all six actual
         // capabilities, then proves next-chapter/Home reentry adds no scene requests.
         assertFixtureBudget()
@@ -473,6 +508,33 @@ class ProductionSceneResponseArchiveJourneyTest {
     }, sceneResponseRecoveryKeys = sceneRecoveryKeys).also { it.closeReminderForThisSession(account) }
 
     @Synchronized private fun fixtureResponse(request: HttpRequest): HttpResponse {
+        // LR02 explicitly uses the graph's remote speaker, bypassing LocalSentenceSpeakerFactory.
+        // Keep this single replay separate from the scene generation/evaluation request budget.
+        val speech = "/api/v1/media/sentence-audio"
+        if (request.path == speech) {
+            assertEquals("POST", request.method)
+            assertEquals(1, voicePreferenceReads.get())
+            assertEquals(1, replayRequests.incrementAndGet())
+            val body = JSONObject(requireNotNull(request.body))
+            assertEquals("READING", body.getString("purpose"))
+            assertEquals("en-US", body.getString("language"))
+            assertEquals(nextEnglish, body.getString("text"))
+            assertFalse(body.has("retryOfCommandId"))
+            return HttpResponse(200, JSONObject().put("audioObjectRef", "tts_$runId")
+                .put("durationMs", 100).put("expiresAtMs", System.currentTimeMillis() + 60_000).toString())
+        }
+        if (request.path == "$speech/tts_$runId/payload") {
+            assertEquals("GET", request.method)
+            assertEquals(1, replayRequests.get())
+            assertEquals(1, replayPayloads.incrementAndGet())
+            val pcmBytes = 3200 // 100 ms of silence at 16 kHz, mono signed 16-bit PCM
+            val wav = ByteBuffer.allocate(44 + pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
+                .put("RIFF".toByteArray()).putInt(36 + pcmBytes).put("WAVEfmt ".toByteArray())
+                .putInt(16).putShort(1).putShort(1).putInt(16000).putInt(32000).putShort(2).putShort(16)
+                .put("data".toByteArray()).putInt(pcmBytes).array()
+            return HttpResponse(200, JSONObject().put("audioMimeType", "audio/wav")
+                .put("audioBase64", Base64.getEncoder().encodeToString(wav)).toString())
+        }
         if (request.method == "GET") {
             assertEquals("/api/v1/settings/current/revision", request.path)
             assertEquals("", request.body)
@@ -480,7 +542,7 @@ class ProductionSceneResponseArchiveJourneyTest {
             check(voicePreferenceReads.incrementAndGet() <= 2) { "Only the two LR02 entries may read preferences" }
             val settings = JSONObject().put("formalityLevel", 3).put("slangEnabled", false)
                 .put("basicVocabulary", "CET_4").put("purposeVocabularies", JSONArray())
-                .put("styleReference", "").put("voiceEnabled", false).put("autoPlayEnabled", false)
+                .put("styleReference", "").put("voiceEnabled", true).put("autoPlayEnabled", false)
                 .put("speechSpeedLevel", 3)
             return HttpResponse(200, JSONObject().put("rowVersion", 1).put("settings", settings).toString())
         }
@@ -566,6 +628,9 @@ class ProductionSceneResponseArchiveJourneyTest {
         assertEquals(expectedPostCount, actual.map { JSONObject(requireNotNull(it.body)).getString("commandId") }.toSet().size)
         assertEquals(0, credentialAccesses.get())
         assertEquals(expectedSettingsReads, voicePreferenceReads.get())
+        val expectedReplays = if (expectedSettingsReads > 0) 1 else 0
+        assertEquals(expectedReplays, replayRequests.get())
+        assertEquals(expectedReplays, replayPayloads.get())
     }
 
     private suspend fun seedAcceptedUpstreamFacts(runtime: SessionRuntime) {

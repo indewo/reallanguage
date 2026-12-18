@@ -61,79 +61,141 @@ internal fun PatternNotebookFrame(
     content: @Composable () -> Unit,
 ) {
     StudySheet(stringResource(R.string.pattern_speaking_title), onBack,
-        backEnabled = !state.submitting && !state.recording, footer = footer) {
-        val pattern = state.currentPattern
-        val compact = maxWidth < 550.dp || maxHeight < 190.dp
-        val formulaMaxHeight = maxHeight * .34f
-        val reading = state.stage == PatternSpeakingStage.READING
-        val current = state.promptExample
-        val contextScroll = key(pattern?.patternId, state.stage, current?.exampleId) { rememberScrollState() }
-        Column(Modifier.fillMaxSize().testTag("pattern-exercise-paper")) {
-            if (pattern != null) {
-                key(pattern.patternId) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(max = formulaMaxHeight)
-                            .verticalScroll(rememberScrollState()).height(IntrinsicSize.Min)
-                            .testTag("learning-focus-${state.currentFocusSentenceId}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(pattern.structure, Modifier.weight(.47f).padding(end = 14.dp),
-                            fontFamily = PatternFormulaFont, color = Color(0xFF435F77), fontWeight = FontWeight.Bold,
-                            fontSize = if (compact) 16.sp else 17.sp, lineHeight = 22.sp)
-                        VerticalDivider(color = PatternRule)
-                        Text(pattern.explanationZh, Modifier.weight(.53f).padding(start = 18.dp),
-                            fontFamily = EditorialFont.Serif, color = RlColor.Ink,
-                            fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
-                            style = TextStyle(lineBreak = LineBreak.Heading))
-                    }
+        backEnabled = !state.submitting && !state.recording, tutorBesideTask = true, footer = footer) {
+        if (LocalTutor.current != null) {
+            GuidedPatternExercise(state, scroll, targetAssessment, content)
+        } else {
+            PatternColumns(state, scroll, targetAssessment, content)
+        }
+    }
+}
+
+@Composable
+private fun GuidedPatternExercise(
+    state: PatternSpeakingUiState, scroll: ScrollState,
+    targetAssessment: @Composable (LockedSpeakingPattern) -> Unit, content: @Composable () -> Unit,
+) {
+    val pattern = state.currentPattern
+    val example = state.promptExample
+    val reading = state.stage == PatternSpeakingStage.READING
+    val index = if (reading) state.completedReadingExampleIds.size else state.responseIndex + 1
+    val stage = if (reading) "例句指读" else "具体回应"
+    Column(Modifier.fillMaxSize().testTag("pattern-exercise-paper")) {
+        if (state.recording || state.submitting && example != null) PracticeRecordingStatus(state.recording)
+        Column(Modifier.fillMaxWidth().weight(1f).testTag("pattern-exercise-content")
+            .verticalScroll(scroll).padding(horizontal = 4.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
+            if (example != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    StudyLabel("$stage  |  $index / ${state.examples.size}", Modifier.testTag("pattern-speaking-scene-progress"))
+                    Spacer(Modifier.weight(1f))
+                    if (pattern != null) Column(Modifier.fillMaxWidth(.47f)) { targetAssessment(pattern) }
                 }
-                HorizontalDivider(Modifier.padding(top = 4.dp, bottom = if (compact) 5.dp else 9.dp), color = PatternRule)
             }
-            if (state.recording || state.submitting && current != null) {
-                PracticeRecordingStatus(state.recording)
+            if (pattern != null) {
+                FlowRow(Modifier.fillMaxWidth().testTag("learning-focus-${state.currentFocusSentenceId}"),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(pattern.structure, fontFamily = PatternFormulaFont, fontWeight = FontWeight.Bold,
+                        color = Color(0xFF435F77), fontSize = 16.sp, lineHeight = 22.sp)
+                    Text(pattern.explanationZh, fontFamily = EditorialFont.Serif,
+                        color = RlColor.TextSecondary, fontSize = 13.sp, lineHeight = 22.sp)
+                }
             }
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (current != null) {
-                    BoxWithConstraints(Modifier.weight(.42f).fillMaxHeight().padding(end = if (compact) 10.dp else 17.dp)) {
-                        val gap = if (compact || maxHeight < 170.dp) 4.dp else 6.dp
-                        val assessmentLimit = maxHeight - minOf(42.dp, maxHeight * .32f)
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                                val viewportHeight = maxHeight
-                                Column(Modifier.fillMaxSize().testTag("pattern-scene-scroll").verticalScroll(contextScroll)) {
-                                    Column(Modifier.fillMaxWidth().heightIn(min = viewportHeight),
-                                        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
-                                        val number = if (reading) state.completedReadingExampleIds.size else state.responseIndex + 1
-                                        val stage = if (reading) "例句指读" else "具体回应"
-                                        StudyLabel("$stage  |  $number / ${state.examples.size}", Modifier.testTag("pattern-speaking-scene-progress"))
-                                        Text(current.aiPromptEn.ifBlank { current.sceneZh }, color = RlColor.Ink,
-                                            fontFamily = if (current.aiPromptEn.isBlank()) EditorialFont.Serif else RlFont.Brand,
-                                            fontWeight = FontWeight.Medium, fontSize = if (compact) 14.sp else 15.sp,
-                                            lineHeight = if (compact) 18.sp else 19.sp, letterSpacing = (-.15).sp)
-                                    }
-                                    if (current.aiPromptEn.isNotBlank() && current.sceneZh.isNotBlank()) {
-                                        Text(current.sceneZh, Modifier.padding(top = 6.dp), color = RlColor.TextSecondary,
-                                            fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
-                                    }
+            if (example != null) {
+                Column(Modifier.fillMaxWidth().testTag("pattern-scene-scroll")) {
+                    if (example.aiPromptEn.isNotBlank()) Text(example.aiPromptEn,
+                        color = RlColor.Ink, fontFamily = RlFont.Brand, fontSize = 14.sp, lineHeight = 18.sp)
+                    if (example.sceneZh.isNotBlank()) Text(example.sceneZh,
+                        color = RlColor.TextSecondary, fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+                HorizontalDivider(color = PatternRule)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun BoxWithConstraintsScope.PatternColumns(
+    state: PatternSpeakingUiState, scroll: ScrollState,
+    targetAssessment: @Composable (LockedSpeakingPattern) -> Unit, content: @Composable () -> Unit,
+) {
+    val pattern = state.currentPattern
+    val compact = maxWidth < 550.dp || maxHeight < 190.dp
+    val formulaMaxHeight = maxHeight * .34f
+    val reading = state.stage == PatternSpeakingStage.READING
+    val current = state.promptExample
+    val promptFraction = .42f
+    val contextScroll = key(pattern?.patternId, state.stage, current?.exampleId) { rememberScrollState() }
+    Column(Modifier.fillMaxSize().testTag("pattern-exercise-paper")) {
+        if (pattern != null) {
+            key(pattern.patternId) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(max = formulaMaxHeight)
+                        .verticalScroll(rememberScrollState()).height(IntrinsicSize.Min)
+                        .testTag("learning-focus-${state.currentFocusSentenceId}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(pattern.structure, Modifier.weight(.47f).padding(end = 14.dp),
+                        fontFamily = PatternFormulaFont, color = Color(0xFF435F77), fontWeight = FontWeight.Bold,
+                        fontSize = if (compact) 16.sp else 17.sp, lineHeight = 22.sp)
+                    VerticalDivider(color = PatternRule)
+                    Text(pattern.explanationZh, Modifier.weight(.53f).padding(start = 18.dp),
+                        fontFamily = EditorialFont.Serif, color = RlColor.Ink,
+                        fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+                        style = TextStyle(lineBreak = LineBreak.Heading))
+                }
+            }
+            HorizontalDivider(Modifier.padding(top = 4.dp, bottom = if (compact) 5.dp else 9.dp), color = PatternRule)
+        }
+        if (state.recording || state.submitting && current != null) {
+            PracticeRecordingStatus(state.recording)
+        }
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            if (current != null) {
+                BoxWithConstraints(Modifier.weight(promptFraction).fillMaxHeight().padding(end = if (compact) 10.dp else 17.dp)) {
+                    val gap = if (compact || maxHeight < 170.dp) 4.dp else 6.dp
+                    val assessmentLimit = maxHeight - minOf(42.dp, maxHeight * .32f)
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                            val viewportHeight = maxHeight
+                            Column(Modifier.fillMaxSize()
+                                .testTag("pattern-scene-scroll").verticalScroll(contextScroll)) {
+                                Column(Modifier.fillMaxWidth().heightIn(min = viewportHeight),
+                                    verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
+                                    val number = if (reading) state.completedReadingExampleIds.size else state.responseIndex + 1
+                                    val stage = if (reading) "例句指读" else "具体回应"
+                                    StudyLabel("$stage  |  $number / ${state.examples.size}", Modifier.testTag("pattern-speaking-scene-progress"))
+                                    Text(current.aiPromptEn.ifBlank { current.sceneZh }, color = RlColor.Ink,
+                                        fontFamily = if (current.aiPromptEn.isBlank()) EditorialFont.Serif else RlFont.Brand,
+                                        fontWeight = FontWeight.Medium, fontSize = if (compact) 14.sp else 15.sp,
+                                        lineHeight = if (compact) 18.sp else 19.sp, letterSpacing = (-.15).sp)
+                                }
+                                if (current.aiPromptEn.isNotBlank() && current.sceneZh.isNotBlank()) {
+                                    Text(current.sceneZh, Modifier.padding(top = 6.dp), color = RlColor.TextSecondary,
+                                        fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
                                 }
                             }
-                            // Reserve space before measuring the prompt. Even a long failure notice stays reachable.
-                            if (pattern != null) key(pattern.patternId) {
-                                Column(Modifier.fillMaxWidth().heightIn(max = assessmentLimit)
-                                    .verticalScroll(rememberScrollState())) { targetAssessment(pattern) }
-                            }
+
+                        }
+                        // Reserve space before measuring the prompt. Even a long failure notice stays reachable.
+                        if (pattern != null) key(pattern.patternId) {
+                            Column(Modifier.fillMaxWidth().heightIn(max = assessmentLimit)
+                                .verticalScroll(rememberScrollState())) { targetAssessment(pattern) }
                         }
                     }
-                    VerticalDivider(color = PatternRule)
                 }
-                Column(
-                    Modifier.weight(.58f).fillMaxHeight().padding(start = if (current == null) 0.dp else if (compact) 10.dp else 20.dp)
-                        .testTag("pattern-exercise-content").verticalScroll(scroll),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    content()
-                }
+                VerticalDivider(color = PatternRule)
             }
+            Column(
+                Modifier.weight(1f - promptFraction).fillMaxHeight().padding(start = if (current == null) 0.dp else if (compact) 10.dp else 20.dp)
+                    .testTag("pattern-exercise-content").verticalScroll(scroll),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                content()
+            }
+
         }
     }
 }

@@ -1,20 +1,18 @@
 package com.reallanguage.app.core.app
 
-import android.Manifest
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.core.content.ContextCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlPaperBackground
@@ -29,14 +27,17 @@ import com.reallanguage.app.feature.formation.data.FormationDatabase
 import com.reallanguage.app.feature.learning.data.AndroidExplanationCache
 import com.reallanguage.app.feature.learning.data.AndroidLearningCheckpointRepository
 import com.reallanguage.app.feature.learning.data.AndroidLearningProgressStore
+import com.reallanguage.app.feature.learning.data.AndroidSentenceSpeaker
 import com.reallanguage.app.feature.learning.data.CapturedReadSpeakAudio
 import com.reallanguage.app.feature.learning.data.ReadSpeakAudioCapture
+import com.reallanguage.app.feature.learning.data.SentenceSpeechEngine
 import com.reallanguage.app.feature.learning.domain.CheckpointSaveResult
 import com.reallanguage.app.feature.learning.domain.OrdinaryLearningCheckpoint
 import com.reallanguage.app.testing.IsolatedLearningDatabaseContext
 import java.io.File
 import java.util.Base64
 import java.util.Collections
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -49,11 +50,11 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Real production pages, repositories, JSON and SQL; only transport and capture are explicit doubles.
+ * Real production pages, repositories, JSON and SQL. Transport, capture, permission and speech are doubles.
  * Fixed content is preaccepted. No LR06 rounds/results, LR07 progress or writing results are seeded.
  * Synthetic bytes are not sound and cannot prove pronunciation, word highlighting or TTS quality.
  * One pattern per focus intentionally does not certify ordering of multiple patterns in one sentence.
- * The host preserves/restores RECORD_AUDIO permission externally; this test never changes it.
+ * Only this isolated fixture reports a microphone grant. The host permission must remain unchanged.
  */
 class ProductionPatternSpeakingModuleTransitionTest {
     private val recoveryKeys = com.reallanguage.app.testing.IsolatedFormationPayloadKeys()
@@ -65,8 +66,7 @@ class ProductionPatternSpeakingModuleTransitionTest {
     private val directory = File(base.cacheDir, "pattern-transition-$runId")
     private val preferences = Collections.synchronizedSet(mutableSetOf<String>())
     private val isolatedDb = IsolatedLearningDatabaseContext(base, "pattern-transition-$runId")
-    private val context = object : ContextWrapper(isolatedDb) {
-        override fun getApplicationContext(): Context = this
+    private val context = object : FullSpeakingFixtureContext(isolatedDb) {
         override fun getNoBackupFilesDir() = File(directory, "private")
         override fun getFilesDir() = File(directory, "files").apply { mkdirs() }
         override fun getCacheDir() = File(directory, "cache").apply { mkdirs() }
@@ -99,6 +99,17 @@ class ProductionPatternSpeakingModuleTransitionTest {
     private val captureFinishes = AtomicInteger()
     private val attemptFiles = Collections.synchronizedList(mutableListOf<File>())
 
+    // Exercise the real speaker orchestration without reaching a TTS provider or the device speaker.
+    private class SilentSpeech : SentenceSpeechEngine {
+        override suspend fun awaitReady() = true
+        override fun start(text: String, rate: Float, locale: Locale, finished: (Boolean) -> Unit): Boolean {
+            finished(true)
+            return true
+        }
+        override fun stop() = Unit
+        override fun close() = Unit
+    }
+
     @After fun cleanOnlyThisUuidFixture() {
         if (mounted) {
             compose.runOnIdle { host.value = null }
@@ -113,12 +124,11 @@ class ProductionPatternSpeakingModuleTransitionTest {
             check(directory.name == "pattern-transition-$runId")
             check(!directory.exists() || directory.deleteRecursively())
         }
+        context.assertMicrophonePermissionUnchanged()
     }
 
     @Test(timeout = 180_000)
     fun twoFocusPatternsReadRespondAndSkipThenWritingRestoresThroughANewGraph() {
-        assertEquals("Host must preserve/restore permission externally; no test-side grant",
-            PackageManager.PERMISSION_GRANTED, ContextCompat.checkSelfPermission(base, Manifest.permission.RECORD_AUDIO))
         val runtime = session()
         awaitIo { seedAcceptedFixedFacts(runtime) }
         val before = awaitIo { allRows() }
@@ -126,11 +136,15 @@ class ProductionPatternSpeakingModuleTransitionTest {
         compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         compose.activityRule.scenario.onActivity { configureFocusedLearningWindow(it.window) }
         host.value = firstGraph
-        compose.setContent { RlTheme { RlPaperBackground {
+        compose.setContent { CompositionLocalProvider(
+            LocalContext provides context,
+            LocalActivityResultRegistryOwner provides context,
+            LocalSentenceSpeakerFactory provides { _, allowed -> AndroidSentenceSpeaker(SilentSpeech(), allowed) },
+        ) { RlTheme { RlPaperBackground {
             host.value?.let { current -> key(current) {
                 HomeProductionFlow(current, initialRoute = HomeDiaryRoute.IncompleteLearning())
             } }
-        } } }
+        } } } }
         mounted = true
         openUnfinished()
 
@@ -146,13 +160,18 @@ class ProductionPatternSpeakingModuleTransitionTest {
                 compose.onNodeWithText(example.zh).performScrollTo().assertIsDisplayed()
             }
             compose.onNodeWithText(base.getString(R.string.pattern_speaking_start_responses)).assertIsNotEnabled()
-            // Playback quality is outside this fixture. Mute using the actual page action.
-            click(R.string.learning_mute)
-            repeat(2) { index ->
-                val readButton = compose.onAllNodesWithText(base.getString(R.string.pattern_speaking_read_once)).onFirst()
+            // Playback may already have ended. Never start another prompt before recording.
+            if (compose.onAllNodesWithText("停止播放").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithText("停止播放").assertIsEnabled().performClick()
+            }
+            waitText(base.getString(R.string.learning_pronounce))
+            focus.examples.forEachIndexed { index, example ->
+                val readButton = compose.onNode(hasText(base.getString(R.string.pattern_speaking_read_once)) and
+                    hasAnyAncestor(hasTestTag("pattern-reading-example-${example.id}")))
                 readButton.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
-                waitText(base.getString(R.string.pattern_speaking_response_finished))
-                click(R.string.pattern_speaking_response_finished, scroll = true)
+                waitText(base.getString(R.string.read_speak_manual_finished))
+                compose.onNodeWithText(base.getString(R.string.pattern_speaking_response_finished)).assertDoesNotExist()
+                click(R.string.read_speak_manual_finished, scroll = true)
                 val reading = awaitProgress(runtime, focus.id, "LR-07") { it["example.$index.read"] == "true" }
                 assertEquals(focus.examples[index].id, reading["example.$index.id"])
                 assertEquals("READING", reading["stage"])
@@ -164,8 +183,7 @@ class ProductionPatternSpeakingModuleTransitionTest {
                 if (index == 0) compose.onNodeWithText(base.getString(R.string.pattern_speaking_start_responses)).assertIsNotEnabled()
             }
             click(R.string.pattern_speaking_start_responses)
-            waitTag("pattern-speaking-scene-progress")
-            compose.onNodeWithTag("pattern-speaking-scene-progress").assertTextEquals("场景 1 / 2")
+            assertResponseProgress(1)
             val responded = focus.examples.first()
             compose.onNodeWithText(responded.prompt).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(responded.en).performScrollTo().assertIsDisplayed()
@@ -181,11 +199,11 @@ class ProductionPatternSpeakingModuleTransitionTest {
             click(R.string.pattern_speaking_next_scene)
             awaitProgress(runtime, focus.id, "LR-07") { it["responseIndex"] == "1" && it["responseCompleted"] == "false" }
             val skipped = focus.examples.last()
-            compose.onNodeWithTag("pattern-speaking-scene-progress").assertTextEquals("场景 2 / 2")
+            assertResponseProgress(2)
             compose.onNodeWithText(skipped.prompt).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(skipped.en).performScrollTo().assertIsDisplayed()
             val beforeSkip = synchronized(requests) { requests.size }
-            click(R.string.pattern_speaking_skip_scene)
+            compose.onNodeWithText("跳过本步").assertIsDisplayed().assertIsEnabled().performClick()
             val complete = awaitProgress(runtime, focus.id, "LR-07") { it["completed"] == "true" }
             assertEquals(focus.targetId, complete["pattern.0.id"])
             assertEquals(focus.id, complete["pattern.0.source"])
@@ -205,6 +223,11 @@ class ProductionPatternSpeakingModuleTransitionTest {
             assertFalse("Completed feedback releases temporary synthetic bytes", synchronized(attemptFiles) { attemptFiles.any(File::exists) })
         }
 
+        waitText("阶段小结")
+        val phaseStrip = hasAnyAncestor(hasTestTag("tutor-pane"))
+        compose.onNode(phaseStrip and hasText("开口表达"), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(phaseStrip and hasText("已结束"), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("进入完整书写").assertIsDisplayed().assertIsEnabled().performClick()
         assertWritingInitialPage()
         val writing = awaitProgress(runtime, "s1", "LR-08") { it["phase"] == "AUDIBLE_SINGLE" }
         assertEquals("0", writing["sentenceIndex"])
@@ -219,8 +242,12 @@ class ProductionPatternSpeakingModuleTransitionTest {
         val completedProgress = focuses.associate { it.id to awaitProgress(runtime, it.id, "LR-07") { saved -> saved["completed"] == "true" } }
         val after = awaitIo { allRows() }
         val allowedWrites = setOf("learning_module_progress", "learning_checkpoints")
+        // Skipping the last scene in each focus marks this chapter once, with no new repetitions.
+        assertTrue(before.getValue("chapter_study_plans").isEmpty())
+        val expected = before + ("chapter_study_plans" to
+            listOf(listOf(account, chapterId, chapterModules.joinToString(","), "1", "0", "")))
         assertEquals("Visible-target practice cannot write formal results, state, streak, obligation or source changes",
-            before.filterKeys { it !in allowedWrites }, after.filterKeys { it !in allowedWrites })
+            expected.filterKeys { it !in allowedWrites }, after.filterKeys { it !in allowedWrites })
 
         compose.runOnIdle { host.value = null }
         compose.waitForIdle()
@@ -389,6 +416,12 @@ class ProductionPatternSpeakingModuleTransitionTest {
             assertEquals(2, requireNotNull(target.sourceSpan).startUtf16)
             assertEquals(focus.evidenceEnd, requireNotNull(target.sourceSpan).endUtf16)
         }
+    }
+    private fun assertResponseProgress(index: Int) {
+        val label = "具体回应  |  $index / 2"
+        waitText(label)
+        compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("pattern-speaking-scene-progress")))
+            .performScrollTo().assertIsDisplayed()
     }
     private fun assertWritingInitialPage() {
         waitTag("complete-writing-workspace")

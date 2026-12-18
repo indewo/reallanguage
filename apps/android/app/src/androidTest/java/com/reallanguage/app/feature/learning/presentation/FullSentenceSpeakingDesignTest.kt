@@ -24,9 +24,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Both labels must be visible in the same badge. The progress in the header is unrelated. */
+/** The illustration and the resident tutor share this stage. Ignore the unrelated header progress. */
 internal fun fullSpeakingAttempt(mode: String, round: Int) =
-    hasTestTag("full-sentence-attempt") and hasAnyDescendant(hasText(mode)) and
+    hasTestTag("full-sentence-attempt-module") and hasAnyDescendant(hasText(mode)) and
         hasAnyDescendant(hasText("$round / 5"))
 
 internal fun saveSpeakingSnapshot(name: String, capture: () -> Bitmap) {

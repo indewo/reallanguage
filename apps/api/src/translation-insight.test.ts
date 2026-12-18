@@ -153,6 +153,44 @@ describe("contextual translation insight", () => {
     expect(result).toMatchObject({ patternEn: "Can you pick me up [时间]?" });
   });
 
+  it("asks for a complete repair of the failed grammar fields without echoing invalid values", async () => {
+    const ask = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...structure,
+        usageZh: "untrusted response",
+        replies: [{ textEn: "Yes.", textZh: "untrusted response" }],
+      })
+      .mockResolvedValueOnce(structure);
+    expect(await generateInsight(grammar, ask)).toMatchObject({
+      usageZh: structure.usageZh,
+      replies: structure.replies,
+    });
+    expect(ask).toHaveBeenCalledTimes(2);
+    const repair = ask.mock.calls[1]?.[0].correction;
+    expect(repair).toContain("usageZh");
+    expect(repair).toContain("replies");
+    expect(repair).not.toContain("untrusted response");
+    expect(translationGrammarInstructions).toContain("input.correction");
+  });
+
+  it("requests a new variation instead of accepting a copy or changing the source", async () => {
+    const ask = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...structure,
+        variations: [{ ...context, textEn: context.textEn.toUpperCase() }],
+      })
+      .mockResolvedValueOnce(structure);
+    expect(await generateInsight(grammar, ask)).toMatchObject({
+      variations: structure.variations,
+    });
+    expect(ask).toHaveBeenLastCalledWith({
+      ...grammar,
+      correction: expect.stringContaining("variation"),
+    });
+  });
+
   it("asks for the single word's own grammatical category inside a phrase", async () => {
     const ask = vi
       .fn()
@@ -241,8 +279,9 @@ describe("translation insight route", () => {
   const headers = { authorization: "Bearer valid", "x-request-id": "test" };
   const payload = { ...phrase, commandId: "selection-1" };
   let app: NestFastifyApplication;
+  const errorLogger = vi.fn();
   beforeEach(async () => {
-    app = await createHttpApp(TestModule);
+    app = await createHttpApp(TestModule, { errorLogger });
     execute.mockResolvedValue({ status: "PASSED" });
   });
   afterEach(async () => {
@@ -291,6 +330,36 @@ describe("translation insight route", () => {
       }),
     );
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("logs only a safe failure category after one repair and preserves the public 502 response", async () => {
+    const ask = vi.fn().mockResolvedValue({
+      ...structure,
+      replies: [{ textEn: "Yes.", textZh: "untrusted response" }],
+    });
+    generate.mockImplementationOnce(() => generateInsight(grammar, ask));
+    const result = await app.inject({
+      ...route,
+      headers,
+      payload: { ...grammar, commandId: "grammar-1" },
+    });
+    expect(result.statusCode).toBe(502);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(result.json().error).toMatchObject({
+      code: "AI_OUTPUT_BUSINESS_INVALID",
+      details: {},
+      retryable: true,
+    });
+    expect(result.body).not.toContain("replies");
+    expect(errorLogger).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorMessage: "Translation insight rejected (GRAMMAR/replies)",
+      }),
+    );
+    const log = JSON.stringify(errorLogger.mock.calls);
+    expect(log).not.toContain("untrusted response");
+    expect(log).not.toContain(context.textEn);
+    expect(log).not.toContain(context.textZh);
   });
 
   it("binds the result to the selection and separates safety and generation replay keys", async () => {

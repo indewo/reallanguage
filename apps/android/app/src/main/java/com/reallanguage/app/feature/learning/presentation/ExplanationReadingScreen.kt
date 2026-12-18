@@ -53,6 +53,7 @@ fun ExplanationReadingScreen(
     targetAssessment: @Composable (String) -> Unit,
 ) {
     var confirmRegeneration by remember(state.selectedExpression?.expressionId) { mutableStateOf(false) }
+    ExerciseTutor(state.tutorHint(confirmRegeneration))
     if (confirmRegeneration) com.reallanguage.app.core.designsystem.RlEditorialDialog(
         title = "重新获取词语解释？", onDismissRequest = { confirmRegeneration = false },
         body = { Text("将重新生成当前词语的讲解，产生新的 AI 调用费用；原结果会保留。", color = RlColor.Ink, fontFamily = EditorialFont.Serif) },
@@ -64,17 +65,22 @@ fun ExplanationReadingScreen(
     StudySheet(
         title = stringResource(R.string.explanation_reading_title),
         onBack = { onAction(ExplanationReadingAction.BackRequested) },
+        tutorBesideTask = true,
         footer = { ExplanationControls(state, onAction) },
     ) {
         val compact = maxWidth < 590.dp || maxHeight < 185.dp
+        val guided = LocalTutor.current != null
         FamiliarBilingualContent(sentence, english = { modifier ->
             ExplanationSentence(sentence.textEn, state, activeId, compact, modifier, onAction)
         }) {
-            val topicWidth = maxWidth * .43f
+            val topicWidth = maxWidth * if (guided && compact) .375f else .43f
             val gap = maxWidth * if (compact) .024f else .034f
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 key(sentence.sentenceId, activeId) {
-                    ExplanationCard(state, activeId, Modifier.width(topicWidth).fillMaxHeight(), targetAssessment)
+                    // With no expression to assess, give the whole page to the sentence explanation.
+                    if (!guided || state.cardSubject() != null) {
+                        ExplanationCard(state, activeId, Modifier.width(topicWidth).fillMaxHeight(), targetAssessment)
+                    }
                     ExplanationText(state, compact, Modifier.weight(1f).fillMaxHeight(), onAction) {
                         confirmRegeneration = true
                     }
@@ -168,6 +174,7 @@ private fun ExplanationCard(
     targetAssessment: @Composable (String) -> Unit,
 ) {
     val subject = state.cardSubject()
+    val guided = LocalTutor.current != null
     val phrase = subject?.display ?: stringResource(R.string.explanation_reading_title)
     val meaning = subject?.meaningZh?.takeIf { it.isNotBlank() }
         ?: if (activeId != null && state.loading) "正在获取当前词语解释…"
@@ -178,9 +185,10 @@ private fun ExplanationCard(
         Image(painterResource(R.drawable.rl_torn_blue), null,
             Modifier.matchParentSize().graphicsLayer { scaleX = 1.01f; scaleY = 1.14f },
             contentScale = ContentScale.FillBounds)
-        val assessmentHeight = maxHeight * .48f
+        val assessmentHeight = if (guided) maxOf(40.dp, maxHeight * .4f).coerceAtMost(maxHeight * .55f)
+            else maxHeight * .48f
         Column(
-            Modifier.fillMaxSize().padding(horizontal = if (compact) 10.dp else 14.dp,
+            Modifier.fillMaxSize().padding(horizontal = if (guided && compact) 7.dp else if (compact) 10.dp else 14.dp,
                 vertical = if (compact) 4.dp else 8.dp).testTag("explanation_expression_card_content"),
             verticalArrangement = Arrangement.Center,
         ) {
@@ -216,6 +224,7 @@ private fun ExplanationText(
     val scroll = rememberScrollState()
     val overflow by remember { derivedStateOf { scroll.maxValue > 0 } }
     val details = state.selectedExpression
+    val guided = LocalTutor.current != null
     val bodyStyle = MaterialTheme.typography.bodyMedium.copy(
         color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Medium, letterSpacing = 0.sp,
         fontSize = if (compact) 13.sp else 14.sp, lineHeight = if (compact) 20.sp else 23.sp,
@@ -267,7 +276,7 @@ private fun ExplanationText(
                         Text(example.textEn, style = bodyStyle.copy(fontFamily = RlFont.Brand))
                         Text(example.textZh, style = bodyStyle, color = RlColor.TextSecondary)
                     } else Text("此份讲解未包含例句。", style = bodyStyle, color = RlColor.TextSecondary)
-                    details.expressionHintZh?.let { ExpressionUsageHint(it) }
+                    details.expressionHintZh?.let { ExpressionUsageHint(it, stacked = guided && compact) }
                     if (state.regeneratingExplanation) Text("正在重新获取，当前仍显示上次结果。", color = RlColor.TextSecondary, fontFamily = EditorialFont.Serif)
                     if (state.loadingFailed) Text("未取得新的解释，当前仍为上次结果。", color = RlColor.Error, fontFamily = EditorialFont.Serif)
                     if (state.canRegenerateExplanation) TextButton(
@@ -298,7 +307,16 @@ private fun ExplanationText(
 }
 
 @Composable
-internal fun ExpressionUsageHint(text: String) {
+internal fun ExpressionUsageHint(text: String, stacked: Boolean = false) {
+    if (stacked) {
+        Text(stringResource(R.string.expression_usage_hint), color = RlColor.Ink,
+            fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 18.sp)
+        Surface(Modifier.fillMaxWidth(), color = RlColor.Secondary, shape = RlShape.Small) {
+            Text(text, Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = RlColor.OnSecondary,
+                fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RlSpace.Space12),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Text(stringResource(R.string.expression_usage_hint), Modifier.width(82.dp), color = RlColor.Ink,
@@ -343,4 +361,18 @@ private fun ExplanationControls(
         onClick = { onAction(ExplanationReadingAction.UnderstoodRequested) },
         modifier = Modifier.testTag("explanation_understood"), primary = true,
     )
+}
+
+internal fun ExplanationReadingUiState.tutorHint(confirmRegeneration: Boolean = false): ExerciseHint = when {
+    confirmRegeneration -> waitingHint("先看看要不要重新获取讲解。")
+    audioPlaying && voiceEnabled -> listeningHint("听听这些词怎么读。")
+    loading || regeneratingExplanation -> waitingHint("正在准备讲解。")
+    progressFailed -> encouragement("进度没能同步，点重试。")
+    loadingFailed && activeExpressionId != null && selectedExpression == null ->
+        encouragement("再点一下这个词，重新看讲解。")
+    loadingFailed -> encouragement("讲解暂时没更新，可以先看原句。")
+    audioFailed -> encouragement("发音没播出来，可以先看文字。")
+    selectedExpression != null -> ExerciseHint("把这个表达放回原句，试着自己读读。")
+    expressions.isNotEmpty() -> ExerciseHint("点点划线的词，看看在这里怎么用。")
+    else -> ExerciseHint("读懂了就点「我理解了」。")
 }

@@ -72,6 +72,7 @@ fun FullSentenceSpeakingScreen(
     var pendingHelp by remember(state.currentFocusSentenceId, state.attemptIndex, state.submitting, state.recording) {
         mutableStateOf<FullSentenceSpeakingAction?>(null)
     }
+    ExerciseTutor(state.tutorHint(confirmHelp = pendingHelp != null))
     val requestHelp: (FullSentenceSpeakingAction) -> Unit = { action ->
         if (state.isIndependentRetelling && !state.assisted) pendingHelp = action else onAction(action)
     }
@@ -108,7 +109,8 @@ fun FullSentenceSpeakingScreen(
     LearningPage {
         val narrow = maxWidth < 560.dp
         val compact = maxHeight < 340.dp || long || LocalDensity.current.fontScale > 1.25f
-        val stack = narrow && maxHeight > 370.dp
+        val guided = LocalTutor.current != null
+        val stack = !guided && narrow && maxHeight > 370.dp
         val unit = (maxWidth / 100f).coerceIn(6.dp, 11.dp)
         val mode = when (state.trainingMode) {
             SpeakingTrainingMode.BILINGUAL_FOLLOW -> "中英跟读"
@@ -145,7 +147,7 @@ fun FullSentenceSpeakingScreen(
                     }
                 } else {
                     Row(panels, verticalAlignment = Alignment.CenterVertically) {
-                        RetellStage(mode, round, Modifier.fillMaxHeight().fillMaxWidth(if (compact && long) .2f else if (compact) .23f else .3f)
+                        RetellStage(mode, round, Modifier.fillMaxHeight().fillMaxWidth(if (guided) TutorFraction else if (compact && long) .2f else if (compact) .23f else .3f)
                             .padding(end = unit))
                         VerticalDivider(Modifier.fillMaxHeight(.77f), color = RlColor.Border.copy(alpha = .56f))
                         body(Modifier.fillMaxHeight().weight(1f).padding(start = unit * if (compact) 2.4f else 4f))
@@ -618,4 +620,30 @@ private fun ReadingFeedbackEvidence.label() = when (this) {
     ReadingFeedbackEvidence.AUDIO -> "原音依据"
     ReadingFeedbackEvidence.TRANSCRIPT -> "识别文本"
     ReadingFeedbackEvidence.GENERAL -> "练习建议"
+}
+
+internal fun FullSentenceSpeakingUiState.tutorHint(confirmHelp: Boolean = false): ExerciseHint = when {
+    recording -> listeningHint("说完这句，点「录完了」。")
+    submitting -> waitingHint("稍等一下。")
+    answerPlaybackActive -> listeningHint("听听整句话的节奏。")
+    confirmHelp -> waitingHint("看过或听过原句，这轮只作练习。")
+    progressFailed || decisionSaveFailed -> encouragement("进度没能同步，请再试一次。")
+    technicalRetryPending -> encouragement("录音还在，点重试继续检查。")
+    technicalRetryBlocked || needsNewRecording -> encouragement("这段录音没法用，请重新录一遍。")
+    practiceCompared -> ExerciseHint("对照原句，看看哪儿说得不一样。")
+    finalDecision == SpeakingEvaluationDecision.INCONCLUSIVE -> encouragement("这次没法判断，点重试。")
+    finalDecision == SpeakingEvaluationDecision.PASS && !assisted -> praise("自己说出来了，真棒！")
+    finalDecision != null && assisted -> ExerciseHint("这轮只作练习，可以再说一遍。")
+    finalDecision == SpeakingEvaluationDecision.FAIL -> encouragement("看看反馈，补上没说清的地方。")
+    editingTranscript && transcript.isBlank() -> ExerciseHint("先补全转写，或者重新录音。")
+    editingTranscript && lowConfidenceSegments.isNotEmpty() -> ExerciseHint("核对一下没听清的词，再确认。")
+    editingTranscript -> ExerciseHint("看看转写和你说的一不一样。")
+    trainingCanContinue && feedbackDetails.isNotEmpty() -> encouragement("看看这次的建议，再继续练。")
+    trainingCanContinue -> ExerciseHint("看完反馈，点「继续」。")
+    captureFailed -> encouragement("这次没录好，重新录一遍吧。")
+    answerPlaybackFailed -> encouragement("示范没播出来，也可以直接开口。")
+    translationExpanded -> ExerciseHint("看完英文，收起来再试着复述。")
+    isIndependentRetelling -> ExerciseHint("看中文，用英文复述。", TutorPose.Listen)
+    trainingMode == SpeakingTrainingMode.BILINGUAL_FOLLOW -> ExerciseHint("先看懂这句话，再跟着读。")
+    else -> ExerciseHint("看着英文，把整句连起来读。", TutorPose.Rest)
 }

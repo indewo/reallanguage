@@ -29,6 +29,14 @@ import com.reallanguage.app.feature.review.domain.ReviewSourceType
 
 @Composable
 fun TodayReviewScreen(state: TodayReviewUiState, onAction: (TodayReviewAction) -> Unit) {
+    val focusCount = state.currentChapter?.focusSentenceCount
+    ExerciseTutor(when {
+        state.loading -> waitingHint("正在找今天要回顾的句子。")
+        state.loadFailed -> encouragement("回顾列表没打开，点「重试」。")
+        focusCount != null -> ExerciseHint("这章的重点句，你还记得吗？", TutorPose.Wave)
+        state.deferredByDailyLimit -> ExerciseHint("剩下的句子留到下个回顾日。")
+        else -> ExerciseHint("今天没有要回顾的句子，可以返回首页。")
+    })
     LearningPage {
         Column(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {

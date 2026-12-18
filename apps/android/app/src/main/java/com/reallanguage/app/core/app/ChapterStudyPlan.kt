@@ -21,6 +21,8 @@ import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.EditorialFont
 import com.reallanguage.app.core.designsystem.RlColor
 import com.reallanguage.app.feature.learning.presentation.LearningAction
+import com.reallanguage.app.feature.learning.presentation.TutorCue
+import com.reallanguage.app.feature.learning.presentation.TutorPose
 import com.reallanguage.app.core.session.SessionRuntime
 import com.reallanguage.app.feature.formation.data.FormationDatabase
 import com.reallanguage.app.feature.learning.domain.FixedLearningChapter
@@ -119,6 +121,14 @@ internal fun StudyMilestoneScreen(milestone: StudyMilestone, onContinue: () -> U
     onLater: (() -> Unit)? = null) {
     val next = milestone.destination as? HomeDiaryRoute.ResumeLearning
     val phase = chapterStudyPhase(milestone.module)
+    TutorCue(
+        text = when {
+            next != null -> "接下来练「${chapterModuleLabels.getValue(next.moduleId)}」。"
+            milestone.fullPlan -> "辛苦了！一起看看本章结果吧。"
+            else -> "点「查看本章结果」，看看这次练了什么。"
+        },
+        pose = if (milestone.fullPlan && next == null) TutorPose.Praise else TutorPose.Encourage,
+    )
     val message = if (next == null) {
         if (milestone.fullPlan) "一章练下来了，辛苦了！" else "练到这里，辛苦了！"
     } else "继续加油！"
@@ -133,7 +143,7 @@ internal fun StudyMilestoneScreen(milestone: StudyMilestone, onContinue: () -> U
             else -> R.drawable.rl_practice_book
         }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            StudyIllustration(art, phase.label, Modifier.fillMaxHeight().fillMaxWidth(.28f).padding(end = 14.dp),
+            StudyIllustration(art, phase.label, Modifier.fillMaxHeight().fillMaxWidth(.35f).padding(end = 10.dp),
                 if (next == null) null else "已结束")
             VerticalDivider(Modifier.fillMaxHeight(.82f), color = RlColor.Border.copy(alpha = .55f))
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 26.dp).verticalScroll(rememberScrollState()),

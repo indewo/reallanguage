@@ -93,29 +93,62 @@ export function suggestedExpressions(textEn: string, raw: unknown) {
   return suggestions;
 }
 
-export class InvalidTranslationInsightError extends Error {}
+// Only fixed field names and instructions may reach a repair prompt or a log.
+// Validation errors can otherwise contain arbitrary model output.
+const grammarChecks = {
+  titleZh: "Use a Chinese title in titleZh (1–48 characters).",
+  patternEn: "Keep English words in patternEn, with short Chinese placeholders in brackets (up to 240 characters).",
+  usageZh: "Write usageZh in Chinese on one line (1–260 characters).",
+  parts: "Return 1–12 parts. Each needs an original English excerpt, a short Chinese roleZh and a Chinese textZh explanation. Keep punctuation attached to words.",
+  variations: "Give two new complete English variations with Chinese translations. Use only textEn and textZh in each pair.",
+  replies: "Use [] if replies do not apply. Otherwise give two complete English replies with Chinese translations, each with only textEn and textZh.",
+};
+type InsightFailure =
+  | keyof typeof grammarChecks
+  | "shape"
+  | "sourceCoverage"
+  | "repeatedSource"
+  | "term"
+  | "partOfSpeech";
+
+export class InvalidTranslationInsightError extends Error {
+  constructor(message: string, readonly reason: InsightFailure = "shape") {
+    super(message);
+  }
+}
 
 export function validateInsight(
   input: InsightInput,
   raw: unknown,
 ): TranslationInsightResult {
   const parsed = translationInsightResultSchema.safeParse(raw);
+  if (!parsed.success && input.kind === "GRAMMAR") {
+    const fields = Object.keys(grammarChecks).filter((field) =>
+      parsed.error.issues.some((issue) => issue.path[0] === field),
+    ) as (keyof typeof grammarChecks)[];
+    if (fields.length)
+      throw new InvalidTranslationInsightError(
+        fields.map((field) => grammarChecks[field]).join(" "),
+        fields[0],
+      );
+  }
   if (!parsed.success || parsed.data.kind !== input.kind)
     throw new InvalidTranslationInsightError(
-      "Invalid translation insight fields",
+      "Return one JSON object with exactly the required fields and no extra keys.",
     );
   const result = parsed.data;
   const source = comparableSentence(input.textEn);
   if (result.kind === "GRAMMAR") {
     const joined = result.parts.map((part) => part.textEn).join(" ");
-    if (
-      comparableSentence(joined) !== source ||
-      result.variations.some(
-        (pair) => comparableSentence(pair.textEn) === source,
-      )
-    )
+    if (comparableSentence(joined) !== source)
       throw new InvalidTranslationInsightError(
-        "Parts must cover the original words in order and variations must be new",
+        "Concatenate the parts in order and verify that every word of textEn occurs exactly as written. Do not expand contractions, rewrite numbers, skip or duplicate words.",
+        "sourceCoverage",
+      );
+    if (result.variations.some((pair) => comparableSentence(pair.textEn) === source))
+      throw new InvalidTranslationInsightError(
+        "Each variation must change at least one word of the original. Changing punctuation or capitalization alone does not count.",
+        "repeatedSource",
       );
   } else if (
     input.kind === "GRAMMAR" ||
@@ -124,6 +157,7 @@ export function validateInsight(
   ) {
     throw new InvalidTranslationInsightError(
       "Use the selected term with a new example",
+      "term",
     );
   }
   return result;
@@ -148,6 +182,7 @@ export const translationTermInstructions = (singleWord: boolean) =>
   ].join(" ");
 export const translationGrammarInstructions = [
   rules,
+  "If input.correction is present, regenerate the complete object and check the specified fields before returning it. Keep titleZh within 48 characters, patternEn within 240, usageZh and each Chinese explanation or translation within 260. Use English only in textEn fields, Chinese in textZh and roleZh.",
   "Analyze the whole supplied utterance. titleZh is a brief natural description of its communicative use. patternEn is a reusable English pattern with short Chinese placeholders like [动作] for replaceable slots, retaining real English function words. usageZh explains when and how to use it in one or two short sentences.",
   "Assign roles by syntax, not by semantic category. Check subject-verb agreement in declarative word order before labelling any question. In a yes/no question separate the finite verb and the subject that follows it. Be linking a subject to a description or identity is 系动词 even when inverted, whereas be forming a progressive or passive is 助动词. Give complements and optional time/place modifiers separate parts in short sentences. A time, location, or quantity can be the subject itself. Only call it an adverbial when it modifies a clause with another subject. Do not invent an explicit subject in a fragment or imperative.",
   "parts: split textEn into 1–12 meaningful, contiguous grammatical chunks in order. Copy ALL words exactly once including contractions, numbers and proper nouns. Keep punctuation with its phrase. Each part has textEn, roleZh (a short, accurate Chinese grammatical role), textZh (what it contributes to this specific sentence in plain Chinese, not just a gloss), and slotZh. Explain the actual structure and any important verb forms. Use larger chunks for a long sentence.",
@@ -172,6 +207,7 @@ export async function generateInsight(
     )
       throw new InvalidTranslationInsightError(
         "Use the SINGLE selected word's own part of speech and IPA. The phrase belongs in meaningZh and collocations only.",
+        "partOfSpeech",
       );
     if (input.kind === "GRAMMAR" && Array.isArray(data.parts)) {
       // Anchor slots to the original word boundaries. A model-summarized
@@ -190,6 +226,7 @@ export async function generateInsight(
         )
           throw new InvalidTranslationInsightError(
             "Each grammatical part needs its own roleZh and explanation in Chinese",
+            "parts",
           );
         const start = tokens[position];
         position += words(part.textEn).length;

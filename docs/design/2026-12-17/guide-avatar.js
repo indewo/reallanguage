@@ -442,7 +442,7 @@ function createGuide(canvas, {
     const retry=cue==='hint'||cue==='wrong'
     const listen=api.listening||(!api.speaking&&['listen','say','scene'].includes(cue))
     const phase=calm.matches?0:age
-    const settled=phase>4.95&&!api.listening
+    const settled=cue==='rest'||(phase>4.95&&!api.listening)
     let target
     if(settled)target='rest'
     else if(listen)target='ear'
@@ -457,28 +457,31 @@ function createGuide(canvas, {
     }
     const {point,wave,ear:hear,approve,palm}=weights
     const active=calm.matches?0:1
-    const pulse=sin(2.115*t)*active
+    // Optional pose samples for the native motion library. The browser demo retains
+    // its continuous clock and the same articulated model.
+    const sample=api.sample
+    const pulse=sample?.breath ?? sin(2.115*t)*active
     const nod=sin(age*7.5)*Math.exp(-age*.81)*active
     const focus=point*.253+hear*.14+palm*.124
     body.position.y=-1.65+.032*pulse+.055*approve*nod
     body.position.x=-.14+.06*wave-.112*hear+.098*point
     body.rotation.z=.025*wave+.039*hear-.041*point+.008*pulse
     body.rotation.y=.111*point-.094*hear+.042*pulse
-    head.rotation.y=focus+.017*pulse+(retry ? .154*nod : 0)
-    head.rotation.x=-.027+.071*hear+.019*pulse+(pleased ? .137*nod : 0)
-    head.rotation.z=wave*.094+hear*.162-.135*palm+.031*pulse-.048*approve
+    head.rotation.y=focus+.017*pulse+(retry ? .154*nod : 0)+(sample?.turn??0)
+    head.rotation.x=-.027+.071*hear+.019*pulse+(pleased ? .137*nod : 0)+(sample?.nod??0)
+    head.rotation.z=wave*.094+hear*.162-.135*palm+.031*pulse-.048*approve+(sample?.tilt??0)
     fringe.rotation.z=.02*pulse+.047*nod
     bob.rotation.z=-.016*pulse-.022*nod
     scarf.rotation.z=.034*pulse-.065*nod
     const happyBlink=pleased?abs(phase-.45)*6.4:1
     const blink=calm.matches?1:min(1,abs(t%3.83-1.54)*8.8,abs(t%7.66-2.07)*11.3,happyBlink)
     for(const {draw,brow,s} of eyes){
-      draw(blink,approve,.034*point+.012*hear+.006*sin(t*1.96)*active,.005*pulse)
+      draw(sample?.eyes??blink,approve,sample?.gaze??(.034*point+.012*hear+.006*sin(t*1.96)*active),.005*pulse)
       brow.position.y=.228+.046*hear+.016*wave+.012*approve
       brow.rotation.z=(retry ? -.14*s : 0)+s*.045*pulse
     }
     open=ease(open,api.level,27)
-    say(open,.15+.26*wave+.68*approve+.088*palm)
+    say(sample?.mouth??open,sample?.smile??(.15+.26*wave+.68*approve+.088*palm))
     cloud.position.x=-1.91+.35*sin(t*.311)*active
     sprig.rotation.z=.047*sin(t*1.88)*active
     sun.scale.setScalar(.373+.011*pulse)

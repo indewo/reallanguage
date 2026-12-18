@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -38,6 +39,8 @@ fun ReadWriteCorrectionScreen(
     onAction: (ReadWriteCorrectionAction) -> Unit,
 ) {
     val points = remember { mutableStateListOf<Offset?>() }
+    val hasInk = remember { derivedStateOf { points.isNotEmpty() } }
+    ExerciseTutor(state.tutorHint(hasInk.value))
     ChapterWritingFrame(state.chapter, state.currentFocusSentenceId, stageTitle = "读写订正",
         workspaceMinHeight = 220.dp,
         renderWorkspacePaper = false,
@@ -100,4 +103,13 @@ fun ReadWriteCorrectionScreen(
             }
         }
     }
+}
+
+internal fun ReadWriteCorrectionUiState.tutorHint(hasInk: Boolean): ExerciseHint = when {
+    saving -> waitingHint("正在同步订正进度。")
+    audioLooping -> listeningHint("听着原句，留意刚才没听清的地方。")
+    saveFailed -> encouragement("订正没保存，再点「我已写完」。")
+    hasInk -> waitingHint("写完后，点「我已写完」。")
+    audioFailed -> encouragement("可以先对照上面的英文抄写。")
+    else -> ExerciseHint("对照原句，把整句再写一遍。")
 }
