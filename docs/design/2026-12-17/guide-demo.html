@@ -42,7 +42,7 @@ aside{position:relative;display:flex;flex-direction:column;justify-content:cente
 #teacher:after{content:'';position:absolute;inset:0;pointer-events:none;background:var(--paper) center/130% 130%;mix-blend-mode:multiply;opacity:.28}
 #avatar{position:absolute;inset:0;width:100%;height:100%;filter:saturate(.81);mask-image:linear-gradient(#000 97%,#000a)}
 .profile{margin-top:-.19em;z-index:1;gap:.65em}
-.name{background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_torn_blue.png") center/100% 100% no-repeat;color:white;padding:.44em 1.36em;font-weight:650;letter-spacing:.08em}
+.name,.name:hover{border:0;min-height:2.55em;gap:.4em;background:url("../../../apps/android/app/src/main/res/drawable-nodpi/rl_torn_blue.png") center/100% 100% no-repeat;color:white;padding:.44em .78em;font-weight:650;letter-spacing:.08em}
 #say{font-size:.99em;line-height:1.65;max-width:18em;text-align:center;margin:.45em auto 0;min-height:3.3em}
 #lesson{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding-left:2.45em;min-width:0}
 #cue{font-weight:650;color:var(--leaf);font-size:1.08em;margin-bottom:.62em}
@@ -61,6 +61,7 @@ mark{background:linear-gradient(transparent 52%,#e7c67870 52% 91%,transparent 91
 #status{font-size:.84em;color:var(--leaf)}
 #art{width:93%;height:12em;object-fit:contain}
 #mute,#again{min-height:2.55em;padding:.38em;color:var(--blue)}
+.name svg{width:.98em;height:.98em}.name:disabled{cursor:default}.name:disabled svg{display:none}
 .talking #again{color:var(--rust);background:#eedfc9}
 .arrive{animation:enter .3s ease-out}
 @keyframes enter{from{opacity:.2;transform:translateY(6px)}}
@@ -103,7 +104,7 @@ footer .actions{width:100%;justify-content:flex-end}#progress{font-size:.72em}
 <canvas id="avatar" role="img" aria-label="小禾会转身指向练习、侧耳倾听、点头回应"></canvas>
 <span id="no3d" hidden>当前浏览器未启用 3D，可继续听讲解。</span>
 </div>
-<div class="profile" id="profile"><span class="name">小禾</span><button id="again" title="重听引导" aria-label="重听引导"></button><button id="mute"></button></div>
+<div class="profile" id="profile"><button id="look" class="name" type="button" title="切换为盘发造型" aria-label="小禾，切换为盘发造型">小禾<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4"/></svg></button><button id="again" title="重听引导" aria-label="重听引导"></button><button id="mute"></button></div>
 <p id="say" aria-live="polite"></p>
 </aside>
 <article id="lesson">
@@ -119,6 +120,19 @@ const $=id=>document.getElementById(id);
 let coach;
 try{coach=createGuide($('avatar'))}
 catch{$('avatar').hidden=true;$('no3d').hidden=false}
+const lookButton=$('look');
+lookButton.disabled=!coach;
+if(!coach){
+ lookButton.title='';
+ lookButton.setAttribute('aria-label','小禾');
+}
+let tied=false;
+lookButton.onclick=()=>{
+ tied=!tied;
+ coach.setLook(tied?'bun':'bob');
+ lookButton.title=tied?'切换为齐肩发造型':'切换为盘发造型';
+ lookButton.setAttribute('aria-label','小禾，'+lookButton.title);
+};
 const icons={
  back:'M20 12H4m7-7-7 7 7 7',
  sound:'M3 9h4l5-4v14l-5-4H3zm13-1q4 4 0 8m3-11q7 7 0 14',
