@@ -16,12 +16,14 @@ export class QwenSentenceSynthesis {
   async synthesize(text: string): Promise<SynthesizedSentence> {
     if (!text.trim() || [...text].length > 600) throw new Error("Unsupported synthesis text length");
     if (!this.apiKey.trim()) throw new Error("Missing synthesis credentials");
-    // One whole utterance; no per-word splitting or automatic provider replay.
+    // Normalize in-word apostrophes only for speech. Keep the original request for metering
+    // and replay, and preserve surrounding quotes and phrase boundaries in one utterance.
+    const spokenText = text.replace(/(?<=\p{Script=Latin})’(?=\p{Script=Latin})/gu, "'");
     const response = await this.fetcher("https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation", {
       method: "POST",
       headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(45_000),
-      body: JSON.stringify({ model: "qwen3-tts-flash", input: { text, voice: "Cherry", language_type: "English" } }),
+      body: JSON.stringify({ model: "qwen3-tts-flash", input: { text: spokenText, voice: "Jennifer", language_type: "English" } }),
     });
     if (!response.ok) throw new Error(`Sentence synthesis failed (${response.status})`);
     const value = await response.json() as {

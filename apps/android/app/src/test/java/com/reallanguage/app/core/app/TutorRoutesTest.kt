@@ -64,11 +64,30 @@ class TutorRoutesTest {
             HomeDiaryRoute.SafetyHandlingLoading("case", source), HomeDiaryRoute.ReviewPending(SourceType.DIARY),
             HomeDiaryRoute.SafetyHandling(SafetyCaseDetails("case", input, "说明", input, emptyList())),
             HomeDiaryRoute.ChapterFormation(source, emptyList(), emptyList()),
-            HomeDiaryRoute.EnglishGeneration(source, emptyList(), emptyList(), emptyList()),
-            HomeDiaryRoute.SceneGeneration(session), HomeDiaryRoute.ResumeLearning("chapter", "LR-07", "s"),
-            HomeDiaryRoute.LearningTargets(source, emptyList(), emptyList(), emptyMap()),
+            HomeDiaryRoute.ResumeLearning("chapter", "LR-07", "s"),
             HomeDiaryRoute.ChapterAbandonConfirmation(chapter.chapterId, HomeDiaryRoute.Home),
         ).forEach { assertNull(it.javaClass.simpleName, tutorRoute(it)) }
+    }
+
+    @Test fun scenarioPreparationUsesTheLearningSheetAndWaitsSilently() {
+        listOf(
+            HomeDiaryRoute.EnglishGeneration(source, emptyList(), emptyList(), emptyList()),
+            HomeDiaryRoute.SceneGeneration(session),
+            HomeDiaryRoute.LearningTargets(source, emptyList(), emptyList(), emptyMap()),
+        ).forEach {
+            assertTrue(it.usesPreparationSheet())
+            assertTrue(cue(it).quiet)
+        }
+        listOf(
+            HomeDiaryRoute.SceneHome(), HomeDiaryRoute.SceneDirectDescription(source),
+            HomeDiaryRoute.SceneTypeSelection(start), HomeDiaryRoute.SceneQuestions(start, session.contentType),
+            HomeDiaryRoute.SceneChineseReview(session, SceneGeneratedDraft("draft", session.contentType, emptyList())),
+            HomeDiaryRoute.Bilingual(source, CaptureOrigin.AI_SCENE, SourceContentShape.DIALOGUE, "operation",
+                emptyList(), HomeDiaryRoute.SceneHome()),
+            HomeDiaryRoute.FocusSelection(source, emptyList()), targets,
+            HomeDiaryRoute.EnglishConfirmation(source, emptyList(), emptyList()),
+            HomeDiaryRoute.FinalFix(source, emptyList(), emptyList(), emptyMap(), emptyList(), emptySet()),
+        ).forEach { assertTrue(it.javaClass.simpleName, it.usesPreparationSheet()) }
     }
 
     @Test fun materialsAndPlanningHaveCuesWithoutReadingTheUsersTextBack() {

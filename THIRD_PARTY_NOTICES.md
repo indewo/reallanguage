@@ -2,8 +2,8 @@
 
 ## Android Open Source Project icons
 
-RealLanguage includes selected Android Open Source Project vector drawable icons,
-including the Material `arrow_forward` icon.
+Earlier versions of RealLanguage included the Material `arrow_forward` vector
+drawable from the Android Open Source Project.
 
 - Copyright © 2018 The Android Open Source Project
 - License: Apache License 2.0

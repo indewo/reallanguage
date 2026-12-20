@@ -2,10 +2,6 @@ package com.reallanguage.app.feature.scene.presentation
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import android.content.pm.ActivityInfo
-import android.content.res.Configuration
-import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -22,7 +18,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.scene.domain.SceneContentType
 import com.reallanguage.app.feature.scene.domain.SceneDraftUnit
 import com.reallanguage.app.feature.scene.domain.SceneQuestionSession
@@ -30,13 +25,12 @@ import com.reallanguage.app.feature.scene.domain.SceneSpeaker
 import com.reallanguage.app.feature.scene.domain.SceneStart
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
-import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.io.FileOutputStream
 
-class SceneChineseReviewScreenTest {
-    @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
+class SceneChineseReviewScreenTest : SceneSheetTest() {
+    private val composeRule get() = compose
 
     @Test fun rendersSeparatedReviewWorkspaceAndRealActions() {
         val actions = mutableListOf<SceneChineseReviewAction>()
@@ -44,7 +38,7 @@ class SceneChineseReviewScreenTest {
             SceneStart.DirectDescription("项目延期"), SceneContentType.DIALOGUE, emptyList(), operationId = "op",
         )
         composeRule.setContent {
-            RlTheme {
+            SceneTestSheet {
                 SceneChineseReviewScreen(
                     SceneChineseReviewUiState(
                         session,
@@ -58,20 +52,20 @@ class SceneChineseReviewScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("scene-review-header").assertIsDisplayed()
+        composeRule.onNodeWithTag("learning-page-heading").assertIsDisplayed()
         composeRule.onNodeWithTag("scene-review-context").assertIsDisplayed()
         composeRule.onNodeWithTag("scene-review-editor").assertIsDisplayed()
         composeRule.onAllNodesWithText("\u91cd\u65b0\u751f\u6210\u548c\u5b9e\u9645\u8c03\u7528 AI \u7684\u5ba1\u6838\u4f1a\u6309\u5b9e\u9645\u4f7f\u7528\u8ba1\u8d39\uff0c\u4e0d\u5f39\u51fa\u5355\u6b21\u786e\u8ba4\u3002")
             .assertCountEquals(0)
 
-        val returnBounds = composeRule.onNodeWithTag("scene-review-return").getUnclippedBoundsInRoot()
+        val returnBounds = composeRule.onNodeWithTag("editorial-page-back").getUnclippedBoundsInRoot()
         val regenerateBounds = composeRule.onNodeWithTag("scene-review-regenerate").getUnclippedBoundsInRoot()
         val confirmBounds = composeRule.onNodeWithTag("scene-review-confirm").getUnclippedBoundsInRoot()
-        listOf(regenerateBounds, confirmBounds).forEach { bounds ->
-            assertEquals("All review actions must share one height", (returnBounds.bottom - returnBounds.top).value, (bounds.bottom - bounds.top).value, 1f)
-            assertEquals("All review actions must share one width", (returnBounds.right - returnBounds.left).value, (bounds.right - bounds.left).value, 1f)
-            assertEquals("All review actions must align on the same row", returnBounds.top.value, bounds.top.value, 1f)
-        }
+        assertTrue("Back belongs in the shared header above the paper",
+            returnBounds.bottom < composeRule.onNodeWithTag("scene-review-editor").getUnclippedBoundsInRoot().top)
+        assertEquals("Actions align in the footer", confirmBounds.top.value, regenerateBounds.top.value, 1f)
+        assertEquals("Actions share one height", confirmBounds.bottom.value, regenerateBounds.bottom.value, 1f)
+        assertTrue("Primary and secondary actions are visibly separate", regenerateBounds.right < confirmBounds.left)
 
         val firstTurn = composeRule.onNodeWithTag("scene-review-unit-u1").getUnclippedBoundsInRoot()
         val secondTurn = composeRule.onNodeWithTag("scene-review-unit-u2").getUnclippedBoundsInRoot()
@@ -80,7 +74,7 @@ class SceneChineseReviewScreenTest {
             secondTurn.top.value - firstTurn.bottom.value <= 16f,
         )
         composeRule.onNodeWithTag("scene-review-confirm").performClick()
-        composeRule.onNodeWithTag("scene-review-return").performClick()
+        composeRule.onNodeWithTag("editorial-page-back").performClick()
         composeRule.onNodeWithTag("scene-review-regenerate").performClick()
 
         assertTrue(actions.contains(SceneChineseReviewAction.ConfirmRequested))
@@ -94,7 +88,7 @@ class SceneChineseReviewScreenTest {
         )
         lateinit var textState: MutableState<String>
         composeRule.setContent {
-            RlTheme {
+            SceneTestSheet {
                 textState = remember { mutableStateOf("短句。") }
                 var text by textState
                 SceneChineseReviewScreen(
@@ -152,19 +146,12 @@ class SceneChineseReviewScreenTest {
     }
 
     @Test fun capturesCompleteDialogueCardsForVisualQa() {
-        composeRule.activityRule.scenario.onActivity {
-            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            com.reallanguage.app.core.app.configureFocusedLearningWindow(it.window)
-        }
-        composeRule.waitUntil(5_000) {
-            composeRule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        }
         val session = SceneQuestionSession(
             SceneStart.DirectDescription("手机没电后联系等待的朋友"), SceneContentType.DIALOGUE,
             emptyList(), operationId = "visual-qa",
         )
         composeRule.setContent {
-            RlTheme {
+            SceneTestSheet {
                 SceneChineseReviewScreen(
                     SceneChineseReviewUiState(
                         session,
@@ -180,7 +167,7 @@ class SceneChineseReviewScreenTest {
             }
         }
         composeRule.onNodeWithTag("scene-review-unit-u1").assertIsDisplayed()
-        composeRule.onNodeWithTag("scene-review-portrait-poster").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutor-pane").assertIsDisplayed()
         composeRule.onAllNodesWithText("对话").assertCountEquals(1)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         FileOutputStream(File(context.cacheDir, "scene-review-qa.png")).use {

@@ -13,6 +13,9 @@ import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.capture.domain.BilingualParagraph
 import com.reallanguage.app.feature.capture.domain.BilingualSentence
 import com.reallanguage.app.feature.capture.presentation.BilingualPassagesScreen
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -29,17 +32,23 @@ class BilingualPassagesDeviceTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("realNativeSpeech") == "true")
         val sentence = BilingualSentence("speaker", "I can send you the draft tomorrow morning.", "我明天早上把初稿发给你。")
         compose.setContent {
-            RlTheme { BilingualPassagesScreen(listOf(BilingualParagraph(sentence.textZh, sentence.textEn, listOf(sentence))),
-                emptySet(), {}, {}, {}) }
+            RlTheme {
+                TutorHost("speaker", ExerciseHint("挑一到三句你最想学会说的话。"), integrated = true) {
+                    BilingualPassagesScreen(listOf(BilingualParagraph(sentence.textZh, sentence.textEn, listOf(sentence))),
+                        emptySet(), {}, {}, {})
+                }
+            }
         }
         repeat(2) {
             compose.onNodeWithTag("bilingual_play_speaker").performClick()
             compose.waitUntil(3_000) {
                 compose.onAllNodes(hasStateDescription("正在朗读")).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("tutor-voice").assertDoesNotExist()
             compose.waitUntil(15_000) {
                 compose.onAllNodes(hasStateDescription("可朗读")).fetchSemanticsNodes().isNotEmpty()
             }
+            compose.onNodeWithTag("tutor-voice").assertIsDisplayed()
             compose.onNodeWithText("暂时无法朗读，请检查设备的英语语音。").assertDoesNotExist()
         }
         compose.onNodeWithText("已选 0/3").assertIsDisplayed()
@@ -57,15 +66,21 @@ class BilingualPassagesDeviceTest {
         compose.setContent {
             var selected by remember { mutableStateOf(emptySet<String>()) }
             RlTheme {
-                BilingualPassagesScreen(paragraphs + more, selected,
-                    onSelect = { selected = if (it in selected) selected - it else selected + it },
-                    onBack = {}, onContinue = { continued = selected })
+                TutorHost("bilingual", ExerciseHint("挑一到三句你最想学会说的话。"), integrated = true) {
+                    BilingualPassagesScreen(paragraphs + more, selected,
+                        onSelect = { selected = if (it in selected) selected - it else selected + it },
+                        onBack = {}, onContinue = { continued = selected })
+                }
             }
         }
         val grid = compose.onNodeWithTag("bilingual_scroll")
+        val tutor = compose.onNodeWithTag("tutor-pane").fetchSemanticsNode().boundsInRoot
+        val scrollArea = grid.fetchSemanticsNode().boundsInRoot
+        assertTrue(tutor.right <= scrollArea.left)
         compose.onNodeWithTag("bilingual_continue").assertIsNotEnabled()
         compose.onNodeWithText("中文段落").assertDoesNotExist()
         compose.onNodeWithText("英文段落").assertDoesNotExist()
+        compose.onNodeWithText(paragraphs.first().textZh).assertIsDisplayed()
         compose.onNodeWithText(intro).assertIsDisplayed()
         for (id in listOf("a0", "a1", "a2")) {
             grid.performScrollToNode(hasTestTag("bilingual_sentence_$id"))
@@ -82,6 +97,7 @@ class BilingualPassagesDeviceTest {
         compose.onNodeWithText("已选 3/3").assertIsDisplayed()
         compose.onNodeWithTag("bilingual_continue").performClick()
         assertEquals(setOf("a0", "a2", "s6-0"), continued)
+        assertEquals(tutor, compose.onNodeWithTag("tutor-pane").fetchSemanticsNode().boundsInRoot)
         grid.performScrollToNode(hasTestTag("bilingual_sentence_a0"))
         if (InstrumentationRegistry.getArguments().getString("captureProof") == "true") {
             val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()

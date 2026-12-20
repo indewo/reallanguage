@@ -128,7 +128,8 @@ const endingArt = "rl_v73_review_boundary_books";
 const milestoneKey = step => `encourage-${step}`;
 function milestoneView(title, asset, olive = false) {
   const clauses = title.split(/(?<=，)/).map(clause => `<span>${clause}</span>`).join("");
-  return `<article class="milestone"><div class="milestone-copy"><h2 tabindex="-1">${clauses}</h2></div><div class="milestone-art ${olive ? "olive" : ""}"><img src="${art}${asset}.png" alt=""></div></article>`;
+  const folder = asset === "rl_v73_scene_type_dialogue" ? "./" : art;
+  return `<article class="milestone"><div class="milestone-copy"><h2 tabindex="-1">${clauses}</h2></div><div class="milestone-art ${olive ? "olive" : ""}"><img src="${folder}${asset}.png" alt=""></div></article>`;
 }
 const pages = {
   entry: p(null, "共同学习", "", "开始学习", [], false),

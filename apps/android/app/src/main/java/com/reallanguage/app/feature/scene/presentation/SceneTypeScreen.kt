@@ -1,78 +1,62 @@
 package com.reallanguage.app.feature.scene.presentation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reallanguage.app.R
-import com.reallanguage.app.core.designsystem.*
-import com.reallanguage.app.feature.formation.presentation.EditorialHeader
+import com.reallanguage.app.core.designsystem.EditorialFont
+import com.reallanguage.app.core.designsystem.RlColor
+import com.reallanguage.app.feature.learning.presentation.SheetAction
 import com.reallanguage.app.feature.scene.domain.SceneContentType
-import com.reallanguage.app.feature.scene.domain.SceneStart
 
 @Composable
 fun SceneTypeScreen(state: SceneTypeUiState, onAction: (SceneTypeAction) -> Unit) {
-    BackHandler { onAction(SceneTypeAction.BackRequested) }
-    val sceneLabel = when (val start = state.start) {
-        is SceneStart.DirectDescription -> start.description
-        is SceneStart.Recommendation -> start.recommendation.shortTopicZh
-        is SceneStart.Template -> start.template.titleZh
-    }
-    RlPaperBackground {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 6.dp)) {
-            val fontScale = LocalDensity.current.fontScale
-            val stacked = maxWidth < 650.dp || fontScale > 1.35f
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                EditorialHeader(stringResource(R.string.scene_type_title), subtitle = stringResource(R.string.scene_type_explanation),
-                    onBack = { onAction(SceneTypeAction.BackRequested) }, modifier = Modifier.testTag("scene-type-header"))
-                Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 580.dp)) {
-                    Image(painterResource(R.drawable.rl_torn_terracotta), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
-                    Text(stringResource(R.string.scene_type_selected, sceneLabel),
-                        Modifier.padding(horizontal = 22.dp, vertical = 8.dp), color = Color.White,
-                        fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
-                }
-                if (stacked) {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                        SceneTypeCard(true, state.selectedType == SceneContentType.DIALOGUE,
-                            { onAction(SceneTypeAction.TypeSelected(SceneContentType.DIALOGUE)) }, Modifier.fillMaxWidth().height(300.dp * fontScale))
-                        SceneTypeCard(false, state.selectedType == SceneContentType.ARTICLE,
-                            { onAction(SceneTypeAction.TypeSelected(SceneContentType.ARTICLE)) }, Modifier.fillMaxWidth().height(300.dp * fontScale))
+    val back = { onAction(SceneTypeAction.BackRequested) }
+    BackHandler(onBack = back)
+    SceneEditorialFrame(stringResource(R.string.scene_type_title), back, footer = {
+        SheetAction(stringResource(R.string.scene_type_continue), { onAction(SceneTypeAction.ContinueRequested) },
+            Modifier.testTag("scene-type-continue"), enabled = state.selectedType != null, primary = true)
+    }) {
+        val stacked = maxWidth < 338.dp * LocalDensity.current.fontScale
+        val choices = listOf(SceneContentType.DIALOGUE, SceneContentType.ARTICLE)
+        SceneScroll {
+            SceneTopic("场景", state.start.displayTopic())
+            Spacer(Modifier.height(3.dp))
+            if (stacked) {
+                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    choices.forEach { type ->
+                        SceneTypeCard(type, state.selectedType == type, Modifier.fillMaxWidth(), true) {
+                            onAction(SceneTypeAction.TypeSelected(type))
+                        }
                     }
-                } else Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                    SceneTypeCard(true, state.selectedType == SceneContentType.DIALOGUE,
-                        { onAction(SceneTypeAction.TypeSelected(SceneContentType.DIALOGUE)) }, Modifier.weight(1f).fillMaxHeight())
-                    SceneTypeCard(false, state.selectedType == SceneContentType.ARTICLE,
-                        { onAction(SceneTypeAction.TypeSelected(SceneContentType.ARTICLE)) }, Modifier.weight(1f).fillMaxHeight())
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    if (!stacked) Spacer(Modifier.weight(1.2f))
-                    com.reallanguage.app.core.designsystem.EditorialBackAction(onClick = { onAction(SceneTypeAction.BackRequested) }, Modifier.weight(1f), label = stringResource(R.string.scene_type_back))
-                    RlPrimaryButton(stringResource(R.string.scene_type_continue), state.selectedType != null,
-                        { onAction(SceneTypeAction.ContinueRequested) }, Modifier.weight(1.1f).testTag("scene-type-continue"),
-                        containerColor = RlColor.ActionVivid)
+            } else {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    choices.forEach { type ->
+                        SceneTypeCard(type, state.selectedType == type, Modifier.weight(1f).fillMaxHeight(), false) {
+                            onAction(SceneTypeAction.TypeSelected(type))
+                        }
+                    }
                 }
             }
         }
@@ -80,29 +64,28 @@ fun SceneTypeScreen(state: SceneTypeUiState, onAction: (SceneTypeAction) -> Unit
 }
 
 @Composable
-private fun SceneTypeCard(dialogue: Boolean, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val ink = if (dialogue) Color.White else RlColor.Secondary
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-      val artworkRatio = if (dialogue) 1462f / 1076f else 1463f / 1075f
-      val artworkWidth = minOf(maxWidth, maxHeight * artworkRatio)
-      BoxWithConstraints(Modifier.width(artworkWidth).height(artworkWidth / artworkRatio)
-          .clickable(onClick = onClick).testTag(if (dialogue) "scene-type-dialogue" else "scene-type-article")) {
-        Image(painterResource(if (dialogue) R.drawable.rl_v73_scene_type_dialogue else R.drawable.rl_v73_scene_type_article),
-            null, Modifier.matchParentSize().testTag("scene-type-option-illustration"), contentScale = ContentScale.FillBounds)
-        Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = maxHeight * .14f),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(if (dialogue) R.string.scene_type_dialogue else R.string.scene_type_article), color = ink,
-                modifier = Modifier.testTag(if (dialogue) "scene-type-dialogue-title" else "scene-type-article-title"),
-                fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp)
-            Text(if (dialogue) "练习真实来回交流" else "练习完整叙述一段经历", color = RlColor.NoteAccent,
-                modifier = Modifier.testTag(if (dialogue) "scene-type-dialogue-summary" else "scene-type-article-summary"),
-                fontFamily = com.reallanguage.app.core.designsystem.EditorialFont.Serif, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+private fun SceneTypeCard(type: SceneContentType, selected: Boolean, modifier: Modifier, compact: Boolean, onClick: () -> Unit) {
+    val dialogue = type == SceneContentType.DIALOGUE
+    val tag = if (dialogue) "scene-type-dialogue" else "scene-type-article"
+    val shape = RoundedCornerShape(8.dp)
+    val tint = if (selected) RlColor.Secondary else RlColor.BorderStrong
+    Column(modifier.testTag(tag).clip(shape)
+        .background(RlColor.Secondary.copy(alpha = if (selected) .13f else .035f))
+        .border(if (selected) 1.5.dp else 1.dp, tint, shape)
+        .selectable(selected, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 13.dp, vertical = if (compact) 8.dp else 17.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 12.dp, Alignment.CenterVertically)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Icon(if (dialogue) Icons.Outlined.Forum else Icons.Outlined.Description, null,
+                Modifier.size(23.dp), tint = if (dialogue) RlColor.Secondary else RlColor.ActionVivid)
+            Text(stringResource(if (dialogue) R.string.scene_type_dialogue else R.string.scene_type_article),
+                Modifier.weight(1f).testTag("$tag-title"), color = RlColor.Ink, fontFamily = EditorialFont.Serif,
+                fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 26.sp)
+            Icon(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
+                Modifier.size(21.dp), tint = tint)
         }
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 26.dp).size(32.dp)
-            .background(if (selected) RlColor.ActionVivid else Color.Transparent, CircleShape)
-            .border(2.dp, if (selected) Color.White else RlColor.Secondary, CircleShape), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Outlined.Check, "已选择", tint = Color.White, modifier = Modifier.size(25.dp))
-        }
-      }
+        Text(if (dialogue) "练习一问一答" else "练习讲述一段经历", Modifier.testTag("$tag-summary"),
+            color = RlColor.TextSecondary, fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 21.sp)
     }
 }

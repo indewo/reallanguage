@@ -6,13 +6,20 @@ const artifact = () => ({ request_id: "provider-request", output: { finish_reaso
 } }, usage: { characters: 24 } });
 
 describe("whole sentence synthesis", () => {
-  it("sends exact punctuation and contractions once and keeps provider expiry", async () => {
+  it.each([
+    ["reservation", "reservation"],
+    ["I'd like to learn English—mainly for school.", "I'd like to learn English—mainly for school."],
+    ["I’ll check. She said, ‘You’re sure?’", "I'll check. She said, ‘You're sure?’"],
+    ["That’s my parents’ rock’n’roll collection!", "That's my parents’ rock'n'roll collection!"],
+  ])("synthesizes %s as a single English utterance and preserves phrasing", async (text, spokenText) => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(artifact())));
-    const result = await new QwenSentenceSynthesis("isolated-key", fetcher, () => 100).synthesize("I'd like to learn English—mainly for school.");
+    const result = await new QwenSentenceSynthesis("isolated-key", fetcher, () => 100).synthesize(text);
     expect(fetcher).toHaveBeenCalledTimes(1);
     const body = JSON.parse(fetcher.mock.calls[0]![1].body);
-    expect(body.input.text).toBe("I'd like to learn English—mainly for school.");
-    expect(body.input.language_type).toBe("English");
+    expect(body).toEqual({
+      model: "qwen3-tts-flash",
+      input: { text: spokenText, voice: "Jennifer", language_type: "English" },
+    });
     expect(result.expiresAtSeconds).toBe(200);
     expect(result).not.toHaveProperty("wordTimings");
   });

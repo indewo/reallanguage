@@ -8,6 +8,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.reallanguage.app.core.app.configureFocusedLearningWindow
 import com.reallanguage.app.core.designsystem.RlTheme
+import com.reallanguage.app.feature.learning.presentation.TutorHost
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
 import com.reallanguage.app.feature.formation.domain.LearningTargetExtractionStage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -25,7 +27,7 @@ class LearningTargetLoadingScreenTest {
         compose.waitUntil(5_000) { compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
         val state = mutableStateOf(LearningTargetLoadingUiState(processing = true))
         val actions = mutableListOf<LearningTargetLoadingAction>()
-        compose.setContent { RlTheme { LearningTargetLoadingScreen(state.value, actions::add) } }
+        compose.setContent { RlTheme { TutorHost(1, ExerciseHint("整理", quiet = true), integrated = true) { LearningTargetLoadingScreen(state.value, actions::add) } } }
         compose.onNodeWithText("已完成").assertDoesNotExist()
         compose.onNodeWithTag("target-loading-spinner").assertIsDisplayed()
         LearningTargetExtractionStage.entries.forEachIndexed { index, stage ->

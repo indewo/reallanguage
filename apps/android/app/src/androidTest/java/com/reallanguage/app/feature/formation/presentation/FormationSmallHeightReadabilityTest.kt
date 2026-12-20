@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.reallanguage.app.core.designsystem.RlTheme
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
 import com.reallanguage.app.feature.formation.domain.EnglishCandidate
 import com.reallanguage.app.feature.formation.domain.EnglishChapterDraft
 import com.reallanguage.app.feature.formation.domain.EnglishSentenceDraft
@@ -88,12 +90,13 @@ class FormationSmallHeightReadabilityTest {
         assertTrue("The actual outer list must offer a usable visible drag region", startY - endY > 80f)
         page.performTouchInput { swipe(Offset(gutterX, startY), Offset(gutterX, endY), durationMillis = 400) }
         composeRule.waitForIdle()
-        assertReadableLine("Target 1-6")
-        // Reach the card in the outer list before scrolling its own finite paper.
-        // Text.performScrollTo operates only on its nearest scroll ancestor.
+        val moved = composeRule.onNodeWithTag("learning_target_target-1-1").getUnclippedBoundsInRoot()
+        assertTrue("A gesture in the gutter scrolls the choices", moved.top.value * 2 < firstCard.top - 12f)
+        val footer = composeRule.onNodeWithTag("learning_targets_footer").fetchSemanticsNode().boundsInRoot
         composeRule.onNodeWithTag("learning_target_target-1-6").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Target 1-6", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         assertReadableLine("Target 1-6")
+        assertEquals(footer, composeRule.onNodeWithTag("learning_targets_footer").fetchSemanticsNode().boundsInRoot)
         composeRule.onNodeWithText("继续").assertIsDisplayed().performClick()
         composeRule.runOnIdle {
             assertEquals(1, viewModel.uiState.value.focusSentenceIndex)
@@ -121,19 +124,17 @@ class FormationSmallHeightReadabilityTest {
             ), actions::add)
         }
         assertGlyphLayout("选择学习目标")
-        assertGlyphLayout("句子会继续学习，下面的词义与句式可以按需选择。")
+        assertGlyphLayout("已选 6 / 6")
         listOf(english, chinese).forEach { text ->
             assertGlyphLayout(text)
             val node = composeRule.onNodeWithText(text)
-            // At the baseline these are already visible, independently scrollable
-            // Text nodes (not descendants of another scroll container).
-            if (node.fetchSemanticsNode().boundsInRoot.height <= 0f) node.performScrollTo()
+            node.performScrollTo()
             assertReadableLine(text)
         }
         composeRule.onNodeWithTag("learning_target_t6").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Target 6", useUnmergedTree = true).performScrollTo()
         assertReadableLine("Target 6")
-        composeRule.onNodeWithText("学习目标生成失败").performScrollTo()
+        composeRule.onNodeWithText("学习目标生成失败").assertIsDisplayed()
         assertReadableLine("学习目标生成失败")
         listOf("全部取消", "返回", "继续").forEach {
             assertGlyphLayout(it)
@@ -156,17 +157,17 @@ class FormationSmallHeightReadabilityTest {
                 mapOf("u1" to "e1"), targets, fixFailed = true,
             ), actions::add)
         }
-        assertGlyphLayout("固定后，学习将只使用下面确认的内容与目标。")
+        assertGlyphLayout("1 个重点句  ·  1 个章节")
         listOf(english, chinese, "Target 12").forEach { text ->
             assertGlyphLayout(text)
             composeRule.onNodeWithText(text).performScrollTo()
             assertReadableLine(text)
         }
-        val failure = "未能完整固定，本次没有生成任何正式章节，请重试。"
+        val failure = "未能完成确认，本次没有生成任何正式章节，请重试。"
         assertGlyphLayout(failure)
         composeRule.onNodeWithText(failure).performScrollTo().assertIsDisplayed()
         assertReadableLine(failure)
-        listOf("返回修改", "确认并固定").forEach { text ->
+        listOf("返回修改", "确认学习目标").forEach { text ->
             // The confirm title has the same text; select its actual action below instead.
             if (text == "返回修改") {
                 assertGlyphLayout(text)
@@ -202,10 +203,9 @@ class FormationSmallHeightReadabilityTest {
         val layout = assertGlyphLayout(text)
         val node = composeRule.onNodeWithText(text, useUnmergedTree = true)
         val visible = node.fetchSemanticsNode().boundsInRoot
-        val unclipped = node.getUnclippedBoundsInRoot()
-        val originY = unclipped.top.value * 2f
+        val originY = node.fetchSemanticsNode().layoutInfo.coordinates.localToRoot(Offset.Zero).y
         assertTrue("[$text] must expose at least one complete line, not merely a sliver: " +
-            "visible=$visible, unclipped=$unclipped, lines=${layout.lineCount}",
+            "visible=$visible, originY=$originY, lines=${layout.lineCount}",
             visible.width > 0 && (0 until layout.lineCount).any { line ->
                 originY + layout.getLineTop(line) >= visible.top - 1f &&
                     originY + layout.getLineBottom(line) <= visible.bottom + 1f
@@ -216,7 +216,9 @@ class FormationSmallHeightReadabilityTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
                 RlTheme {
-                    Box(Modifier.requiredSize(850.dp, height).testTag("formation-small-height-viewport")) { content() }
+                    Box(Modifier.requiredSize(850.dp, height).testTag("formation-small-height-viewport")) {
+                        TutorHost("formation", ExerciseHint("看看右边的内容。"), integrated = true) { content() }
+                    }
                 }
             }
         }

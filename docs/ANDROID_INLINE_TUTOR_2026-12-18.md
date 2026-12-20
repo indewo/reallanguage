@@ -1,5 +1,7 @@
 # 小禾随页带练与公网复验
 
+> 2026-12-20 更新。场景准备页面、中文引导、英文示范和最终包复验见[从 AI 设定场景到开始学习](ANDROID_SCENE_TO_LESSON_2026-12-20.md)。下文保留 12 月 18 日版本的实测记录。
+
 2026-12-18，分支 `codex/android-feedback-fixes-20261116`。改造前的 Git 基线是 [53da858](https://github.com/indewo/reallanguage/commit/53da8583dd09146142c284147841dc9b8a0e358c)，已推送附注标签 [archive/pre-digital-guide-20261218](https://github.com/indewo/reallanguage/tree/archive/pre-digital-guide-20261218)。归档指向已提交版本，不包括工作区已有的 Gradle 和部署草稿。
 
 ## 手机验证与修改清单

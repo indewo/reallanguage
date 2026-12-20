@@ -551,7 +551,7 @@ class ProductionAppGraph(
         val engine = com.reallanguage.app.feature.learning.data.RemoteSentenceSpeechEngine(load = { text, regenerate ->
             check(current())
             val digest = java.security.MessageDigest.getInstance("SHA-256")
-                .digest("$owner:en-US:Cherry:v1:$text".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+                .digest("$owner:en-US:Jennifer:v2:$text".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
             val originalCommand = "sentence-audio-$digest"
             val generation = revisions.request(digest, regenerate)
             val retry = generation > 0
@@ -2140,7 +2140,7 @@ internal fun HomeProductionFlow(
         destination = milestone ?: displayedRoute,
         fallback = guide?.let { ExerciseHint(it.text, it.pose, it.quiet) },
         covered = connectionIncident != null || showLearningExit || reviewExitTarget != null || pendingBilingual != null,
-        integrated = milestone != null || when (displayedRoute) {
+        integrated = milestone != null || displayedRoute.usesPreparationSheet() || when (displayedRoute) {
             is HomeDiaryRoute.ReviewAbilityExecution -> displayedRoute.ability.module != ReviewAbilityModule.PATTERN_SPEAKING
             is HomeDiaryRoute.ChapterLearning, is HomeDiaryRoute.ChapterSelection,
             is HomeDiaryRoute.ChapterExplanation, is HomeDiaryRoute.ExplanationReading,
@@ -2383,12 +2383,14 @@ internal fun HomeProductionFlow(
                 else -> HomeDiaryRoute.SceneHome(start)
             } },
         ) }
-        is HomeDiaryRoute.SceneQuestions -> if (sceneOwnerActive) CompositionLocalProvider(LocalViewModelStoreOwner provides sceneFlowStore) { SceneQuestionsRoute(
+        // The formation gate can display the outgoing page for one frame after abandonment.
+        // Mounting its questions in the new store would immediately request another draft.
+        is HomeDiaryRoute.SceneQuestions -> if (sceneOwnerActive && route == current) CompositionLocalProvider(LocalViewModelStoreOwner provides sceneFlowStore) { SceneQuestionsRoute(
             graph = graph,
             route = current,
             homeRequestId = matchingReminderHomeRequest?.requestId,
             onHomeRequestHandled = onReminderHomeConsumed,
-            onGeneration = { openSceneGeneration(it) },
+            onGeneration = { if (route == current) openSceneGeneration(it) },
             onBack = { route = HomeDiaryRoute.SceneTypeSelection(current.start) },
             onHome = {
                 if (graph.isSessionOwnerCurrent(sceneOwner)) {
@@ -2411,7 +2413,7 @@ internal fun HomeProductionFlow(
                     session.start, session.contentType, session.operationId, session.answers)
             },
         ) }
-        is HomeDiaryRoute.SceneChineseReview -> if (sceneOwnerActive) SceneChineseReviewRoute(
+        is HomeDiaryRoute.SceneChineseReview -> if (sceneOwnerActive && pendingBilingual == null) SceneChineseReviewRoute(
             graph = graph,
             route = current,
             onSafety = { source, confirmedDraft ->
@@ -2845,7 +2847,7 @@ internal fun HomeProductionFlow(
         is HomeDiaryRoute.ChapterAbandonConfirmation -> Unit
     }
         pendingBilingual?.let { request ->
-            CapturePreparationEntry(request, generate = {
+            CapturePreparationEntry(request, showSheet = request.visibleRoute is HomeDiaryRoute.SceneChineseReview, generate = {
                 val op = request.operation
                 graph.capturePassages(op.entryId, op.text, CaptureOrigin.valueOf(op.sourceType.name),
                     op.contentShape, op.sourceReturnRoute ?: HomeDiaryRoute.Home)

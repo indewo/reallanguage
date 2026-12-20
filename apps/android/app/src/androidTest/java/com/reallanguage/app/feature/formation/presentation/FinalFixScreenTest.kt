@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import com.reallanguage.app.core.designsystem.RlTheme
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
 import com.reallanguage.app.feature.formation.domain.EnglishCandidate
 import com.reallanguage.app.feature.formation.domain.EnglishChapterDraft
 import com.reallanguage.app.feature.formation.domain.EnglishSentenceDraft
@@ -91,14 +93,16 @@ class FinalFixScreenTest {
     }
 
     @Test
-    fun wideDocumentsMatchReferenceInsets() {
+    fun wideDocumentsSharePaperWithCoachAndLeaveFooterClear() {
         composeRule.setContent {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(2f, 1f),
             ) {
                 RlTheme {
                     Box(Modifier.requiredSize(923.dp, 426.dp)) {
-                        FinalFixScreen(FinalFixUiState(emptyList(), emptyMap(), emptyList()), {})
+                        TutorHost("fix", ExerciseHint("再看一眼。"), integrated = true) {
+                            FinalFixScreen(FinalFixUiState(emptyList(), emptyMap(), emptyList()), {})
+                        }
                     }
                 }
             }
@@ -106,10 +110,14 @@ class FinalFixScreenTest {
         val summary = composeRule.onNodeWithTag("final_fix_summary").fetchSemanticsNode().boundsInRoot
         val left = composeRule.onNodeWithTag("final_fix_sentences").fetchSemanticsNode().boundsInRoot
         val right = composeRule.onNodeWithTag("final_fix_targets").fetchSemanticsNode().boundsInRoot
-        val root = composeRule.onNodeWithTag("final_fix_page").fetchSemanticsNode().boundsInRoot
-        assertTrue("Paper starts near 16% of reference width", (left.left - root.left) / root.width in .15f.. .18f)
-        assertTrue("Two documents end near 81% of reference width", (right.right - root.left) / root.width in .79f.. .83f)
-        assertTrue("Compact summary leaves more height for documents", (summary.top - root.top) / root.height in .18f.. .23f)
+        val sheet = composeRule.onNodeWithTag("learning-context-paper").fetchSemanticsNode().boundsInRoot
+        val coach = composeRule.onNodeWithTag("tutor-pane").fetchSemanticsNode().boundsInRoot
+        val footer = composeRule.onNodeWithTag("final_fix_confirm").fetchSemanticsNode().boundsInRoot
+        assertTrue("All three columns must fit side by side on the same paper",
+            coach.left > sheet.left && coach.right < left.left && left.right < right.left && right.right < sheet.right)
+        assertTrue("Summary is above both lists", summary.top >= sheet.top && summary.bottom <= minOf(left.top, right.top))
+        assertTrue("Full-height lists leave the footer clear", left.height > sheet.height * .6f &&
+            left.bottom <= sheet.bottom && right.bottom <= sheet.bottom && sheet.bottom <= footer.top)
     }
 
     @Test
@@ -126,6 +134,7 @@ class FinalFixScreenTest {
         composeRule.setContent {
             RlTheme { Box(Modifier.size(850.dp, 350.dp)) { FinalFixScreen(state, {}) } }
         }
+        composeRule.onNodeWithText("未能完成确认，本次没有生成任何正式章节，请重试。").assertIsDisplayed()
         composeRule.onNodeWithText("这是第 10 句，确认内容必须能够完整查看。").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("final_fix_confirm").assertIsDisplayed().performClick()
         composeRule.onAllNodesWithText("不会再弹出第二次确认。").assertCountEquals(0)
@@ -182,7 +191,7 @@ class FinalFixScreenTest {
             ),
         )
         composeRule.setContent { RlTheme { FinalFixScreen(state, actions::add) } }
-        composeRule.onAllNodesWithText("确认并固定").assertCountEquals(2)
+        composeRule.onAllNodesWithText("确认学习目标").assertCountEquals(2)
         listOf(
             "我想表达得更清楚。",
             "I want to express myself more clearly.",

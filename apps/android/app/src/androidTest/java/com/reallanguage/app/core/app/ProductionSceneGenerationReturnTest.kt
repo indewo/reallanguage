@@ -29,6 +29,7 @@ import com.reallanguage.app.feature.scene.domain.SceneContentType
 import com.reallanguage.app.feature.scene.domain.SceneStart
 import com.reallanguage.app.testing.IsolatedLearningDatabaseContext
 import java.io.File
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.Collections
 import java.util.UUID
@@ -212,19 +213,34 @@ class ProductionSceneGenerationReturnTest {
         waitReview()
         val original = draftCalls.single().body
         returnToLastAnswer()
-        compose.onNodeWithText(base.getString(R.string.scene_questions_exit)).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("scene-questions-exit").assertIsDisplayed().performClick()
         waitTag("scene-abandon-confirm")
+        val requestsBeforeExit = questionCalls.size
         tap("scene-abandon-confirm")
+        waitTag("home-study")
+        if (compose.onAllNodesWithTag("home-scene-card").fetchSemanticsNodes().isEmpty()) {
+            tap("home-study")
+        }
         waitTag("home-scene-card")
+        assertEquals("Abandon must not request another question", requestsBeforeExit, questionCalls.size)
         assertEquals("Abandoning an unfixed draft is not an AI operation", 1, draftCalls.size)
         assertNoFormalChanges()
-        tap("home-scene-card")
+        // A side cover's measured centre sits under the adjacent diary cover.
+        // Bring the scene cover to the front before tapping it.
+        val deck = compose.onNodeWithTag("home-deck")
+        repeat(2) {
+            deck.performTouchInput {
+                swipe(center, center.copy(x = center.x + width * .29f), durationMillis = 850)
+            }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithTag("home-scene-card").assertIsSelected().performTouchInput { click(center) }
         waitTag("scene-home-direct-panel")
         compose.onNodeWithTag("scene-home-direct-panel").performTouchInput { click(center) }
-        waitTag("scene-home-direct")
-        assertEquals("A new scene must not expose the abandoned description", "", compose.onNodeWithTag("scene-home-direct")
+        waitTag("scene-description-input")
+        assertEquals("A new scene must not expose the abandoned description", "", compose.onNodeWithTag("scene-description-input")
             .fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
-        compose.onNodeWithTag("scene-home-direct").performTextReplacement(DESCRIPTION)
+        compose.onNodeWithTag("scene-description-input").performTextReplacement(DESCRIPTION)
         finishDescriptionInput()
         waitTag("scene-type-dialogue")
         tap("scene-type-dialogue")
@@ -257,9 +273,10 @@ class ProductionSceneGenerationReturnTest {
         }
         if (fromSceneHome) {
             waitTag("scene-home-direct-panel")
+            checkInitialSceneCache()
             compose.onNodeWithTag("scene-home-direct-panel").performTouchInput { click(center) }
-            waitTag("scene-home-direct")
-            compose.onNodeWithTag("scene-home-direct").performTextReplacement(DESCRIPTION)
+            waitTag("scene-description-input")
+            compose.onNodeWithTag("scene-description-input").performTextReplacement(DESCRIPTION)
             finishDescriptionInput()
             waitTag("scene-type-dialogue")
             tap("scene-type-dialogue")
@@ -270,13 +287,33 @@ class ProductionSceneGenerationReturnTest {
         tap("scene-questions-submit")
     }
 
-    private fun returnToLastAnswer() { tap("scene-review-return"); restoreLastAnswer() }
+    // Even an empty account records its source revision on the first scene-home visit.
+    // Wait for that write before the first input, then protect the cache too on every return.
+    private fun checkInitialSceneCache() {
+        val table = "scene_recommendation_cache_state"
+        assertTrue(protectedRows.getValue(table).isEmpty())
+        FormationDatabase(context).use { helper ->
+            compose.waitUntil(5_000) {
+                helper.readableDatabase.rawQuery("select 1 from $table", null).use { it.moveToFirst() }
+            }
+        }
+        val after = allRows()
+        val metadata = after.getValue(table).single()
+        val emptyRevision = MessageDigest.getInstance("SHA-256")
+            .digest("0\u001f0\u001f".toByteArray()).joinToString("") { "%02x".format(it) }
+        assertEquals(listOf(account, emptyRevision), metadata.take(2))
+        assertTrue(metadata[2]!!.toLong() > 0L)
+        assertEquals(protectedRows + (table to listOf(metadata)), after)
+        protectedRows = after
+    }
+
+    private fun returnToLastAnswer() { tap("editorial-page-back"); restoreLastAnswer() }
     private fun finishDescriptionInput() {
         // This is flow/identity recovery, not an IME-layout fixture. Match the existing
         // SceneHome input test: dismiss the real keyboard before locating its scrollable action.
         compose.activityRule.scenario.onActivity { it.window.insetsController?.hide(WindowInsets.Type.ime()) }
         compose.waitUntil(5_000) { compose.activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true }
-        compose.onNodeWithTag("scene-home-continue").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("scene-description-continue").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
     }
     private fun restoreLastAnswer() {
         waitTag("scene-questions-previous")

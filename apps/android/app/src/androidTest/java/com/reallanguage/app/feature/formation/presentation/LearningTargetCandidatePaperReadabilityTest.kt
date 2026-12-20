@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.reallanguage.app.core.app.configureFocusedLearningWindow
 import com.reallanguage.app.core.designsystem.RlTheme
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
 import com.reallanguage.app.feature.formation.domain.*
 import org.junit.Assert.*
 import org.junit.Before
@@ -45,7 +47,7 @@ class LearningTargetCandidatePaperReadabilityTest {
         }
     }
 
-    @Test fun referenceInitialWordAndExpressionExamplesAreWholeWithoutAnyScrolling() {
+    @Test fun wordAndExpressionExamplesRemainWholeWithTheTeacherVisible() {
         render()
         compose.waitForIdle()
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
@@ -56,8 +58,13 @@ class LearningTargetCandidatePaperReadabilityTest {
             bitmap.recycle()
         }
         val footer = compose.onNodeWithText("继续").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        // The original reference shows both complete bilingual examples immediately.
-        // Deliberately do not performScrollTo: reachability after scrolling is a separate contract.
+        val coach = compose.onNodeWithTag("tutor-portrait").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val firstTitle = compose.onNodeWithTag("learning_target_t1_display", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val secondTitle = compose.onNodeWithTag("learning_target_t2_display", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("The first row must show both choice headings beside the coach immediately",
+            coach.right < firstTitle.left && firstTitle.right < secondTitle.left)
         listOf(first, second).forEach { target ->
             val example = requireNotNull(target.candidateExample)
             listOf(target.explanationZh, example.textEn, example.textZh).forEach { text ->
@@ -70,13 +77,11 @@ class LearningTargetCandidatePaperReadabilityTest {
         assertTrue("Initial reading must not require an interaction or selection change", actions.isEmpty())
     }
 
-    @Test fun referenceInitialPatternExampleIncludesItsWholeTranslationBeforeAnyScrolling() {
+    @Test fun patternExampleIncludesItsWholeTranslationWhenScrolledIntoView() {
         render()
         compose.waitForIdle()
         val footer = compose.onNodeWithText("继续").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val example = requireNotNull(third.candidateExample)
-        // Extra structure/related words may scroll; the reference bilingual example may not
-        // start half-clipped merely because those additional business fields are present.
         listOf(third.explanationZh, example.textEn, example.textZh).forEach { text ->
             assertWholeParagraphOnItsPaper(third.targetId, text)
         }
@@ -86,8 +91,9 @@ class LearningTargetCandidatePaperReadabilityTest {
         assertTrue("Initial reading must not require an interaction or selection change", actions.isEmpty())
     }
 
-    @Test fun normalBilingualExamplesRemainInsideTheExistingPaperNotItsTornEdgeOrShadow() {
+    @Test fun scrollingBilingualExamplesDoesNotMoveTheTutor() {
         render()
+        val coach = compose.onNodeWithTag("tutor-portrait").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val footer = compose.onNodeWithText("继续").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         listOf(first, second).forEach { target ->
             val example = requireNotNull(target.candidateExample)
@@ -96,6 +102,7 @@ class LearningTargetCandidatePaperReadabilityTest {
             }
         }
         assertEquals(footer, compose.onNodeWithText("继续").assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+        assertEquals(coach, compose.onNodeWithTag("tutor-portrait").assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
     }
 
     @Test fun patternExtraFieldsCanBeReadWholeOnPaperAndScrolledBackWithoutMovingTheFooter() {
@@ -105,7 +112,7 @@ class LearningTargetCandidatePaperReadabilityTest {
         val texts = listOf(third.explanationZh, example.textEn, example.textZh,
             "结构：work up the courage to + 动词", "相关生词：courage")
         (texts + texts.reversed()).forEach { text ->
-            assertWholeParagraphOnItsPaper("t3", text, scrollTo = true)
+            assertWholeParagraphOnItsPaper("t3", text)
             assertEquals("Local content reading cannot displace or cover the next action", footer,
                 compose.onNodeWithText("继续").assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
         }
@@ -113,7 +120,7 @@ class LearningTargetCandidatePaperReadabilityTest {
         assertEquals(listOf(LearningTargetAction.BackRequested), actions)
     }
 
-    @Test fun overflowingListSeparatesScrollbarFromPageTabsAndSelectedTarget() {
+    @Test fun overflowingListSeparatesScrollbarFromCardAndSelectedTarget() {
         val fourth = LearningTarget("t4", "u1", "deliverables", "交付物", LearningTargetType.WORD,
             candidateExample = CandidateExample(
                 "Please include all agreed deliverables in the next project update.",
@@ -125,12 +132,10 @@ class LearningTargetCandidatePaperReadabilityTest {
         compose.onNodeWithTag("learning_target_t4_display", useUnmergedTree = true).assertIsDisplayed()
         val scrollbar = compose.onNodeWithTag("learning-module-overflow-scrollbar", useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        listOf("01", "02", "03").forEach { number ->
-            val tab = compose.onNodeWithTag("learning_target_tab_$number", useUnmergedTree = true)
-                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            assertTrue("Scrollbar must remain left of page tab $number: scrollbar=$scrollbar tab=$tab",
-                scrollbar.right < tab.left)
-        }
+        val paper = compose.onNodeWithTag("learning-context-paper").fetchSemanticsNode().boundsInRoot
+        val card = compose.onNodeWithTag("learning_target_t4").fetchSemanticsNode().boundsInRoot
+        assertTrue("Scrollbar stays in the gutter between the card and paper edge",
+            card.right < scrollbar.left && scrollbar.right < paper.right)
         val selected = compose.onNode(
             hasContentDescription("已选择") and hasAnyAncestor(hasTestTag("learning_target_t4")),
             useUnmergedTree = true,
@@ -148,9 +153,9 @@ class LearningTargetCandidatePaperReadabilityTest {
         }
     }
 
-    private fun assertWholeParagraphOnItsPaper(id: String, text: String, scrollTo: Boolean = false) {
+    private fun assertWholeParagraphOnItsPaper(id: String, text: String) {
         val interaction = cardText(id, text)
-        if (scrollTo) interaction.performScrollTo().assertIsDisplayed()
+        interaction.performScrollTo().assertIsDisplayed()
         val results = mutableListOf<TextLayoutResult>()
         interaction.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(results)) }
         val layout = results.single()
@@ -160,15 +165,14 @@ class LearningTargetCandidatePaperReadabilityTest {
         val coordinates = interaction.fetchSemanticsNode().layoutInfo.coordinates
         val origin = coordinates.localToRoot(Offset.Zero)
         val clip = coordinates.findRootCoordinates().localBoundingBoxOf(coordinates, clipBounds = true)
-        val card = compose.onNodeWithTag("learning_target_$id", useUnmergedTree = true).fetchSemanticsNode().layoutInfo.coordinates
-        val cardOrigin = card.localToRoot(Offset.Zero)
-        // Existing rl_torn_note is 1700x630, including outer background/shadow.
-        // Keep actual glyphs in its conservative paper rectangle (45,90)..(1655,540),
-        // not just the full Image composable bounds. No generated substitute image.
-        val paperLeft = cardOrigin.x + card.size.width * (45f / 1700f)
-        val paperRight = cardOrigin.x + card.size.width * (1655f / 1700f)
-        val paperTop = cardOrigin.y + card.size.height * (90f / 630f)
-        val paperBottom = cardOrigin.y + card.size.height * (540f / 630f)
+        // The semantics tag is on the outer card. layoutInfo.coordinates starts inside
+        // its 10dp x 8dp padding, so applying the padding to that position would count it twice.
+        val card = compose.onNodeWithTag("learning_target_$id", useUnmergedTree = true).fetchSemanticsNode()
+        val cardOrigin = card.positionInRoot
+        val paperLeft = cardOrigin.x + 20f
+        val paperRight = cardOrigin.x + card.size.width - 20f
+        val paperTop = cardOrigin.y + 16f
+        val paperBottom = cardOrigin.y + card.size.height - 16f
         for (line in 0 until layout.lineCount) {
             val top = origin.y + layout.getLineTop(line)
             val bottom = origin.y + layout.getLineBottom(line)
@@ -204,7 +208,11 @@ class LearningTargetCandidatePaperReadabilityTest {
         )
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
-                RlTheme { Box(Modifier.requiredSize(923.dp, 426.dp)) { LearningTargetScreen(state, { actions += it }) } }
+                RlTheme { Box(Modifier.requiredSize(923.dp, 426.dp)) {
+                    TutorHost("target", ExerciseHint("选一选。"), integrated = true) {
+                        LearningTargetScreen(state, { actions += it })
+                    }
+                } }
             }
         }
     }

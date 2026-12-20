@@ -25,7 +25,7 @@ class RepeatedWordTargetScreenTest {
         mount(listOf(first, second), setOf("second"), actions)
         val node = compose.onNodeWithText(english)
         val text = node.fetchSemanticsNode().config[SemanticsProperties.Text].single()
-        val highlights = text.spanStyles.filter { it.item.background.alpha > 0f }
+        val highlights = text.spanStyles.filter { it.item.color == com.reallanguage.app.core.designsystem.RlColor.Secondary }
         assertTrue(highlights.any { it.start == 8 && it.end == 11 })
         assertFalse(highlights.any { it.start < 5 && it.end > 2 })
         clickWordAt(8)

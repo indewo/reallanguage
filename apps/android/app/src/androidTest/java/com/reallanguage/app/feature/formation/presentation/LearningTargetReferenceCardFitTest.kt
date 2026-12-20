@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -19,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.reallanguage.app.core.designsystem.RlTheme
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
 import com.reallanguage.app.feature.formation.domain.CandidateExample
 import com.reallanguage.app.feature.formation.domain.EnglishCandidate
 import com.reallanguage.app.feature.formation.domain.EnglishChapterDraft
@@ -31,7 +34,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Reference 20 has three complete candidate cards above the fixed action strip. */
+/** Three real candidate cards must scroll beside the guide without clipping their text. */
 class LearningTargetReferenceCardFitTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -63,14 +66,18 @@ class LearningTargetReferenceCardFitTest {
         )
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
-                RlTheme { Box(Modifier.requiredSize(923.dp, 426.dp)) { LearningTargetScreen(state, {}) } }
+                RlTheme { Box(Modifier.requiredSize(923.dp, 426.dp)) {
+                    TutorHost("target", ExerciseHint("选一选。"), integrated = true) {
+                        LearningTargetScreen(state, {})
+                    }
+                } }
             }
         }
         val footer = compose.onNodeWithTag("learning_targets_footer").fetchSemanticsNode().boundsInRoot
         targets.forEach { target ->
             listOf("en", "zh").forEach { language ->
                 val node = compose.onNodeWithTag("learning_target_${target.targetId}_example_$language", useUnmergedTree = true)
-                node.assertIsDisplayed()
+                node.performScrollTo().assertIsDisplayed()
                 val layouts = mutableListOf<TextLayoutResult>()
                 node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
                 val layout = layouts.single()
@@ -82,13 +89,12 @@ class LearningTargetReferenceCardFitTest {
                 assertTrue("The footer must not clip the measured text", bounds.height + 1f >= layout.size.height)
             }
         }
+        compose.onNodeWithTag("learning_target_t2").performScrollTo().assertIsDisplayed()
         val fixedCard = compose.onNodeWithTag("learning_target_t2").fetchSemanticsNode().boundsInRoot
         val fixedDisplay = compose.onNodeWithTag("learning_target_t2_display", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val fixedExample = compose.onNodeWithTag("learning_target_t2_example_en", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        // Current wide cards use the independent plain-paper artwork, not the legacy
-        // fixed-expression paper with a brass eyelet. Keep its actual 22dp safe inset.
-        assertTrue("Independent-paper body must retain its safe left inset",
-            fixedDisplay.left >= fixedCard.left + 22f * 2f - 1f)
+        assertTrue("The card body must keep the 10dp inset within the shared practice sheet",
+            fixedDisplay.left >= fixedCard.left + 10f * 2f - 1f)
         assertTrue("Example text must stay aligned with the independent-paper body",
             fixedExample.left >= fixedDisplay.left - 1f)
         listOf("全部取消", "返回", "继续").forEach { compose.onNodeWithText(it).assertIsDisplayed() }

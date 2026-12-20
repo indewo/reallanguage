@@ -1,7 +1,8 @@
 """Pack approved Chinese prompt WAVs. No account, credentials or network required.
 
-python pack-tutor-voice.py lines.json wav-directory [ffmpeg]
-The source directory contains Cherry_<first 16 hex of SHA256(UTF-8 text)>.wav.
+python pack-tutor-voice.py lines.json wav-directory [ffmpeg] [voice]
+The source directory contains <voice>_<first 16 hex of SHA256(UTF-8 caption)>.wav.
+The 2026-12-20 prompts use Serena. Pass Cherry to rebuild the previous version.
 """
 from array import array
 from concurrent.futures import ThreadPoolExecutor
@@ -15,11 +16,12 @@ import wave
 
 assets = Path(__file__).resolve().parents[3] / 'apps/android/app/src/main/assets/tutor/voice'
 ffmpeg = sys.argv[3] if len(sys.argv) > 3 else 'ffmpeg'
+voice = sys.argv[4] if len(sys.argv) > 4 else 'Serena'
 
 
 def pack(text):
     key = hashlib.sha256(text.encode()).hexdigest()[:16]
-    source = Path(sys.argv[2]) / f'Cherry_{key}.wav'
+    source = Path(sys.argv[2]) / f'{voice}_{key}.wav'
     with wave.open(str(source)) as wav:
         if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, 24000):
             raise ValueError(f'Expected 24 kHz mono PCM: {key}')

@@ -12,9 +12,12 @@ internal data class TutorRoute(
 /** Fallbacks only. The active screen knows the actual round, playback, recording and result. */
 internal fun tutorRoute(route: HomeDiaryRoute): TutorRoute? = when (route) {
     is HomeDiaryRoute.SceneHome -> TutorRoute("选个最近想用英语聊的话题吧。", TutorPose.Wave)
-    is HomeDiaryRoute.SceneDirectDescription -> TutorRoute("想跟谁说话？想说什么？")
+    is HomeDiaryRoute.SceneDirectDescription -> TutorRoute("想跟谁说话？想说什么？", TutorPose.Listen)
     is HomeDiaryRoute.SceneTypeSelection -> TutorRoute("想练一问一答就选对话，想讲件事就选短文。")
-    is HomeDiaryRoute.SceneQuestions -> TutorRoute("选项里没有合适的？可以自己写。")
+    is HomeDiaryRoute.SceneQuestions -> TutorRoute("选项里没有合适的？可以自己写。", TutorPose.Listen)
+    is HomeDiaryRoute.SceneGeneration -> TutorRoute("我来把刚才的回答串起来。", TutorPose.Rest, quiet = true)
+    is HomeDiaryRoute.EnglishGeneration -> TutorRoute("我来看看这几句用英语怎么说。", TutorPose.Rest, quiet = true)
+    is HomeDiaryRoute.LearningTargets -> TutorRoute("我在找这几句里值得练的表达。", TutorPose.Rest, quiet = true)
     is HomeDiaryRoute.SceneChineseReview -> TutorRoute("读一遍，哪里跟你想说的不一样就改一下。")
     is HomeDiaryRoute.CaptureImport -> when (route.origin) {
         CaptureOrigin.SCREENSHOT -> TutorRoute("选好截图，记得核对识别出来的文字。")
@@ -61,11 +64,10 @@ internal fun tutorRoute(route: HomeDiaryRoute): TutorRoute? = when (route) {
 
     // No floating controls while capturing audio, waiting for navigation or asking for consent.
     is HomeDiaryRoute.ActiveRecording, is HomeDiaryRoute.MicrophonePermission,
-    is HomeDiaryRoute.RecordingTranscription, is HomeDiaryRoute.SceneGeneration,
+    is HomeDiaryRoute.RecordingTranscription,
     is HomeDiaryRoute.SafetyCheck, is HomeDiaryRoute.SafetyHandlingLoading,
     is HomeDiaryRoute.SafetyHandling, is HomeDiaryRoute.ReviewPending,
     is HomeDiaryRoute.SemanticSplit, is HomeDiaryRoute.ChapterFormation,
-    is HomeDiaryRoute.EnglishGeneration, is HomeDiaryRoute.LearningTargets,
     is HomeDiaryRoute.ResumeLearning, is HomeDiaryRoute.ChapterAbandonConfirmation -> null
 
     HomeDiaryRoute.Home, HomeDiaryRoute.VocabularyBook, HomeDiaryRoute.PatternBook,
@@ -82,4 +84,19 @@ private fun reviewTutorRoute(module: ReviewAbilityModule): TutorRoute = when (mo
     ReviewAbilityModule.FULL_SENTENCE_SPEAKING -> TutorRoute("还记得这句话怎么说吗？", TutorPose.Listen, quiet = true)
     ReviewAbilityModule.PATTERN_SPEAKING -> TutorRoute("换个场景，试着用上这个句式。", TutorPose.Listen, quiet = true)
     ReviewAbilityModule.SCENE_RESPONSE -> TutorRoute("听听对方说了什么，再用英语回应。", TutorPose.Listen, quiet = true)
+}
+
+/** These screens put the guide inside the notebook. Single-sentence translation has its own desk. */
+internal fun HomeDiaryRoute.usesPreparationSheet(): Boolean = when (this) {
+    is HomeDiaryRoute.SceneHome, is HomeDiaryRoute.SceneDirectDescription,
+    is HomeDiaryRoute.SceneTypeSelection, is HomeDiaryRoute.SceneQuestions,
+    is HomeDiaryRoute.SceneGeneration, is HomeDiaryRoute.SceneChineseReview,
+    is HomeDiaryRoute.Bilingual, is HomeDiaryRoute.FocusSelection,
+    is HomeDiaryRoute.EnglishGeneration, is HomeDiaryRoute.EnglishConfirmation,
+    is HomeDiaryRoute.LearningTargets -> true
+    is HomeDiaryRoute.LearningTargetSelection ->
+        sourceReturnRoute !is HomeDiaryRoute.QuickTranslation || chapters.sumOf { it.sentences.count { s -> s.isFocus } } != 1
+    is HomeDiaryRoute.FinalFix ->
+        sourceReturnRoute !is HomeDiaryRoute.QuickTranslation || chapters.sumOf { it.sentences.count { s -> s.isFocus } } != 1
+    else -> false
 }

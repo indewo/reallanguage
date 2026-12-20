@@ -14,16 +14,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.formation.domain.SemanticUnit
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class FocusSelectionScreenTest {
     @get:Rule val composeRule = createComposeRule()
 
-    @Test fun entireSelectionRuleFitsInsideItsPaper() {
-        composeRule.setContent { RlTheme { FocusSelectionScreen(FocusSelectionUiState(units = emptyList()), {}) } }
-        composeRule.onNodeWithTag("focus_rules").assertIsDisplayed()
-        composeRule.onNodeWithText("从完整内容中\n选择 1—3 句\n作为这次学习重点。").assertIsDisplayed()
+    @Test fun selectionInstructionsStayBesideTheListAndOutsideTheFooter() {
+        val hint = "挑一到三句你最想学会说的话。"
+        composeRule.setContent {
+            RlTheme {
+                TutorHost("focus", ExerciseHint(hint), integrated = true) {
+                    FocusSelectionScreen(FocusSelectionUiState(listOf(SemanticUnit("u1", 0, "我今天很忙。"))), {})
+                }
+            }
+        }
+        composeRule.onNodeWithText(hint).assertIsDisplayed()
+        val tutor = composeRule.onNodeWithTag("tutor-pane").fetchSemanticsNode().boundsInRoot
+        val list = composeRule.onNodeWithTag("focus_sentence_list").fetchSemanticsNode().boundsInRoot
+        val footer = composeRule.onNodeWithTag("focus_confirm").fetchSemanticsNode().boundsInRoot
+        assertTrue(tutor.right <= list.left)
+        assertTrue(list.bottom <= footer.top && tutor.bottom <= footer.top)
     }
 
     @Test
@@ -39,12 +54,10 @@ class FocusSelectionScreenTest {
         composeRule.onNodeWithText("推荐句。").assertIsDisplayed()
         composeRule.onNodeWithText("普通句。").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("AI 推荐").assertIsDisplayed()
-        composeRule.onNodeWithText("已选").assertIsDisplayed()
-        composeRule.onNodeWithText("0 / 3").assertIsDisplayed()
+        composeRule.onNodeWithText("已选 0/3").assertIsDisplayed()
         composeRule.onNodeWithText("确定选择内容").assertIsNotEnabled()
-        composeRule.onNodeWithTag("focus_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("learning-heading-title").assertIsDisplayed()
         composeRule.onNodeWithTag("focus_sentence_list").assertIsDisplayed()
-        composeRule.onNodeWithTag("focus_rules").assertIsDisplayed()
         composeRule.onNodeWithTag("focus_counter").assertIsDisplayed()
         composeRule.onNodeWithTag("focus_confirm").assertIsDisplayed()
     }
@@ -58,10 +71,9 @@ class FocusSelectionScreenTest {
         composeRule.setContent { RlTheme { FocusSelectionScreen(state, actions::add) } }
 
         composeRule.onNodeWithTag("focus_sentence_u1").performClick()
-        composeRule.onNodeWithTag("focus_back").performClick()
+        composeRule.onNodeWithTag("editorial-page-back").performClick()
 
-        assert(actions.contains(FocusSelectionAction.UnitToggled("u1")))
-        assert(actions.contains(FocusSelectionAction.BackRequested))
+        assertEquals(listOf(FocusSelectionAction.UnitToggled("u1"), FocusSelectionAction.BackRequested), actions)
     }
 
     @Test
@@ -75,7 +87,7 @@ class FocusSelectionScreenTest {
     }
 
     @Test
-    fun compactViewportKeepsRulesContentAndConfirmReachable() {
+    fun compactViewportKeepsCountContentAndConfirmReachable() {
         val state = FocusSelectionUiState(
             units = (1..6).map { SemanticUnit("u$it", it - 1, "第${it}句需要完整显示。") },
         )
@@ -87,7 +99,7 @@ class FocusSelectionScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("focus_rules").assertIsDisplayed()
+        composeRule.onNodeWithTag("focus_counter").assertIsDisplayed()
         composeRule.onNodeWithTag("focus_confirm").assertIsDisplayed()
         composeRule.onNodeWithText("第6句需要完整显示。").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("focus_confirm").assertIsDisplayed()

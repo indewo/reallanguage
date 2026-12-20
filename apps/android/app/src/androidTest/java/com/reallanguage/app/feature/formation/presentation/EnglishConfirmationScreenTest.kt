@@ -15,6 +15,9 @@ import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.formation.domain.EnglishCandidate
 import com.reallanguage.app.feature.formation.domain.EnglishChapterDraft
 import com.reallanguage.app.feature.formation.domain.EnglishSentenceDraft
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
@@ -43,7 +46,7 @@ class EnglishConfirmationScreenTest {
         composeRule.onNodeWithText("我今天很开心。").assertIsDisplayed()
         composeRule.onNodeWithText("I was happy today.").assertIsDisplayed()
         composeRule.onAllNodesWithText("选择此表达").assertCountEquals(0)
-        composeRule.onNodeWithTag("english_confirmation_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("learning-heading-title").assertIsDisplayed()
         composeRule.onNodeWithTag("english_confirmation_ledger").assertIsDisplayed()
         composeRule.onNodeWithTag("english_confirmation_acceptance").assertIsDisplayed()
     }
@@ -77,7 +80,7 @@ class EnglishConfirmationScreenTest {
         composeRule.onNodeWithTag("english_candidate_u1_e1").assertIsDisplayed()
         composeRule.onNodeWithTag("english_candidate_u1_e2").assertIsDisplayed()
         composeRule.onNodeWithText("We talked for a long time.").performClick()
-        assert(actions.contains(EnglishConfirmationAction.CandidateSelected("u1", "e1")))
+        assertEquals(listOf(EnglishConfirmationAction.CandidateSelected("u1", "e1")), actions)
     }
 
     @Test
@@ -141,13 +144,13 @@ class EnglishConfirmationScreenTest {
         composeRule.onNodeWithText("有时候住得远也是一个大问题。").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText("确认英文是否完整保留了你的原意。").assertCountEquals(0)
         composeRule.onAllNodesWithText("唯一合格表达已自动采用").assertCountEquals(0)
-        composeRule.onNodeWithTag("english_confirmation_stamp").assertIsDisplayed()
+        composeRule.onNodeWithTag("english_confirmation_continue").assertIsDisplayed()
         composeRule.onNodeWithText("返回重点句选择").assertIsDisplayed()
         composeRule.onNodeWithText("继续选择学习目标").assertIsDisplayed()
     }
 
     @Test
-    fun wideCandidateCardsUseTheLongestOptionAsTheirSharedFrameAndStampMovesLeft() {
+    fun wideCandidateCardsUseTheLongestOptionAsTheirSharedFrameBesideTutor() {
         val state = EnglishConfirmationUiState(
             chapters = listOf(
                 EnglishChapterDraft(
@@ -173,15 +176,22 @@ class EnglishConfirmationScreenTest {
         )
 
         composeRule.setContent {
-            RlTheme { EnglishConfirmationScreen(state, {}, Modifier.size(780.dp, 360.dp)) }
+            RlTheme {
+                TutorHost("english", ExerciseHint("哪种说法最贴近你的意思？"), integrated = true) {
+                    EnglishConfirmationScreen(state, {}, Modifier.size(780.dp, 360.dp))
+                }
+            }
         }
 
+        val tutor = composeRule.onNodeWithTag("tutor-pane").fetchSemanticsNode().boundsInRoot
+        val ledger = composeRule.onNodeWithTag("english_confirmation_ledger").fetchSemanticsNode().boundsInRoot
+        assertTrue(tutor.right <= ledger.left)
         val first = composeRule.onNodeWithTag("english_candidate_u1_e1")
             .fetchSemanticsNode().boundsInRoot
         val second = composeRule.onNodeWithTag("english_candidate_u1_e2")
             .fetchSemanticsNode().boundsInRoot
         assertEquals(first.width, second.width, 0.5f)
         assertEquals(first.height, second.height, 0.5f)
-        composeRule.onNodeWithTag("english_confirmation_stamp").assertIsDisplayed()
+        composeRule.onNodeWithTag("english_confirmation_continue").assertIsDisplayed()
     }
 }

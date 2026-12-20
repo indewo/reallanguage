@@ -1,13 +1,10 @@
 package com.reallanguage.app.feature.knowledge.presentation
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,11 +32,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -68,7 +61,6 @@ import com.reallanguage.app.feature.knowledge.domain.VocabularyEntry
 import com.reallanguage.app.feature.knowledge.domain.VocabularySenseRecord
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
-import kotlin.math.abs
 
 private val alphabet = ('A'..'Z').toList()
 private val vocabularySenseMinHeight = 42.dp
@@ -94,12 +86,6 @@ private fun vocabularyTapePainter() : BitmapPainter {
 }
 
 @Composable
-private fun vocabularyRailPainter(): BitmapPainter {
-    val bitmap = ImageBitmap.imageResource(R.drawable.rl_vocabulary_alphabet_rail_r11)
-    return remember(bitmap) { BitmapPainter(bitmap, IntOffset(350, 45), IntSize(276, 1534)) }
-}
-
-@Composable
 private fun vocabularyBeigeTapePainter(): BitmapPainter {
     val bitmap = ImageBitmap.imageResource(R.drawable.rl_vocabulary_beige_tape_r11)
     return remember(bitmap) { BitmapPainter(bitmap, IntOffset(92, 167), IntSize(1984, 382)) }
@@ -109,12 +95,6 @@ private fun vocabularyBeigeTapePainter(): BitmapPainter {
 private fun vocabularyUnderlinePainter(): BitmapPainter {
     val bitmap = ImageBitmap.imageResource(R.drawable.rl_vocabulary_underline_r11)
     return remember(bitmap) { BitmapPainter(bitmap, IntOffset(60, 318), IntSize(2054, 80)) }
-}
-
-@Composable
-private fun vocabularyBotanicalPainter(): BitmapPainter {
-    val bitmap = ImageBitmap.imageResource(R.drawable.rl_vocabulary_botanical_r11)
-    return remember(bitmap) { BitmapPainter(bitmap, IntOffset(150, 15), IntSize(800, 1582)) }
 }
 
 @Composable
@@ -286,146 +266,6 @@ private fun VocabularySearchBar(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.zIndex(1f),
             )
-        }
-    }
-}
-
-@Composable
-private fun AlphabetRail(
-    selectedInitial: Char,
-    onInitialSelected: (Char) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val density = LocalDensity.current
-    var heightPx by remember { mutableIntStateOf(1) }
-    var railTop by remember { mutableFloatStateOf(0f) }
-    val letterBounds = remember { mutableMapOf<Int, Rect>() }
-    var previewIndex by remember(selectedInitial) {
-        mutableIntStateOf(alphabet.indexOf(selectedInitial).coerceAtLeast(0))
-    }
-    val selectAtY: (Float) -> Unit = { y ->
-        val absoluteY = y + railTop
-        val nextIndex = letterBounds.minByOrNull { (_, bounds) ->
-            when { absoluteY < bounds.top -> bounds.top - absoluteY
-                absoluteY > bounds.bottom -> absoluteY - bounds.bottom; else -> 0f }
-        }?.key ?: previewIndex
-        if (nextIndex != previewIndex) {
-            previewIndex = nextIndex
-        }
-    }
-    val interactionModifier = Modifier.pointerInput(heightPx) {
-        awaitEachGesture {
-            var startY: Float? = null
-            var releaseY = 0f
-            var dragging = false
-            var pressed = true
-            while (pressed) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull() ?: break
-                releaseY = change.position.y
-                val origin = startY ?: change.position.y.also { startY = it }
-                if (!dragging && abs(change.position.y - origin) > viewConfiguration.touchSlop) {
-                    dragging = true
-                }
-                if (dragging) {
-                    selectAtY(change.position.y)
-                    change.consume()
-                }
-                pressed = change.pressed
-            }
-            // A short tap belongs to the letter itself. Only a real drag is
-            // committed here, otherwise the parent and child can disagree
-            // after the Dock-style weights animate under the pointer.
-            if (dragging) {
-                selectAtY(releaseY)
-                onInitialSelected(alphabet[previewIndex])
-            }
-        }
-    }
-    val railHeightDp = with(density) { heightPx.toDp().value }
-    val baseSlotDp = ((railHeightDp - 28f) / 30.3f).coerceIn(5.2f, 10f)
-    Box(modifier.width(vocabularyRailWidth).zIndex(2f)) {
-    Box(
-        Modifier.fillMaxSize().onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
-            .onGloballyPositioned { railTop = it.boundsInRoot().top }
-            .then(interactionModifier).testTag("vocabulary-alphabet-rail"),
-    ) {
-        Image(
-            vocabularyRailPainter(), null,
-            Modifier.matchParentSize(), contentScale = ContentScale.FillBounds,
-        )
-        Column(
-            Modifier.fillMaxSize().padding(vertical = 14.dp).testTag("vocabulary-alphabet-content"),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            alphabet.forEachIndexed { index, letter ->
-                val distance = abs(index - previewIndex)
-                val dockWeight = when (distance) { 0 -> 4.4f; 1 -> 1.2f; 2 -> 1.05f; else -> 1f }
-                AlphabetLetter(letter, index, previewIndex, baseSlotDp, Modifier.weight(dockWeight)
-                    .onGloballyPositioned { coordinates ->
-                        letterBounds[index] = coordinates.boundsInRoot()
-                    }) {
-                    previewIndex = index
-                    onInitialSelected(letter)
-                }
-            }
-        }
-    }
-        Image(
-            vocabularyBotanicalPainter(), null,
-            Modifier.align(Alignment.BottomStart).offset(x = 40.dp, y = (-15).dp)
-                .width(44.dp).height(88.dp).zIndex(3f).testTag("vocabulary-botanical"),
-        )
-    }
-}
-
-@Composable
-private fun AlphabetLetter(
-    letter: Char,
-    index: Int,
-    selectedIndex: Int,
-    baseSlotDp: Float,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    val distance = abs(index - selectedIndex)
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val targetScale = when (distance) { 0 -> 1f; 1 -> 1.14f; 2 -> 1.05f; else -> 1f }
-    val scale by animateFloatAsState(targetScale, tween(120), label = "alphabetDockScale")
-    Box(
-        modifier.fillMaxWidth().testTag("vocabulary-initial-$letter"),
-        contentAlignment = Alignment.Center,
-    ) {
-        val selectedSize = (baseSlotDp * 4.1f).coerceIn(25f, 38f).dp
-        Box(
-            modifier = (if (distance == 0) Modifier.size(selectedSize) else Modifier.fillMaxSize())
-                .testTag("vocabulary-initial-glyph-$letter")
-                .then(if (distance == 0) Modifier
-                    .shadow(4.dp, CircleShape)
-                    .background(RlColor.PaperWarm, CircleShape)
-                    .border(1.dp, RlColor.Primary, CircleShape) else Modifier)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    "$letter", color = if (distance == 0) RlColor.Ink else RlColor.OnSecondary,
-                    fontWeight = if (distance <= 1) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = ((if (distance == 0) (baseSlotDp * 1.9f).coerceIn(11f, 17f)
-                        else (baseSlotDp * .92f).coerceIn(5f, 9.5f)) / fontScale).sp,
-                    lineHeight = ((if (distance == 0) (baseSlotDp * 2.1f).coerceIn(12f, 19f)
-                        else (baseSlotDp * 1.02f).coerceIn(5.5f, 10.5f)) / fontScale).sp,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)),
-                    modifier = Modifier.testTag("vocabulary-initial-text-$letter").then(
-                        if (distance in 1..2) Modifier.graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        } else Modifier,
-                    ),
-                )
-            }
         }
     }
 }

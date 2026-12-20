@@ -18,6 +18,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.collectAsState
 import com.reallanguage.app.core.designsystem.RlTheme
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
 import com.reallanguage.app.feature.formation.domain.EnglishCandidate
 import com.reallanguage.app.feature.formation.domain.EnglishChapterDraft
 import com.reallanguage.app.feature.formation.domain.EnglishSentenceDraft
@@ -53,7 +55,7 @@ class LearningTargetScreenTest {
         targets.forEach { target ->
             val card = composeRule.onNodeWithTag("learning_target_${target.targetId}").getUnclippedBoundsInRoot()
             val example = composeRule.onNodeWithTag("learning_target_${target.targetId}_example_zh", useUnmergedTree = true)
-            example.assertIsDisplayed()
+            example.performScrollTo().assertIsDisplayed()
             val bounds = example.getUnclippedBoundsInRoot()
             org.junit.Assert.assertTrue("Bottom example must fit entirely inside paper", bounds.bottom <= card.bottom)
         }
@@ -63,7 +65,8 @@ class LearningTargetScreenTest {
         org.junit.Assert.assertEquals(first.width, second.width, 1f)
         org.junit.Assert.assertEquals(first.bottom, second.bottom, 1f)
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithTag("formation_chapter_badge", useUnmergedTree = true)
+        composeRule.onNodeWithTag("formation_chapter_badge").assertDoesNotExist()
+        composeRule.onNodeWithTag("learning_targets_count", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         org.junit.Assert.assertEquals(1, layouts.single().lineCount)
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
@@ -73,8 +76,15 @@ class LearningTargetScreenTest {
             }
             bitmap.recycle()
         }
-        val badgeLayout = layouts.single()
-        org.junit.Assert.assertFalse("Badge overflow: size=${badgeLayout.size}, paragraph=${badgeLayout.multiParagraph.width}x${badgeLayout.multiParagraph.height}", badgeLayout.hasVisualOverflow)
+        // The sheet footer accepts horizontal scrolling, so its paragraph may have infinite
+        // layout width. Check the measured glyphs and the actual on-screen clip instead.
+        val count = layouts.single()
+        val bounds = composeRule.onNodeWithTag("learning_targets_count").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertEquals("已选 2 / 2", count.layoutInput.text.text)
+        org.junit.Assert.assertFalse(count.isLineEllipsized(0))
+        org.junit.Assert.assertTrue("Every count character must fit in the footer",
+            count.getLineLeft(0) >= -1f && count.getLineRight(0) <= bounds.width + 1f &&
+                count.getLineBottom(0) <= bounds.height + 1f && count.getLineEnd(0) == count.layoutInput.text.length)
     }
 
     @Test fun narrowDoubleFontCategoryLabelsRemainInsideTheirIndependentRibbons() {
@@ -148,8 +158,8 @@ class LearningTargetScreenTest {
                 org.junit.Assert.assertTrue("Clipped right edge at 200% font: $text", measured.getLineRight(line) <= measured.size.width + 1f)
             }
         }
-        composeRule.onNodeWithText("Target 12").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("学习目标生成失败").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Target 12", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("学习目标生成失败").assertIsDisplayed()
         composeRule.onAllNodesWithText("全部取消后仍保留句子级学习。").assertCountEquals(0)
         composeRule.onAllNodesWithText("本页选择范围", substring = true).assertCountEquals(0)
         listOf("全部取消", "返回", "继续").forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
@@ -205,19 +215,26 @@ class LearningTargetScreenTest {
         composeRule.onNodeWithTag("learning_target_t-u2").assertDoesNotExist()
     }
 
-    @Test fun targetCardsKeepReferenceHorizontalInset() {
+    @Test fun singleTargetSharesTheSentenceInsetBesideTheCoach() {
         val state = LearningTargetUiState(
             chapters = listOf(EnglishChapterDraft("c1", listOf(EnglishSentenceDraft("u1", "中文", true, listOf(EnglishCandidate("e1", "English sentence.")))))),
             selectedCandidateIds = mapOf("u1" to "e1"),
             targets = listOf(LearningTarget("t1", "u1", "sentence", "句子", LearningTargetType.WORD)),
             selectedTargetIds = setOf("t1"), queryableExpressions = emptyList(),
         )
-        composeRule.setContent { RlTheme { LearningTargetScreen(state, {}) } }
-        val page = composeRule.onNodeWithTag("learning_targets_page").fetchSemanticsNode().boundsInRoot
+        composeRule.setContent { RlTheme {
+            TutorHost("targets", ExerciseHint("勾选想练的词和句式。"), integrated = true) {
+                LearningTargetScreen(state, {})
+            }
+        } }
+        val coach = composeRule.onNodeWithTag("tutor-pane").fetchSemanticsNode().boundsInRoot
         val card = composeRule.onNodeWithTag("learning_target_t1").fetchSemanticsNode().boundsInRoot
-        val inset = (card.left - page.left) / page.width
-        org.junit.Assert.assertTrue("Card starts too far left: $inset", inset > .10f)
-        org.junit.Assert.assertTrue("Card starts too far right: $inset", inset < .13f)
+        val sentence = composeRule.onNodeWithTag("learning_targets_sentence").fetchSemanticsNode().boundsInRoot
+        val paper = composeRule.onNodeWithTag("learning-context-paper").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("Coach must remain on the same paper",
+            coach.left > paper.left && coach.right < card.left && card.right < paper.right)
+        org.junit.Assert.assertEquals(sentence.left, card.left, 1f)
+        org.junit.Assert.assertEquals(sentence.right, card.right, 1f)
         val labelLayouts = mutableListOf<TextLayoutResult>()
         composeRule.onNodeWithText("词义", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(labelLayouts) }
@@ -292,7 +309,8 @@ class LearningTargetScreenTest {
         composeRule.onNodeWithTag("learning_target_t2").assertIsDisplayed()
         val sentenceWidth = composeRule.onNodeWithTag("learning_targets_sentence").fetchSemanticsNode().boundsInRoot.width
         val cardWidth = composeRule.onNodeWithTag("learning_target_t2").fetchSemanticsNode().boundsInRoot.width
-        org.junit.Assert.assertTrue("One real target must retain its card width, not stretch across all three slots", cardWidth < sentenceWidth / 2)
+        org.junit.Assert.assertEquals("A single target uses the entire task column", sentenceWidth, cardWidth, 1f)
+        composeRule.onNodeWithText("重点句 2 / 2").assertIsDisplayed()
     }
 
     @Test

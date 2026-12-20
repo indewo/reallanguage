@@ -52,20 +52,21 @@ class LearningTargetCandidateExampleScreenTest {
         val vm = viewModel(targets)
         render(vm)
         listOf("tea", "drink").forEachIndexed { index, id ->
-            cardText(id, examples[index].textEn).assertIsDisplayed()
-            cardText(id, examples[index].textZh).assertIsDisplayed()
-            val meaning = cardText(id, targets[index].explanationZh).fetchSemanticsNode().boundsInRoot
+            cardText(id, examples[index].textEn).performScrollTo().assertIsDisplayed()
+            cardText(id, examples[index].textZh).performScrollTo().assertIsDisplayed()
+            val meaning = compose.onNode(hasTestTag("learning_target_${id}_explanation") and
+                hasText(targets[index].explanationZh), useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val example = cardText(id, examples[index].textEn).fetchSemanticsNode().boundsInRoot
             assertTrue("The candidate illustration belongs below this target's meaning", example.top >= meaning.bottom)
             cardText(id, examples[1 - index].textEn).assertDoesNotExist()
         }
         compose.onNodeWithText(examples[2].textEn).assertDoesNotExist()
         compose.onNodeWithText("继续").performClick()
-        cardText("walk", examples[2].textEn).assertIsDisplayed()
-        cardText("walk", examples[2].textZh).assertIsDisplayed()
+        cardText("walk", examples[2].textEn).performScrollTo().assertIsDisplayed()
+        cardText("walk", examples[2].textZh).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(examples[0].textEn).assertDoesNotExist()
         compose.onNodeWithText("返回").performClick()
-        cardText("tea", examples[0].textEn).assertIsDisplayed()
+        cardText("tea", examples[0].textEn).performScrollTo().assertIsDisplayed()
         assertEquals(targets, vm.uiState.value.targets)
         assertEquals(0, calls)
     }
@@ -73,7 +74,7 @@ class LearningTargetCandidateExampleScreenTest {
     @Test fun legacyCandidateExplicitlySaysExampleWasNotProvidedAndDoesNotCopyTheSourceSentence() {
         val vm = viewModel(targets.take(1).map { it.copy(candidateExample = null) })
         render(vm)
-        cardText("tea", "暂未提供候选例句。").assertIsDisplayed()
+        cardText("tea", "暂未提供候选例句。").performScrollTo().assertIsDisplayed()
         cardText("tea", "I drink tea.").assertDoesNotExist()
         compose.onNodeWithText("继续").assertIsEnabled()
         compose.onNodeWithText("全部取消").performClick()
@@ -93,8 +94,6 @@ class LearningTargetCandidateExampleScreenTest {
         render(vm, large = true)
         val footerBefore = compose.onNodeWithText("继续").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         listOf(english, chinese).forEach { text ->
-            // A card below the long accessible header is reached in the outer
-            // list first; its unmerged text then uses the local paper scroll.
             compose.onNodeWithTag("learning_target_tea").performScrollTo().assertIsDisplayed()
             val capture = java.io.File(compose.activity.filesDir, "target-long-layout.png")
             capture.outputStream().use { output ->

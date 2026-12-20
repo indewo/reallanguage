@@ -38,7 +38,10 @@ class ChapterEntryScreenTest {
                 ChapterEntryScreen(ChapterEntryUiState(chapter = chapter), {})
             }
         } }
-        assertOriginalLearningHoleRatio(composeRule.onNodeWithTag("learning-round-hole-strip"))
+        val sheet = composeRule.onNodeWithTag("learning-context-paper").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        // The shared sheet draws its binding on a full-size canvas instead of scaling a bitmap strip.
+        val ruling = composeRule.onNodeWithTag("learning-round-hole-strip").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertEquals(sheet, ruling)
         composeRule.onNodeWithText("Yeah, I get really happy when I'm eating.").assertIsDisplayed()
         composeRule.onNodeWithText("重点句 1 / 2").assertIsDisplayed()
         composeRule.onNodeWithTag("chapter_entry_next_focus").performClick()

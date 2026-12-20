@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
-import com.reallanguage.app.R
 import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.home.domain.AppMessage
 import com.reallanguage.app.feature.home.domain.AppMessageTarget
@@ -131,7 +130,8 @@ class MessagesReferenceLayoutTest {
     @Test fun inboxTitleAndLiveUnreadCountUseTheActualBlankPaperRegionsOfTheUnchangedAsset() {
         render(onAction = {})
         val artwork = composeRule.onNodeWithTag("messages-inbox-artwork").fetchSemanticsNode()
-        val bitmap = BitmapFactory.decodeResource(composeRule.activity.resources, R.drawable.rl_messages_inbox_collage)
+        val bitmap = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("rl_messages_inbox_collage.png").use { BitmapFactory.decodeStream(it) }
         try {
             assertEquals(1199, bitmap.width)
             assertEquals(1312, bitmap.height)

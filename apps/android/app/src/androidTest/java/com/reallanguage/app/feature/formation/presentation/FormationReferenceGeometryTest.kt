@@ -35,8 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.reallanguage.app.core.designsystem.RlColor
-import com.reallanguage.app.core.designsystem.RlPaperBackground
 import com.reallanguage.app.core.designsystem.RlTheme
+import com.reallanguage.app.feature.learning.presentation.ExerciseHint
+import com.reallanguage.app.feature.learning.presentation.TutorHost
 import com.reallanguage.app.feature.formation.domain.EnglishCandidate
 import com.reallanguage.app.feature.formation.domain.EnglishChapterDraft
 import com.reallanguage.app.feature.formation.domain.EnglishSentenceDraft
@@ -49,11 +50,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * Narrow visual checks from immutable 20-learning-targets.png / 21-final-fix.png,
- * both 1846×852. They deliberately do not assert missing paper/stamp/font fidelity.
- * The isolated screen data is not evidence of AI extraction or successful persistence.
- */
+/** Check the shared coach, paper and actions at 1846×852. Fixtures do not exercise AI or storage. */
 class FormationReferenceGeometryTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -68,19 +65,23 @@ class FormationReferenceGeometryTest {
         }
     }
 
-    @Test fun targetContinueUsesTheOriginalVisibleButtonRegionWithoutShrinkingItsTextOrLosingTheAction() {
+    @Test fun targetContinuePaintAndTouchAreaMatchTheCommonStudyFooter() {
         val actions = mutableListOf<LearningTargetAction>()
         render { LearningTargetScreen(targetState(), actions::add) }
         val label = composeRule.onNodeWithText("继续", useUnmergedTree = true)
         assertButtonLabel(label, "继续")
-        val actual = primaryButtonInk(capture())
-        // Inclusive source ink x1417..1665/y731..805. Measure the painted body,
-        // not the larger minimum-interactive/touch region required by Android.
-        assertInkBounds("20 Continue", Rect(1417f, 731f, 1666f, 806f), actual)
+        val button = composeRule.onNodeWithTag("learning_targets_continue")
+        val hit = button.fetchSemanticsNode().boundsInRoot
+        val viewport = composeRule.onNodeWithTag(VIEWPORT).fetchSemanticsNode().boundsInRoot
+        val paper = composeRule.onNodeWithTag("learning-context-paper").fetchSemanticsNode().boundsInRoot
+        assertTrue("The button must sit outside the paper", hit.top >= paper.bottom)
+        assertTrue("Primary action needs a 48dp touch area", hit.height >= 96f)
+        val paintedHeight = 40f * 2f
+        val expected = Rect(hit.left, hit.center.y - paintedHeight / 2f, hit.right, hit.center.y + paintedHeight / 2f)
+            .translate(Offset(-viewport.left, -viewport.top))
+        assertInkBounds("Continue", expected, primaryButtonInk(capture(), expected))
         label.assertIsDisplayed().performClick()
-        // A smaller painted body must retain a larger usable touch target. This
-        // physical tap is above the paint but inside the required 48dp target.
-        composeRule.onNodeWithTag(VIEWPORT).performTouchInput { click(Offset(1541.5f, 726f)) }
+        button.performTouchInput { click(Offset(center.x, 3f)) }
         assertEquals(List(2) { LearningTargetAction.ContinueRequested }, actions)
     }
 
@@ -88,9 +89,9 @@ class FormationReferenceGeometryTest {
         val actions = mutableListOf<FinalFixAction>()
         render { FinalFixScreen(finalState(), actions::add) }
         val label = composeRule.onNode(
-            hasText("确认并固定") and hasAnyAncestor(hasTestTag("final_fix_confirm")), useUnmergedTree = true,
+            hasText("确认学习目标") and hasAnyAncestor(hasTestTag("final_fix_confirm")), useUnmergedTree = true,
         )
-        assertButtonLabel(label, "确认并固定")
+        assertButtonLabel(label, "确认学习目标")
         val back = composeRule.onNodeWithTag("final_fix_back").fetchSemanticsNode().boundsInRoot
         val confirm = composeRule.onNodeWithTag("final_fix_confirm").fetchSemanticsNode().boundsInRoot
         assertEquals("Paired actions use equal widths", back.width, confirm.width, 1f)
@@ -148,14 +149,14 @@ class FormationReferenceGeometryTest {
             assertEquals("Only the two actual counts are emphasized, character $index in [$text]",
                 if (index in countIndices) RlColor.ActionVivid else RlColor.Ink, explicitColor)
         }
-        assertEquals("Numeric emphasis must not reduce the established summary type size", 18f,
+        assertEquals("Use the shared 14sp summary type size", 14f,
             layout.layoutInput.style.fontSize.value, .01f)
     }
 
     private fun assertButtonLabel(node: SemanticsNodeInteraction, text: String) {
         val layout = textLayout(node)
         assertEquals(text, layout.layoutInput.text.text)
-        assertEquals("Do not shrink the established 16sp button text to hit source geometry", 16f,
+        assertEquals("Keep the shared primary button text at 15sp", 15f,
             layout.layoutInput.style.fontSize.value, .01f)
         assertFalse("All button characters must be laid out", layout.multiParagraph.didExceedMaxLines)
         assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
@@ -181,15 +182,16 @@ class FormationReferenceGeometryTest {
         assertEquals("$name visible bottom: $actual", expected.bottom, actual.bottom, 3f)
     }
 
-    private fun primaryButtonInk(image: ImageBitmap): Rect {
+    private fun primaryButtonInk(image: ImageBitmap, expected: Rect): Rect {
         val pixels = image.toPixelMap()
         var left = image.width; var top = image.height; var right = -1; var bottom = -1
-        // Only the primary action lives in this lower-right ROI. This broad hue test
-        // accepts both the existing and source terracotta; it does not sneak in a color redesign.
-        for (y in 710 until 830) for (x in 1300 until 1760) {
-            if (isRed(pixels[x, y])) {
-                left = minOf(left, x); top = minOf(top, y)
-                right = maxOf(right, x); bottom = maxOf(bottom, y)
+        // Include the full touch area to detect both missing and oversized painted surfaces.
+        for (y in expected.top.toInt() - 10 until expected.bottom.toInt() + 10) {
+            for (x in expected.left.toInt() - 10 until expected.right.toInt() + 10) {
+                if (isRed(pixels[x, y])) {
+                    left = minOf(left, x); top = minOf(top, y)
+                    right = maxOf(right, x); bottom = maxOf(bottom, y)
+                }
             }
         }
         assertTrue("The real rendered button must have a non-empty painted body", right >= left && bottom >= top)
@@ -222,7 +224,7 @@ class FormationReferenceGeometryTest {
             CompositionLocalProvider(LocalDensity provides Density(2f, 1f)) {
                 RlTheme {
                     Box(Modifier.requiredSize(923.dp, 426.dp).testTag(VIEWPORT)) {
-                        RlPaperBackground { content() }
+                        TutorHost("formation", ExerciseHint("看看右边的内容。"), integrated = true) { content() }
                     }
                 }
             }

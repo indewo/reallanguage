@@ -1,5 +1,7 @@
 # APK 无引用资源清理
 
+> 2026-12-20 的[资源清理及实机复测](ANDROID_SCENE_TO_LESSON_2026-12-20.md#资源检查)包括数字人、音频和历史设计稿资源。下文记录 11 月 24 日版本。
+
 2026-11-24；分支 `codex/android-feedback-fixes-20261116`，开始时 fetch 后基线为 `6538cd602ef3a2ef733053c0c2fce3dd7ab41bdb`。未覆盖 gradle.properties、deploy 等无关改动。
 
 ## 结果

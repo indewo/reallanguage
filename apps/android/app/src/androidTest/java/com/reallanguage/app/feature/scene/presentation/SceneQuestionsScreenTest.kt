@@ -19,7 +19,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.reallanguage.app.core.app.configureFocusedLearningWindow
-import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.scene.domain.SceneAnswer
 import com.reallanguage.app.feature.scene.domain.SceneContentType
 import com.reallanguage.app.feature.scene.domain.SceneQuestion
@@ -49,7 +48,7 @@ class SceneQuestionsScreenTest {
         val previous = SceneQuestion("q1", "你和对方是什么关系？", emptyList())
         val answer = SceneAnswer("q1", "我们是同事")
         composeRule.setContent {
-            RlTheme {
+            SceneTestSheet {
                 SceneQuestionsScreen(
                     SceneQuestionsUiState(
                         start = SceneStart.DirectDescription("向同事解释项目延期"),
@@ -65,8 +64,8 @@ class SceneQuestionsScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("scene-questions-header").assertIsDisplayed()
-        composeRule.onNodeWithTag("scene-questions-artwork").assertIsDisplayed()
+        composeRule.onNodeWithTag("learning-page-heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutor-pane").assertIsDisplayed()
         composeRule.onNodeWithTag("scene-questions-options").assertIsDisplayed()
         composeRule.onNodeWithText("第2问 / 最多10问").assertIsDisplayed()
         composeRule.onNodeWithTag("scene-questions-answer").assertDoesNotExist()
@@ -77,6 +76,25 @@ class SceneQuestionsScreenTest {
             listOf(SceneQuestionsAction.PreviousRequested, SceneQuestionsAction.AnswerSubmitted),
             actions,
         )
+    }
+
+    @Test
+    fun insufficientInformationReturnsToAnEditableStepEvenWithNoPriorQuestion() {
+        val actions = mutableListOf<SceneQuestionsAction>()
+        var state by mutableStateOf(SceneQuestionsUiState(
+            start = SceneStart.DirectDescription("想商量改期"),
+            contentType = SceneContentType.DIALOGUE,
+            error = SceneQuestionsError.INSUFFICIENT_INFORMATION,
+            loading = false,
+        ))
+        composeRule.setContent { SceneTestSheet { SceneQuestionsScreen(state, actions::add) } }
+        composeRule.onNodeWithTag("scene-questions-submit").performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(SceneQuestionsAction.BackRequested), actions)
+            state = state.copy(confirmedAnswers = listOf(SceneAnswer("q1", "同事", "对方是谁？")))
+        }
+        composeRule.onNodeWithTag("scene-questions-submit").performClick()
+        composeRule.runOnIdle { assertEquals(SceneQuestionsAction.PreviousRequested, actions.last()) }
     }
 
     @Test
@@ -96,7 +114,7 @@ class SceneQuestionsScreenTest {
     fun missingQuestionAfterGenerationReturnOffersRetryInsteadOfBlankSubmit() {
         val actions = mutableListOf<SceneQuestionsAction>()
         composeRule.setContent {
-            RlTheme {
+            SceneTestSheet {
                 SceneQuestionsScreen(
                     SceneQuestionsUiState(
                         start = SceneStart.DirectDescription("向同事解释项目延期"),
@@ -121,7 +139,7 @@ class SceneQuestionsScreenTest {
         val actions = mutableListOf<SceneQuestionsAction>()
         val question = SceneQuestion("q1", "这次沟通发生在哪里？", listOf("办公室", "线上会议", "即时消息"))
         composeRule.setContent {
-            RlTheme {
+            SceneTestSheet {
                 SceneQuestionsScreen(
                     SceneQuestionsUiState(
                         start = SceneStart.DirectDescription("向同事解释项目延期"),
@@ -135,7 +153,7 @@ class SceneQuestionsScreenTest {
             }
         }
         val tags = listOf(
-            "scene-questions-header", "scene-questions-artwork", "scene-questions-progress",
+            "learning-page-heading", "tutor-pane", "scene-questions-progress",
             "scene-questions-options", "scene-questions-submit",
         )
         composeRule.onNodeWithTag("scene-questions-answer").assertDoesNotExist()
@@ -164,7 +182,7 @@ class SceneQuestionsScreenTest {
         var answer by mutableStateOf("办公室")
         var submitted: String? = null
         composeRule.setContent {
-            RlTheme {
+            SceneTestSheet {
                 SceneQuestionsScreen(SceneQuestionsUiState(
                     start = SceneStart.DirectDescription("沟通计划"),
                     contentType = SceneContentType.DIALOGUE,
@@ -191,7 +209,7 @@ class SceneQuestionsScreenTest {
 
     private fun showProgress(confirmedCount: Int) {
         composeRule.setContent {
-            RlTheme {
+            SceneTestSheet {
                 SceneQuestionsScreen(SceneQuestionsUiState(
                     start = SceneStart.DirectDescription("向同事解释项目延期"),
                     contentType = SceneContentType.DIALOGUE,

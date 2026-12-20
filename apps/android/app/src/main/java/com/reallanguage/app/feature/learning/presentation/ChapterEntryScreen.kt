@@ -24,11 +24,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -55,6 +50,14 @@ internal fun ChapterTutorBody(modifier: Modifier, content: @Composable BoxWithCo
             TutorPane(Modifier.fillMaxHeight().fillMaxWidth(.315f).familiarDivider().padding(end = 10.dp))
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp), content = content)
         }
+    }
+}
+
+@Composable
+private fun PreparationPaper(modifier: Modifier, content: @Composable BoxWithConstraintsScope.() -> Unit) {
+    RetellPaper(modifier.testTag("learning-context-paper")) {
+        ChapterTutorBody(Modifier.fillMaxSize().padding(start = 27.dp, top = 7.dp, end = 14.dp, bottom = 7.dp),
+            content = content)
     }
 }
 
@@ -104,7 +107,7 @@ fun ChapterEntryScreen(
             val failed = state.failed || onRetryPlan != null
             when {
                 failed || state.loading || state.chapter == null || !planReady ->
-                    ChapterTutorBody(Modifier.weight(1f).fillMaxWidth()) {
+                    PreparationPaper(Modifier.weight(1f).fillMaxWidth()) {
                         if (failed) Column(
                             Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -120,9 +123,9 @@ fun ChapterEntryScreen(
                     }
                     val steps = chapterPlanFor(counts, patternCount > 0).modules.size
                     val time = durationText(estimate(counts).sum())
-                    ChapterTutorBody(Modifier.weight(1f).fillMaxWidth()) {
+                    PreparationPaper(Modifier.weight(1f).fillMaxWidth()) {
                         val guided = LocalTutor.current != null
-                        val stackCards = if (guided) maxWidth < 440.dp * fontScale else narrow
+                        val stackCards = if (guided) maxWidth < 390.dp * fontScale else narrow
                         val focusMin = if (guided && maxWidth < 525.dp * fontScale) 63.dp else 48.dp
                         val focusHeight = (maxHeight * .22f).coerceIn(focusMin * fontScale, 95.dp * fontScale)
                         val gap = if (compact) 4.dp else 10.dp
@@ -154,8 +157,8 @@ fun ChapterEntryScreen(
                             if (narrow) PracticeText("共 $steps 步 · $time", color = RlColor.TextSecondary, size = 13)
                         }
                         if (!narrow) PracticeText("共 $steps 步 · $time", color = RlColor.TextSecondary)
-                        LearningAction("开始学习", { onAction(ChapterEntryAction.StartRequested) },
-                            Modifier.width(if (narrow) 116.dp else 168.dp).testTag("chapter_entry_start"),
+                        SheetAction("开始学习", { onAction(ChapterEntryAction.StartRequested) },
+                            Modifier.testTag("chapter_entry_start"),
                             enabled = chapter.sentences.any { it.isFocus }, primary = true)
                     }
                 }
@@ -172,14 +175,7 @@ private fun FocusStrip(chapter: FixedLearningChapter, modifier: Modifier) {
     BoxWithConstraints(modifier.testTag("chapter_entry_sentences")) {
         val compact = maxWidth < 745.dp * LocalDensity.current.fontScale
         val stacked = maxWidth < 525.dp * LocalDensity.current.fontScale
-        // Use only the ruled paper. Its baked-in holes would stretch in a single-row strip.
-        Image(BitmapPainter(ImageBitmap.imageResource(R.drawable.rl_v73_learning_context_paper),
-            srcOffset = IntOffset(96, 128), srcSize = IntSize(2048, 466)), null,
-            Modifier.matchParentSize().alpha(.55f), contentScale = ContentScale.FillBounds)
-        Image(painterResource(R.drawable.rl_focus_punch_holes_v2), null,
-            Modifier.fillMaxHeight().aspectRatio(320f / 1536f, matchHeightConstraintsFirst = true)
-                .align(Alignment.CenterStart).testTag("learning-round-hole-strip"), contentScale = ContentScale.Fit)
-        Row(Modifier.fillMaxSize().padding(start = 22.dp, end = 8.dp),
+        Row(Modifier.fillMaxSize().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 18.dp)) {
             LearningRibbon(if (sentences.size == 1) "重点句" else "重点句 ${index + 1} / ${sentences.size}",
                 Modifier.testTag("chapter_entry_focus_badge"), practiceInks[1])
@@ -218,17 +214,27 @@ internal fun PracticeCards(
     val scale = LocalDensity.current.fontScale
     val card: @Composable (Int, Modifier) -> Unit = { index, area ->
         val phase = chapterStudyPhases[index]
-        val summary = phase.modules.filter { it in active }.joinToString(" · ") { stageSummary.getValue(it) }
+        val labels = phase.modules.filter { it in active }.map { stageSummary.getValue(it) }
         val changed = phase.modules.any { it in edited && (it != "LR-07" || patternAvailable) }
         BoxWithConstraints(area.testTag("chapter_entry_phase_$index").clickable(enabled, role = Role.Button) { onEdit(index) }) {
             val small = maxHeight < 190.dp * scale || maxWidth < 228.dp * scale
+            // Keep the summaries on one baseline across the three cards. On very narrow
+            // stacked cards wrap between module names, not in the middle of “听写”.
+            val compactSummary = maxWidth < 154.dp * scale
+            val summary = when {
+                maxWidth < 125.dp * scale -> labels.chunked(if (labels.all { it.length <= 2 }) 2 else 1)
+                    .joinToString("\n") { it.joinToString(" · ") }
+                compactSummary -> labels.joinToString("·")
+                else -> labels.joinToString(" · ")
+            }
             Image(painterResource(R.drawable.rl_practice_paper), null, Modifier.matchParentSize(),
                 contentScale = ContentScale.FillBounds)
             Image(painterResource(R.drawable.rl_practice_tape), null,
                 Modifier.align(Alignment.TopCenter).fillMaxWidth(.28f).height(maxHeight * .095f)
                     .rotate(when (index) { 0 -> -3f; 1 -> 2f; else -> -1f }).alpha(.65f),
                 colorFilter = ColorFilter.tint(practiceInks[index], BlendMode.Modulate), contentScale = ContentScale.FillBounds)
-            Column(Modifier.fillMaxSize().padding(horizontal = maxWidth * .07f, vertical = maxHeight * .098f),
+            val inset = maxWidth * (if (maxWidth < 134.dp * scale) .05f else .07f)
+            Column(Modifier.fillMaxSize().padding(horizontal = inset, vertical = maxHeight * .098f),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (small) 3.dp else 6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     PracticeText(durationText(times[index]), Modifier.weight(1f),

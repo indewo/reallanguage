@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.asAndroidBitmap
-import com.reallanguage.app.core.designsystem.RlTheme
 import com.reallanguage.app.feature.scene.domain.SceneContentType
 import com.reallanguage.app.feature.scene.domain.SceneQuestionSession
 import com.reallanguage.app.feature.scene.domain.SceneStart
@@ -30,8 +29,9 @@ class SceneGenerationScreenTest {
             SceneStart.DirectDescription("项目延期"), SceneContentType.DIALOGUE, emptyList(), operationId = "op",
         )
         composeRule.setContent {
-            RlTheme { SceneGenerationScreen(SceneGenerationUiState(session, generating = true, stage = 1), {}) }
+            SceneTestSheet { SceneGenerationScreen(SceneGenerationUiState(session, generating = true, stage = 1), {}) }
         }
+        composeRule.onNodeWithTag("tutor-pane").assertIsDisplayed()
         composeRule.onNodeWithTag("scene-generation-workspace").assertIsDisplayed()
         composeRule.onNodeWithTag("scene-generation-progress").assertIsDisplayed()
         composeRule.onNodeWithText("项目延期").assertIsDisplayed()

@@ -17,6 +17,7 @@ it("binds attempts to owner and command, charges measured usage and stores only 
   await expect(gateway.execute({ ...command, providerAttemptId: "wrong" })).rejects.toThrow();
   expect(synthesize).not.toHaveBeenCalled();
   const result = await gateway.execute({ ...command, providerAttemptId: quote.providerAttemptId });
+  expect(result.receipt.modelSource).toBe("dashscope/qwen3-tts-flash");
   expect(result.receipt.providerCostMicroCny).toBe(24);
   expect(result.output).not.toHaveProperty("downloadUrl");
   expect(put.mock.calls[0]![0]).toBe("owner");
