@@ -548,10 +548,19 @@ class ProductionAppGraph(
         val epoch = sessionRuntime.accountEpoch
         fun current() = owner != null && sessionRuntime.accountId == owner && sessionRuntime.accountEpoch == epoch && allowed()
         val revisions = com.reallanguage.app.feature.learning.data.SentenceAudioRevisionStore(applicationContext)
-        val engine = com.reallanguage.app.feature.learning.data.RemoteSentenceSpeechEngine(load = { text, regenerate ->
+        val cache = owner?.let { com.reallanguage.app.feature.learning.data.SentencePlaybackCache(applicationContext, it) }
+        val engine = com.reallanguage.app.feature.learning.data.RemoteSentenceSpeechEngine(load = audio@{ text, regenerate ->
             check(current())
             val digest = java.security.MessageDigest.getInstance("SHA-256")
                 .digest("$owner:en-US:Jennifer:v2:$text".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+            if (!regenerate && cache != null) {
+                val hit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.read(digest) }
+                check(current())
+                if (hit != null) {
+                    if (BuildConfig.DEBUG) android.util.Log.i("RlRemoteSpeech", "device cache hit")
+                    return@audio hit
+                }
+            }
             val originalCommand = "sentence-audio-$digest"
             val generation = revisions.request(digest, regenerate)
             val retry = generation > 0
@@ -563,6 +572,8 @@ class ProductionAppGraph(
             if (generation > 1) body.put("retryGeneration", generation)
             val response = transport.execute(com.reallanguage.app.core.network.HttpRequest("POST", "/api/v1/media/sentence-audio", body.toString(),
                 mapOf("Authorization" to "Bearer ${sessionRuntime.accessToken}")))
+            if (BuildConfig.DEBUG) android.util.Log.i("RlRemoteSpeech", "render status=${response.statusCode}")
+            if (response.statusCode == 410 && current()) throw com.reallanguage.app.feature.learning.data.RemoteSentenceSpeechEngine.ExpiredAudio()
             check(current() && response.statusCode in 200..299)
             val metadata = org.json.JSONObject(response.body)
             val reference = metadata.getString("audioObjectRef")
@@ -572,12 +583,19 @@ class ProductionAppGraph(
             revisions.delivered(digest, generation)
             val payload = transport.execute(com.reallanguage.app.core.network.HttpRequest("GET", "/api/v1/media/sentence-audio/$reference/payload", "",
                 mapOf("Authorization" to "Bearer ${sessionRuntime.accessToken}")))
+            if (BuildConfig.DEBUG) android.util.Log.i("RlRemoteSpeech", "payload status=${payload.statusCode}")
+            if (payload.statusCode == 404 && current()) throw com.reallanguage.app.feature.learning.data.RemoteSentenceSpeechEngine.ExpiredAudio()
             check(current() && payload.statusCode == 200)
             val audio = org.json.JSONObject(payload.body)
             check(audio.getString("audioMimeType") == "audio/wav")
             val base64 = audio.getString("audioBase64")
             check(base64.length <= 23_000_000)
-            android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+            val wav = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (current()) cache?.save(digest, wav)
+            }
+            check(current())
+            wav
         }, allowed = ::current)
         return AndroidSentenceSpeaker(engine, ::current)
     }
@@ -5642,7 +5660,7 @@ private fun ExplanationReadingRoute(
             }
         }
     }
-    ExplanationReadingScreen(state, { action ->
+    ExplanationReadingScreen(state.copy(audioExpired = state.audioFailed && speaker.audioExpired), { action ->
         if (action == ExplanationReadingAction.RegenerateAudioRequested) {
             val text = state.pronunciationText ?: route.chapter.sentences.first { it.sentenceId == route.focusSentenceId }.textEn
             if (state.audioFailed && speaker.requestRegeneration(text.normalizedEnglishTypography())) reading.onAction(action)

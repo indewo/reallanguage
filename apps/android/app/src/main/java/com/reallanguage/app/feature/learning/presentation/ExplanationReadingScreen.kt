@@ -180,10 +180,11 @@ private fun ExplanationCard(
         ?: if (activeId != null && state.loading) "正在获取当前词语解释…"
         else if (activeId != null && state.loadingFailed) "当前词语解释暂时不可用，请重新点击该词重试。"
         else null
+    val shortWord = guided && phrase.length <= 12 && meaning.orEmpty().length <= 10
     BoxWithConstraints(modifier.clipToBounds()) {
         val compact = maxHeight < 122.dp || maxWidth < 235.dp
         Image(painterResource(R.drawable.rl_torn_blue), null,
-            Modifier.matchParentSize().graphicsLayer { scaleX = 1.01f; scaleY = 1.14f },
+            Modifier.matchParentSize(),
             contentScale = ContentScale.FillBounds)
         val assessmentHeight = if (guided) maxOf(40.dp, maxHeight * .4f).coerceAtMost(maxHeight * .55f)
             else maxHeight * .48f
@@ -198,15 +199,18 @@ private fun ExplanationCard(
                     phrase, Modifier.fillMaxWidth().testTag("explanation_expression_card_display"),
                     color = RlColor.OnPrimary, fontFamily = if (subject == null) EditorialFont.Serif else ExplanationTopicFont,
                     fontWeight = FontWeight.SemiBold, letterSpacing = (-.25).sp,
-                    fontSize = if (compact) 15.sp else 16.sp, lineHeight = if (compact) 19.sp else 21.sp,
+                    textAlign = if (shortWord) androidx.compose.ui.text.style.TextAlign.Center else null,
+                    fontSize = if (shortWord) 19.sp else if (compact) 15.sp else 16.sp, lineHeight = if (shortWord) 23.sp else if (compact) 19.sp else 21.sp,
                 )
                 if (meaning != null) {
                     Text(meaning, Modifier.fillMaxWidth().testTag("explanation_expression_card_meaning"),
                         color = Color(0xFFFFFBF1), fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Medium,
+                        textAlign = if (shortWord) androidx.compose.ui.text.style.TextAlign.Center else null,
                         fontSize = if (compact) 12.sp else 13.sp, lineHeight = if (compact) 16.sp else 19.sp)
                 }
             }
             Column(Modifier.fillMaxWidth().heightIn(max = assessmentHeight).verticalScroll(rememberScrollState())) {
+                if (shortWord) Spacer(Modifier.height(6.dp))
                 targetAssessment(phrase)
             }
         }
@@ -222,6 +226,7 @@ private fun ExplanationText(
     regenerate: () -> Unit,
 ) {
     val scroll = rememberScrollState()
+    androidx.compose.runtime.LaunchedEffect(state.audioFailed) { if (state.audioFailed) scroll.scrollTo(0) }
     val overflow by remember { derivedStateOf { scroll.maxValue > 0 } }
     val details = state.selectedExpression
     val guided = LocalTutor.current != null
@@ -240,7 +245,9 @@ private fun ExplanationText(
                 Modifier.fillMaxWidth().testTag("explanation_content"),
                 verticalArrangement = Arrangement.spacedBy(if (details != null) 4.dp else 7.dp),
             ) {
-                if (state.audioFailed) {
+                if (state.audioExpired) {
+                    Text("发音已过期", color = RlColor.Error, style = bodyStyle)
+                } else if (state.audioFailed) {
                     Text(stringResource(R.string.learning_audio_failed), color = RlColor.Error)
                     TextButton(onClick = { onAction(ExplanationReadingAction.RegenerateAudioRequested) },
                         enabled = state.voiceEnabled && !state.loading && !state.progressFailed) { Text("重新生成发音（重新计费）") }
@@ -348,9 +355,16 @@ private fun ExplanationControls(
     onAction: (ExplanationReadingAction) -> Unit,
 ) {
     val enabled = !state.loading && !state.progressFailed
+    var ask by remember(state.audioExpired, state.pronunciationText) { mutableStateOf(false) }
+    if (ask) com.reallanguage.app.core.designsystem.RlEditorialDialog(
+        title = "重新生成发音？", onDismissRequest = { ask = false },
+        body = { Text("原音频已过期，重新生成会再次计费。", color = RlColor.Ink, fontFamily = EditorialFont.Serif) },
+        primaryText = "生成并播放", onPrimary = { ask = false; onAction(ExplanationReadingAction.RegenerateAudioRequested) },
+        secondaryText = "取消", onSecondary = { ask = false },
+    )
     LearningAction(
-        text = stringResource(if (state.audioPlaying) R.string.learning_mute else R.string.learning_pronounce),
-        onClick = { onAction(ExplanationReadingAction.AudioToggled) },
+        text = if (state.audioExpired) "重新生成" else stringResource(if (state.audioPlaying) R.string.learning_mute else R.string.learning_pronounce),
+        onClick = { if (state.audioExpired) ask = true else onAction(ExplanationReadingAction.AudioToggled) },
         enabled = state.voiceEnabled && enabled,
         modifier = Modifier.testTag("explanation_audio_toggle"),
     )
@@ -371,6 +385,7 @@ internal fun ExplanationReadingUiState.tutorHint(confirmRegeneration: Boolean = 
     loadingFailed && activeExpressionId != null && selectedExpression == null ->
         encouragement("再点一下这个词，重新看讲解。")
     loadingFailed -> encouragement("讲解暂时没更新，可以先看原句。")
+    audioExpired -> encouragement("发音已过期，点「重新生成」可以再听。")
     audioFailed -> encouragement("发音没播出来，可以先看文字。")
     selectedExpression != null -> ExerciseHint("把这个表达放回原句，试着自己读读。")
     expressions.isNotEmpty() -> ExerciseHint("点点划线的词，看看在这里怎么用。")

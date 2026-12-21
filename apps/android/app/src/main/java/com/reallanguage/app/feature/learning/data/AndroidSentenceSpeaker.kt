@@ -31,6 +31,7 @@ class AndroidSentenceSpeaker internal constructor(
     private val engine: SentenceSpeechEngine,
     private val isPlaybackAllowed: () -> Boolean = { true },
 ) {
+    internal val audioExpired get() = (engine as? RemoteSentenceSpeechEngine)?.expired == true
     fun requestRegeneration(text: String): Boolean = isPlaybackAllowed() && engine.requestRegeneration(text)
     constructor(context: Context, isPlaybackAllowed: () -> Boolean = { true }) :
         this(NativeSentenceSpeechEngine(context.applicationContext), isPlaybackAllowed)

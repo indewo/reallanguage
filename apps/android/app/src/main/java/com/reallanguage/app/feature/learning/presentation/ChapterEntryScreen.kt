@@ -12,7 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.ViewColumn
+
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
@@ -123,6 +123,18 @@ fun ChapterEntryScreen(
                     }
                     val steps = chapterPlanFor(counts, patternCount > 0).modules.size
                     val time = durationText(estimate(counts).sum())
+                    if (detail) PracticeDialog(
+                        "本章练习次数", time, { detail = false }, maxWidth = 760.dp,
+                        footer = {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                PracticeText(if (editable) "仅本章生效" else "本章已开始", Modifier.weight(1f), RlColor.TextSecondary, 13)
+                                LearningAction("完成", { detail = false }, Modifier.width(100.dp).testTag("chapter_counts_done"), primary = true)
+                            }
+                        },
+                    ) {
+                        PracticeArrangement(counts, editable, onRepetitionChange, patternCount > 0, estimate,
+                            modifier = Modifier.fillMaxWidth())
+                    }
                     PreparationPaper(Modifier.weight(1f).fillMaxWidth()) {
                         val guided = LocalTutor.current != null
                         val stackCards = if (guided) maxWidth < 390.dp * fontScale else narrow
@@ -135,24 +147,20 @@ fun ChapterEntryScreen(
                             verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (!headerSettings) settingsButton?.invoke()
                             FocusStrip(chapter, Modifier.fillMaxWidth().height(focusHeight))
-                            val area = if (detail) Modifier.fillMaxWidth()
-                                .background(Color(0x88FCFAF6), RoundedCornerShape(8.dp))
-                                .border(1.dp, RlColor.Border, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                            else if (stackCards) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(cardHeight)
+                            val area = if (stackCards) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(cardHeight)
                             PracticeArrangement(counts, editable, onRepetitionChange, patternCount > 0, estimate,
-                                showCards = !detail, edited = edited, modifier = area.testTag("chapter_entry_stages"))
+                                showCards = true, edited = edited, modifier = area.testTag("chapter_entry_stages"))
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(if (narrow) 6.dp else 16.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Row(Modifier.testTag("chapter_entry_detail").clickable(role = Role.Button) { detail = !detail }
+                            Row(Modifier.testTag("chapter_entry_detail").clickable(role = Role.Button) { detail = true }
                                 .heightIn(min = if (narrow) 32.dp else 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (detail) Icons.Outlined.ViewColumn else Icons.Outlined.Tune, null,
+                                Icon(Icons.Outlined.Tune, null,
                                     Modifier.size(18.dp), tint = practiceInks[1])
                                 Spacer(Modifier.width(6.dp))
-                                PracticeText(if (detail) "按阶段查看" else "查看全部次数", color = practiceInks[1], bold = true)
+                                PracticeText(if (editable) "调整练习次数" else "查看练习次数", color = practiceInks[1], bold = true)
                             }
                             if (narrow) PracticeText("共 $steps 步 · $time", color = RlColor.TextSecondary, size = 13)
                         }

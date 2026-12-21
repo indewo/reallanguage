@@ -102,7 +102,7 @@ class TutorJourneyTest {
             assertEquals(stages, bounds("chapter_entry_stages"))
             assertEquals(start, bounds("chapter_entry_start"))
             ui.onNodeWithTag("chapter_entry_detail").performTouchInput { click() }
-            checkPane("点次数就能改，只对这一章生效。")
+            ui.onNodeWithTag("chapter_counts_done").performClick()
             assertEquals(pane, bounds("tutor-pane"))
             ui.onNodeWithTag("chapter_entry_start").performTouchInput { click() }
             ui.runOnIdle { assertEquals(listOf(ChapterEntryAction.StartRequested), actions) }

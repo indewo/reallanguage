@@ -262,7 +262,7 @@ private fun PracticeEditor(
 }
 
 @Composable
-private fun PracticeDialog(
+internal fun PracticeDialog(
     title: String, duration: String?, onDismiss: () -> Unit, maxWidth: Dp = 486.dp,
     footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
 ) {

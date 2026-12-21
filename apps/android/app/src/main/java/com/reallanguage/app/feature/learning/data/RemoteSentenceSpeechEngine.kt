@@ -19,6 +19,9 @@ internal class RemoteSentenceSpeechEngine(
     private val allowed: () -> Boolean,
 ) : SentenceSpeechEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    class ExpiredAudio : Exception()
+    var expired = false
+        private set
     private var pending: Job? = null
     private var player: MediaPlayer? = null
     private var source: MemorySpeechSource? = null
@@ -41,6 +44,7 @@ internal class RemoteSentenceSpeechEngine(
         text: String, rate: Float, locale: Locale, started: () -> Unit, finished: (Boolean) -> Unit,
     ): Boolean {
         stop()
+        expired = false
         if (com.reallanguage.app.BuildConfig.DEBUG) android.util.Log.i("RlRemoteSpeech", "start closed=$closed allowed=${allowed()} locale=$locale rate=$rate")
         if (closed || !allowed() || text.isBlank() || locale.language != "en" || !rate.isFinite() || rate !in .5f..2f) return false
         completion = finished
@@ -78,7 +82,10 @@ internal class RemoteSentenceSpeechEngine(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (com.reallanguage.app.BuildConfig.DEBUG) android.util.Log.w("RlRemoteSpeech", "failed ${failure.javaClass.simpleName}")
-                if (lease == generation) finish(false)
+                if (lease == generation) {
+                    expired = failure is ExpiredAudio
+                    finish(false)
+                }
             }
             finally { downloaded?.fill(0) }
         }
