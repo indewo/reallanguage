@@ -11,7 +11,7 @@ internal data class TutorRoute(
 
 /** Fallbacks only. The active screen knows the actual round, playback, recording and result. */
 internal fun tutorRoute(route: HomeDiaryRoute): TutorRoute? = when (route) {
-    is HomeDiaryRoute.SceneHome -> TutorRoute("选个最近想用英语聊的话题吧。", TutorPose.Wave)
+    is HomeDiaryRoute.SceneHome -> TutorRoute("选个最近想用英语聊的话题吧。", TutorPose.SceneChoice)
     is HomeDiaryRoute.SceneDirectDescription -> TutorRoute("想跟谁说话？想说什么？", TutorPose.Listen)
     is HomeDiaryRoute.SceneTypeSelection -> TutorRoute("想练一问一答就选对话，想讲件事就选短文。")
     is HomeDiaryRoute.SceneQuestions -> TutorRoute("选项里没有合适的？可以自己写。", TutorPose.Listen)

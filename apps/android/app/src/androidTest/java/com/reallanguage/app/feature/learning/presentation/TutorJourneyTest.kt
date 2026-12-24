@@ -217,7 +217,7 @@ class TutorJourneyTest {
     @Test fun animatedPortraitsChangeWithoutSwitchingLooks() {
         ui.setContent { RlTheme {
             Row(Modifier.fillMaxSize(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                listOf(TutorPose.Point, TutorPose.Listen, TutorPose.Praise).forEach { pose ->
+                listOf(TutorPose.SceneChoice, TutorPose.Listen, TutorPose.Praise).forEach { pose ->
                     XiaohePortrait(pose, Modifier.weight(1f).aspectRatio(1.35f), 0, null)
                 }
             }

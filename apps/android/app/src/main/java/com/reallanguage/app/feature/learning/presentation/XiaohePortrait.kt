@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
-internal enum class TutorPose { Wave, Point, Listen, Encourage, Praise, Rest, Talk }
+internal enum class TutorPose { Wave, SceneChoice, Point, Listen, Encourage, Praise, Rest, Talk }
 
 private fun pulse(t: Long, start: Long, duration: Long): Float {
     val phase = ((t - start).toFloat() / duration).coerceIn(0f, 1f)
@@ -36,19 +36,21 @@ internal fun XiaohePortrait(pose: TutorPose, modifier: Modifier, replay: Int, vo
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val art by produceState<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap(), assets) {
         value = withContext(Dispatchers.IO) {
-            listOf("front", "blink", "closed", "open", "round", "point", "listen", "praise").associateWith {
+            listOf("side_eyes", "side_lips", "front", "blink", "closed", "open", "round", "point", "listen", "praise").associateWith {
                 assets.open("tutor/b_$it.png").use { stream -> BitmapFactory.decodeStream(stream).asImageBitmap() }
             }
         }
     }
     if (art.isEmpty()) return
     val gesture = when (pose) {
-        TutorPose.Point, TutorPose.Wave -> "point"
+        TutorPose.SceneChoice, TutorPose.Point, TutorPose.Wave -> "point"
         TutorPose.Listen -> "listen"
         TutorPose.Praise, TutorPose.Encourage -> "praise"
         else -> "front"
     }
-    val speaking = voice?.playing == true
+    val choosing = pose == TutorPose.SceneChoice
+    val playing by rememberUpdatedState(voice?.playing == true)
+    val replayCount by rememberUpdatedState(replay)
     var picture by remember { mutableStateOf(gesture) }
     var blink by remember { mutableFloatStateOf(0f) }
     var jaw by remember { mutableFloatStateOf(0f) }
@@ -58,10 +60,10 @@ internal fun XiaohePortrait(pose: TutorPose, modifier: Modifier, replay: Int, vo
     var tilt by remember { mutableFloatStateOf(0f) }
     var wrist by remember { mutableFloatStateOf(0f) }
     var shown by remember(pose, replay) { mutableStateOf(false) }
-    LaunchedEffect(lifecycle, pose, replay, speaking, voice) {
+    LaunchedEffect(lifecycle, pose, if (choosing) 0 else replay, !choosing && playing, voice) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val animate = ValueAnimator.areAnimatorsEnabled()
-            picture = if (speaking || shown && animate) "front" else gesture
+            picture = if (!choosing && (playing || shown && animate)) "front" else gesture
             shown = true
             blink = 0f
             jaw = 0f
@@ -71,6 +73,8 @@ internal fun XiaohePortrait(pose: TutorPose, modifier: Modifier, replay: Int, vo
             breath = 0f
             if (!animate) return@repeatOnLifecycle
             val start = SystemClock.uptimeMillis()
+            var gestureStart = start
+            var seenReplay = replayCount
             var nextBlink = start + Random.nextLong(2300, 4100)
             var cycleStart = start
             var cycleMs = Random.nextLong(3100, 4800)
@@ -78,32 +82,49 @@ internal fun XiaohePortrait(pose: TutorPose, modifier: Modifier, replay: Int, vo
             var last = 0
             while (true) {
                 val now = SystemClock.uptimeMillis()
-                val elapsed = now - start
+                val speaking = playing
+                if (seenReplay != replayCount) {
+                    seenReplay = replayCount
+                    gestureStart = now
+                }
+                val elapsed = now - gestureStart
                 if (now - cycleStart >= cycleMs) {
                     cycleStart = now
                     side = if (Random.nextBoolean()) -1f else 1f
                     cycleMs = Random.nextLong(3100, 4800)
                 }
                 breath = 2.4f * (1f - kotlin.math.cos(6.283185f * (now - cycleStart) / cycleMs))
-                if (elapsed >= 2650) picture = "front"
+                if (!choosing && elapsed >= 2650) picture = "front"
                 val beat = pulse(elapsed, 0, 1260)
                 val echo = pulse(elapsed, 1200, 1320)
                 val idle = pulse(now - cycleStart, 120, cycleMs - 360)
-                tilt = when (picture) {
-                    "point" -> 4f * beat - 2f * echo
+                val targetTilt = when (picture) {
+                    "point" -> if (choosing) 3.5f * pulse(elapsed, 0, 2800) + side * idle * 2.5f else 4f * beat - 2f * echo
                     "listen" -> 6f * beat + 2f * echo
                     "praise" -> 4f * beat + 3f * echo
                     else -> side * idle * (if (speaking) 3f else 5f)
                 }
-                wrist = 9f * (1f - beat) - 4f * echo
-                val level = if (speaking) voice.jaw() else 0
+                if (choosing) {
+                    // Hold the offer while the learner scans the list. Replay eases from the current joint angles.
+                    fun ease(from: Long, duration: Long): Float {
+                        val t = ((elapsed - from).toFloat() / duration).coerceIn(0f, 1f)
+                        return t * t * (3f - 2f * t)
+                    }
+                    val offer = ease(0, 950) - ease(5200, 1700)
+                    wrist += (9f - 12f * offer + 2f * idle - wrist) * .16f
+                    tilt += (targetTilt - tilt) * .18f
+                } else {
+                    tilt = targetTilt
+                    wrist = 9f * (1f - beat) - 4f * echo
+                }
+                val level = if (speaking && voice != null) voice.jaw() else 0
                 if (level > 0 && last == 0) rounded = Random.nextInt(4) == 0
                 last = level
                 jaw += (level - jaw) * .65f
                 val nod = when (picture) {
                     "praise" -> 15f * pulse(elapsed, 120, 530) + 11f * pulse(elapsed, 680, 490)
                     "listen" -> 10f * echo
-                    "point" -> 8f * beat
+                    "point" -> if (choosing) 7f * pulse(elapsed, 0, 1900) + jaw + 4f * idle else 8f * beat
                     else -> if (speaking) jaw * 1.6f else 9f * pulse(now - cycleStart, 600, 980)
                 }
                 dip += (nod - dip) * .32f
@@ -153,6 +174,12 @@ internal fun XiaohePortrait(pose: TutorPose, modifier: Modifier, replay: Int, vo
                 rotate(tilt, neck)
             }) {
                 clipRect(0f, 0f, right, neck.y + 4f) { drawImage(base) }
+                if (choosing && pointing) {
+                    scale(536f / 1170f, 616f / 1345f, Offset.Zero) {
+                        if (blink > .01f) drawImage(art.getValue("side_eyes"), Offset(371f, 343f), blink)
+                        drawImage(art.getValue("side_lips"), Offset(463f, 539f), (1f - jaw / 4f).coerceIn(0f, 1f))
+                    }
+                }
                 if (front) {
                     fun layer(name: String, x: Float, y: Float, alpha: Float) {
                         if (alpha > .01f) drawImage(art.getValue(name), androidx.compose.ui.geometry.Offset(x,y), alpha.coerceAtMost(1f))
