@@ -3,14 +3,55 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { SentenceAudioStore } from "./sentence-audio-store.js";
+import { MeteredSentenceAudio } from "./metered-sentence-audio.js";
+
+function fixture() {
+  const wav = Buffer.alloc(46);
+  wav.write("RIFF"); wav.writeUInt32LE(38, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(24000, 24); wav.writeUInt32LE(48000, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(2, 40);
+  return wav;
+}
+
+it("replays settled speech after restart and both deadlines without another metered attempt", async () => {
+  const root = await mkdtemp(join(tmpdir(), "rl-tts-replay-"));
+  try {
+    let now = 1000, calls = 0;
+    const open = () => new SentenceAudioStore(root, Buffer.alloc(32, 7), () => now);
+    const store = open();
+    const attempts = { execute: async ({ accountId }: { accountId: string }) => {
+      calls++;
+      return store.put(accountId, fixture(), 3600000);
+    } };
+    const request = { commandId: "one", text: "Tomorrow.", language: "en-US" as const, speed: 3 as const,
+      requireWordTimings: false as const, purpose: "READING" as const };
+    const app = new MeteredSentenceAudio(attempts, store);
+    const results = await Promise.all(["one","two","three"].map(commandId => app.render("a", { ...request, commandId })));
+    expect(calls).toBe(1);
+    const ref = (results[0] as { audioObjectRef: string }).audioObjectRef;
+    now += 365 * 86400000;
+    const fresh = open();
+    await fresh.purgeExpired(async () => true);
+    const restored = new MeteredSentenceAudio(attempts, fresh);
+    expect(await restored.render("a", { ...request, commandId: "new", purpose: "DICTATION" })).toEqual(results[0]);
+    expect(await restored.read("a", ref)).toEqual(fixture());
+    expect(await restored.read("b", ref)).toBeNull();
+    expect(calls).toBe(1);
+    expect(await fresh.findSaved("a", "different-voice")).toBeNull();
+    await restored.render("b", request);
+    await restored.render("a", { ...request, commandId: "other", text: "Today." });
+    expect(calls).toBe(3);
+    await fresh.purgeExpired(async id => id !== "a");
+    expect(await restored.read("a", ref)).toBeNull();
+    await fresh.deleteAccount("b");
+    expect(await readdir(root)).toEqual([]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 it("persists encrypted audio across instances, isolates owners and expires without regeneration", async () => {
   const root = await mkdtemp(join(tmpdir(), "rl-tts-test-"));
   try {
-    const wav = Buffer.alloc(46);
-    wav.write("RIFF"); wav.writeUInt32LE(38, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
-    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(24000, 24); wav.writeUInt32LE(48000, 28);
-    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(2, 40);
+    const wav = fixture();
     const key = Buffer.alloc(32, 7);
     let now = 1000;
     const first = new SentenceAudioStore(root, key, () => now);

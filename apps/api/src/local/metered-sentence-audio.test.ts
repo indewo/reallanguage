@@ -2,6 +2,19 @@ import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { MeteredSentenceAudio } from "./metered-sentence-audio.js";
 
+it("does not publish unbilled output or call billing if the cache cannot be checked", async () => {
+  const execute = vi.fn().mockRejectedValue(new Error("unsettled"));
+  const retain = vi.fn();
+  const findSaved = vi.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("storage unavailable"));
+  const app = new MeteredSentenceAudio({ execute }, { get: vi.fn(), findSaved, retain });
+  const input = { commandId: "one", text: "Tomorrow.", language: "en-US", speed: 3,
+    requireWordTimings: false, purpose: "READING" } as const;
+  await expect(app.render("owner", input)).rejects.toThrow("unsettled");
+  await expect(app.render("owner", input)).rejects.toThrow("storage unavailable");
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(retain).not.toHaveBeenCalled();
+});
+
 it("links one stable explicit user retry to its exact failed original without silently retrying", async () => {
   const execute = vi.fn().mockResolvedValue({ audioObjectRef: "isolated" });
   const failed = vi.fn().mockResolvedValue(true);
