@@ -223,6 +223,7 @@ import {
   type VocabularyDetailApplication,
 } from "../presentation/vocabulary-detail.controller.js";
 import { vocabularyDetailTask } from "../vocabulary-detail.js";
+import { VocabularyCards } from "./vocabulary-cards.js";
 import {
   GENERATE_TRANSLATION_INSIGHT,
   TranslationInsightController,
@@ -492,11 +493,13 @@ export const createProductionApiModule = (
   const illustrationDeliveries = new KyselyAiResultDeliveryStore(
     database as Kysely<unknown>, config.safety.payloadEncryptionKey, now,
   );
+  const cards = new VocabularyCards(database as Kysely<unknown>, config.safety.payloadEncryptionKey);
   const vocabularyIllustration = new GenerateVocabularyIllustration(
     illustrationDeliveries,
     new KyselyExistingAiChargeReader(database as Kysely<unknown>),
     new KyselyVocabularyIllustrationStore(database as Kysely<unknown>, config.safety.payloadEncryptionKey, now),
     illustrationGateway ? new RunMeteredProviderAttempt(aiCharges, illustrationGateway, illustrationDeliveries) : undefined,
+    cards,
   );
   const contentMeteredFetch = new MeteredProviderFetchAdapter(
     new RunMeteredProviderAttempt(
@@ -1083,7 +1086,7 @@ export const createProductionApiModule = (
       },
       {
         provide: GENERATE_VOCABULARY_DETAIL,
-        useValue: (async (accountId, commandId, input) => {
+        useValue: cards.wrap(async (accountId, commandId, input) => {
           const response = await contentMeteredFetch(config.contentFormation.providerEndpoint, {
             method: "POST",
             headers: {

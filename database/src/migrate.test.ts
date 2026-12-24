@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrateToEmpty, migrateToLatest } from "./migrate.js";
 import { aiResultDeliveryMigration } from "../migrations/202609070016_ai_result_delivery.js";
 import { vocabularyIllustrationAliasesMigration } from "../migrations/202612090019_vocabulary_illustration_aliases.js";
+import { vocabularyCardsMigration } from "../migrations/202612240020_vocabulary_cards.js";
 import { vocabularyIllustrationsMigration } from "../migrations/202612090018_vocabulary_illustrations.js";
 
 let database: Kysely<unknown>;
@@ -21,6 +22,7 @@ afterEach(async () => {
 describe("Cloud database migrations", () => {
   it("adds non-replayable tombstones for legacy supplier reservations without changing balances", async () => {
     await migrateToLatest(database);
+    await vocabularyCardsMigration.down!(database);
     await vocabularyIllustrationAliasesMigration.down!(database);
     await vocabularyIllustrationsMigration.down!(database);
     await aiResultDeliveryMigration.down!(database);

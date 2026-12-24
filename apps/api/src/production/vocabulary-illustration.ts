@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, ran
 import { NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { AiResultDeliveryReader } from "@reallanguage/backend-modules/ai";
 import { vocabularyDetailTask } from "../vocabulary-detail.js";
+import type { VocabularyCards } from "./vocabulary-cards.js";
 import {
   AiChargeReconciliationRequiredError,
   AiDeliveryUnavailableError,
@@ -45,9 +46,12 @@ export class GenerateVocabularyIllustration {
     private readonly charges: Required<Pick<ExistingAiChargeReader, "readAttempt">>,
     private readonly images: VocabularyIllustrationStore,
     private readonly attempts?: Pick<RunMeteredProviderAttempt, "execute">,
+    private readonly cards?: Pick<VocabularyCards, "source">,
   ) {}
 
-  async execute(accountId: string, detailCommandId: string): Promise<VocabularyIllustration> {
+  private async detailOutput(accountId: string, detailCommandId: string) {
+    const card = await this.cards?.source(accountId, detailCommandId);
+    if (card) return card;
     // Authenticate the source text operation before any access to the shared cache.
     const detail = await this.details.readExisting({
       accountId, commandId: detailCommandId, task: vocabularyDetailTask, historicalAttemptIds: [],
@@ -55,7 +59,11 @@ export class GenerateVocabularyIllustration {
     if (detail.status === "PROCESSING" || detail.status === "EXPIRED") throw new AiDeliveryUnavailableError(detail.status);
     if (detail.status !== "COMPLETED") throw new NotFoundException();
     if (await this.chargeStatus(accountId, detail.providerAttemptId) !== "SETTLED") throw new AiChargeReconciliationRequiredError();
-    const output = asRecord(asRecord(detail.result)?.output);
+    return asRecord(asRecord(detail.result)?.output);
+  }
+
+  async execute(accountId: string, detailCommandId: string): Promise<VocabularyIllustration> {
+    const output = await this.detailOutput(accountId, detailCommandId);
     if (output?.memory === null && output.senseKey === null) throw new NotFoundException();
     const seed = illustrationSeed(output);
     const termEn = normalizeTerm(seed.termEn);
@@ -73,11 +81,7 @@ export class GenerateVocabularyIllustration {
         ...claim.owner, task: vocabularyIllustrationTask, historicalAttemptIds: [],
       });
       if (previous.status === "COMPLETED") {
-        const original = await this.details.readExisting({
-          ...claim.owner, task: vocabularyDetailTask, historicalAttemptIds: [],
-        });
-        if (original.status !== "COMPLETED") throw new AiChargeReconciliationRequiredError();
-        const originalSeed = illustrationSeed(asRecord(original.result)?.output);
+        const originalSeed = illustrationSeed(await this.detailOutput(claim.owner.accountId, claim.owner.commandId));
         const status = await this.chargeStatus(claim.owner.accountId, previous.providerAttemptId);
         const storedImage = asRecord(previous.result)?.output;
         // A completed encrypted envelope is written before billing settlement.

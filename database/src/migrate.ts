@@ -23,6 +23,7 @@ import { aiResultDeliveryMigration } from "../migrations/202609070016_ai_result_
 import { settingsBasicVocabularyOptionsMigration } from "../migrations/202609080017_settings_basic_vocabulary_options.js";
 import { vocabularyIllustrationsMigration } from "../migrations/202612090018_vocabulary_illustrations.js";
 import { vocabularyIllustrationAliasesMigration } from "../migrations/202612090019_vocabulary_illustration_aliases.js";
+import { vocabularyCardsMigration } from "../migrations/202612240020_vocabulary_cards.js";
 
 const provider: MigrationProvider = {
   async getMigrations() {
@@ -49,6 +50,7 @@ const provider: MigrationProvider = {
         settingsBasicVocabularyOptionsMigration,
       "202612090018_vocabulary_illustrations": vocabularyIllustrationsMigration,
       "202612090019_vocabulary_illustration_aliases": vocabularyIllustrationAliasesMigration,
+      "202612240020_vocabulary_cards": vocabularyCardsMigration,
     };
   },
 };
