@@ -1,6 +1,5 @@
 package com.reallanguage.app.feature.learning.presentation
 
-import android.content.Context
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -15,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -30,16 +28,10 @@ import com.reallanguage.app.core.designsystem.EditorialFont
 import com.reallanguage.app.core.designsystem.RlColor
 import com.reallanguage.app.core.designsystem.RlPaperBackground
 
-internal class TutorSession(private val fallback: ExerciseHint, context: Context) {
-    private val prefs = context.getSharedPreferences("guide_appearance", Context.MODE_PRIVATE)
-    var bun by mutableStateOf(prefs.getBoolean("xiaohe_b", true))
-        private set
+internal class TutorSession(private val fallback: ExerciseHint) {
     var detail by mutableStateOf<ExerciseHint?>(null)
     val hint get() = detail ?: fallback
-    fun changeLook() {
-        bun = !bun
-        prefs.edit().putBoolean("xiaohe_b", bun).apply()
-    }
+
 }
 
 // Leave enough room to point, with a readable two-thirds of the paper for practice.
@@ -66,8 +58,7 @@ internal fun TutorHost(
     integrated: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
-    val session = remember(destination, fallback) { fallback?.let { TutorSession(it, context) } }
+    val session = remember(destination, fallback) { fallback?.let { TutorSession(it) } }
     CompositionLocalProvider(LocalTutor provides session, LocalCovered provides covered) {
         if (session == null || integrated) {
             Box(Modifier.fillMaxSize(), content = content)
@@ -120,7 +111,6 @@ internal fun TutorPane(
             } else if (dock) Spacer(Modifier.size(button))
             if (active) {
                 TutorAction("tutor-replay", "重播动作", Icons.Outlined.Replay, button) { replay++ }
-                TutorAction("tutor-look", "切换造型", Icons.Outlined.Face, button) { session.changeLook() }
             }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -128,7 +118,7 @@ internal fun TutorPane(
             Box(Modifier.width(minOf(w, height * 1.54f)).height(height)
                 .testTag("tutor-portrait").semantics { contentDescription = "小禾" }
                 .clip(RoundedCornerShape(10.dp)).background(RlColor.SecondaryContainer)) {
-                TutorMotion(cue.pose, session.bun, Modifier.matchParentSize().then(imageModifier), replay, voice)
+                XiaohePortrait(cue.pose, Modifier.matchParentSize().then(imageModifier), replay, voice)
                 if (dock) Column(Modifier.align(Alignment.CenterStart).padding(start = 2.dp, bottom = strip)) {
                     controls()
                 }

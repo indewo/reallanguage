@@ -75,42 +75,32 @@ class TutorJourneyTest {
         }
     }
 
-    @Test fun chapterCoachHasItsOwnColumnAndChangingLookKeepsStartUsable() {
+    @Test fun chapterCoachHasItsOwnColumnAndReplayingMotionKeepsStartUsable() {
         val actions = mutableListOf<ChapterEntryAction>()
-        val preferences = ui.activity.getSharedPreferences("guide_appearance", 0)
-        val hadLook = preferences.contains("xiaohe_b")
-        val bun = preferences.getBoolean("xiaohe_b", true)
-        try {
-            ui.setContent { RlTheme {
-                TutorHost(1, ExerciseHint("准备"), integrated = true) {
-                    ChapterEntryScreen(ChapterEntryUiState(chapter = chapter), actions::add)
-                }
-            } }
-            val instruction = "点卡片上的「调整」，选这次练几遍。"
-            checkPane(instruction)
-            val pane = bounds("tutor-pane")
-            val stages = bounds("chapter_entry_stages")
-            val start = bounds("chapter_entry_start")
-            assertTrue("小禾应在练习区左侧", pane.right <= stages.left)
-            assertTrue("小禾不能遮住重点句", pane.right <= bounds("chapter_entry_sentences").left)
-            assertTrue("小禾不能遮住次数调整", !pane.overlaps(bounds("chapter_entry_detail")))
-            assertTrue("小禾不能遮住开始学习", !pane.overlaps(start))
-            ui.onNodeWithTag("tutor-look").assertIsDisplayed().performTouchInput { click() }
-            ui.runOnIdle { assertEquals(!bun, preferences.getBoolean("xiaohe_b", true)) }
-            ui.onNodeWithTag("tutor-replay").assertIsDisplayed().performTouchInput { click() }
-            checkPane(instruction)
-            assertEquals(stages, bounds("chapter_entry_stages"))
-            assertEquals(start, bounds("chapter_entry_start"))
-            ui.onNodeWithTag("chapter_entry_detail").performTouchInput { click() }
-            ui.onNodeWithTag("chapter_counts_done").performClick()
-            assertEquals(pane, bounds("tutor-pane"))
-            ui.onNodeWithTag("chapter_entry_start").performTouchInput { click() }
-            ui.runOnIdle { assertEquals(listOf(ChapterEntryAction.StartRequested), actions) }
-        } finally {
-            val edit = preferences.edit()
-            if (hadLook) edit.putBoolean("xiaohe_b", bun) else edit.remove("xiaohe_b")
-            edit.apply()
-        }
+        ui.setContent { RlTheme {
+            TutorHost(1, ExerciseHint("准备"), integrated = true) {
+                ChapterEntryScreen(ChapterEntryUiState(chapter = chapter), actions::add)
+            }
+        } }
+        val instruction = "点卡片上的「调整」，选这次练几遍。"
+        checkPane(instruction)
+        val pane = bounds("tutor-pane")
+        val stages = bounds("chapter_entry_stages")
+        val start = bounds("chapter_entry_start")
+        assertTrue("小禾应在练习区左侧", pane.right <= stages.left)
+        assertTrue("小禾不能遮住重点句", pane.right <= bounds("chapter_entry_sentences").left)
+        assertTrue("小禾不能遮住次数调整", !pane.overlaps(bounds("chapter_entry_detail")))
+        assertTrue("小禾不能遮住开始学习", !pane.overlaps(start))
+        ui.onNodeWithTag("tutor-look").assertDoesNotExist()
+        ui.onNodeWithTag("tutor-replay").assertIsDisplayed().performTouchInput { click() }
+        checkPane(instruction)
+        assertEquals(stages, bounds("chapter_entry_stages"))
+        assertEquals(start, bounds("chapter_entry_start"))
+        ui.onNodeWithTag("chapter_entry_detail").performTouchInput { click() }
+        ui.onNodeWithTag("chapter_counts_done").performClick()
+        assertEquals(pane, bounds("tutor-pane"))
+        ui.onNodeWithTag("chapter_entry_start").performTouchInput { click() }
+        ui.runOnIdle { assertEquals(listOf(ChapterEntryAction.StartRequested), actions) }
     }
 
     @Test fun dictationKeepsItsPlaybackTargetWhileTheCoachListensSilently() {
@@ -224,4 +214,46 @@ class TutorJourneyTest {
         checkPane("看中文，写出英文。")
         ui.onNodeWithTag("tutor-voice").assertIsDisplayed()
     }
+    @Test fun animatedPortraitsChangeWithoutSwitchingLooks() {
+        ui.setContent { RlTheme {
+            Row(Modifier.fillMaxSize(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                listOf(TutorPose.Point, TutorPose.Listen, TutorPose.Praise).forEach { pose ->
+                    XiaohePortrait(pose, Modifier.weight(1f).aspectRatio(1.35f), 0, null)
+                }
+            }
+        } }
+        ui.waitForIdle()
+        val view = ui.activity.window.decorView
+        val frame = android.graphics.Bitmap.createBitmap(1200, 330, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(frame)
+        val output = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureTutor") == "true"
+        val saved = java.io.File(ui.activity.cacheDir, "tutor-motion")
+        if (output) saved.mkdirs()
+        val start = android.os.SystemClock.uptimeMillis()
+        val samples = Array(3) { mutableSetOf<Int>() }
+        repeat(if (output) 160 else 25) { i ->
+            val due = start + i * 50L
+            Thread.sleep((due - android.os.SystemClock.uptimeMillis()).coerceAtLeast(1))
+            ui.mainClock.advanceTimeBy(50)
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                canvas.save()
+                canvas.translate(0f, 165f - 600f * view.height / view.width)
+                canvas.scale(1200f / view.width, 1200f / view.width)
+                view.draw(canvas)
+                canvas.restore()
+            }
+            samples.forEachIndexed { j, hashes ->
+                var hash = 0
+                for (x in 80..320 step 8) for (y in 50..230 step 8) hash = hash * 31 + frame.getPixel(400*j+x,y)
+                hashes.add(hash)
+            }
+            if (output) java.io.File(saved, "$i.jpg").outputStream().use {
+                frame.compress(android.graphics.Bitmap.CompressFormat.JPEG, 94, it)
+            }
+        }
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            samples.forEach { assertTrue("Expected distinct motion frames, got ${it.size}", it.size > 6) }
+        }
+    }
+
 }
