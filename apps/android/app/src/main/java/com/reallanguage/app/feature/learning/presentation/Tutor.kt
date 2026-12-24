@@ -32,13 +32,13 @@ import com.reallanguage.app.core.designsystem.RlPaperBackground
 
 internal class TutorSession(private val fallback: ExerciseHint, context: Context) {
     private val prefs = context.getSharedPreferences("guide_appearance", Context.MODE_PRIVATE)
-    var bun by mutableStateOf(prefs.getBoolean("bun", false))
+    var bun by mutableStateOf(prefs.getBoolean("xiaohe_b", true))
         private set
     var detail by mutableStateOf<ExerciseHint?>(null)
     val hint get() = detail ?: fallback
     fun changeLook() {
         bun = !bun
-        prefs.edit().putBoolean("bun", bun).apply()
+        prefs.edit().putBoolean("xiaohe_b", bun).apply()
     }
 }
 

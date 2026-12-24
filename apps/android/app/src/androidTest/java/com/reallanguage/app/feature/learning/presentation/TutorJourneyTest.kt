@@ -78,8 +78,8 @@ class TutorJourneyTest {
     @Test fun chapterCoachHasItsOwnColumnAndChangingLookKeepsStartUsable() {
         val actions = mutableListOf<ChapterEntryAction>()
         val preferences = ui.activity.getSharedPreferences("guide_appearance", 0)
-        val hadLook = preferences.contains("bun")
-        val bun = preferences.getBoolean("bun", false)
+        val hadLook = preferences.contains("xiaohe_b")
+        val bun = preferences.getBoolean("xiaohe_b", true)
         try {
             ui.setContent { RlTheme {
                 TutorHost(1, ExerciseHint("准备"), integrated = true) {
@@ -96,7 +96,7 @@ class TutorJourneyTest {
             assertTrue("小禾不能遮住次数调整", !pane.overlaps(bounds("chapter_entry_detail")))
             assertTrue("小禾不能遮住开始学习", !pane.overlaps(start))
             ui.onNodeWithTag("tutor-look").assertIsDisplayed().performTouchInput { click() }
-            ui.runOnIdle { assertEquals(!bun, preferences.getBoolean("bun", false)) }
+            ui.runOnIdle { assertEquals(!bun, preferences.getBoolean("xiaohe_b", true)) }
             ui.onNodeWithTag("tutor-replay").assertIsDisplayed().performTouchInput { click() }
             checkPane(instruction)
             assertEquals(stages, bounds("chapter_entry_stages"))
@@ -108,7 +108,7 @@ class TutorJourneyTest {
             ui.runOnIdle { assertEquals(listOf(ChapterEntryAction.StartRequested), actions) }
         } finally {
             val edit = preferences.edit()
-            if (hadLook) edit.putBoolean("bun", bun) else edit.remove("bun")
+            if (hadLook) edit.putBoolean("xiaohe_b", bun) else edit.remove("xiaohe_b")
             edit.apply()
         }
     }

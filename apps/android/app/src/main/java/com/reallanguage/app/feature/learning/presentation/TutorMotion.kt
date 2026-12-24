@@ -32,6 +32,7 @@ private const val Fps = 16
 /** A single sheet at a time. Keep the last frame on screen while the next gesture decodes. */
 @Composable
 internal fun TutorMotion(pose: TutorPose, bun: Boolean, modifier: Modifier, replay: Int, voice: TutorVoice?) {
+    if (bun) return XiaohePortrait(pose, modifier, replay, voice)
     val assets = LocalContext.current.assets
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var sheet by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -48,7 +49,7 @@ internal fun TutorMotion(pose: TutorPose, bun: Boolean, modifier: Modifier, repl
             }
             seen = true
             while (true) {
-                val look = if (bun) "bun" else "bob"
+                val look = "bob"
                 val decoded = withContext(Dispatchers.IO) {
                     assets.open("tutor/${look}_${action.name.lowercase()}.webp").use {
                         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
