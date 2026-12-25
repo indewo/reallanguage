@@ -1,6 +1,8 @@
 package com.reallanguage.app.feature.knowledge.presentation
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +33,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -59,13 +60,9 @@ import com.reallanguage.app.core.designsystem.*
 import com.reallanguage.app.feature.knowledge.domain.KnowledgeStatus
 import com.reallanguage.app.feature.knowledge.domain.VocabularyEntry
 import com.reallanguage.app.feature.knowledge.domain.VocabularySenseRecord
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.mapNotNull
 
-private val alphabet = ('A'..'Z').toList()
 private val vocabularySenseMinHeight = 42.dp
 private val vocabularyStatusHeight = 36.dp
-private val vocabularyRailWidth = 58.dp
 
 @Composable
 private fun vocabularyCardPainter(): BitmapPainter {
@@ -77,18 +74,6 @@ private fun vocabularyCardPainter(): BitmapPainter {
 private fun vocabularyPaperPainter() : BitmapPainter {
     val bitmap = ImageBitmap.imageResource(R.drawable.rl_vocabulary_search_paper_r11)
     return remember(bitmap) { BitmapPainter(bitmap, IntOffset(8, 294), IntSize(1872, 256)) }
-}
-
-@Composable
-private fun vocabularyTapePainter() : BitmapPainter {
-    val bitmap = ImageBitmap.imageResource(R.drawable.rl_vocabulary_terracotta_tape_r11)
-    return remember(bitmap) { BitmapPainter(bitmap, IntOffset(88, 210), IntSize(1818, 370)) }
-}
-
-@Composable
-private fun vocabularyBeigeTapePainter(): BitmapPainter {
-    val bitmap = ImageBitmap.imageResource(R.drawable.rl_vocabulary_beige_tape_r11)
-    return remember(bitmap) { BitmapPainter(bitmap, IntOffset(92, 167), IntSize(1984, 382)) }
 }
 
 @Composable
@@ -110,8 +95,6 @@ internal fun VocabularyBookContent(
     onOpenDetail: ((VocabularySenseRecord) -> Unit)? = null,
 ) {
     if (state.adding) PersonalVocabularyAddDialog(state, onAction)
-    var visibleInitial by remember { mutableStateOf(state.selectedInitial) }
-    LaunchedEffect(state.selectedInitial) { visibleInitial = state.selectedInitial }
     RlPaperBackground(showCornerCollage = false) {
     Box(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
@@ -139,7 +122,7 @@ internal fun VocabularyBookContent(
                 ) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         VocabularySenseList(
-                            state, onAction, { visibleInitial = it },
+                            state, onAction,
                             Modifier.weight(1f).fillMaxWidth(),
                             listState, onOpenDetail,
                         )
@@ -154,22 +137,38 @@ internal fun VocabularyBookContent(
 @Composable
 private fun VocabularyBookHeader(state: VocabularyBookUiState, onAction: (VocabularyBookAction) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val compact = maxWidth < 760.dp || LocalDensity.current.fontScale > 1.35f
+        val compact = maxWidth < 665.dp || LocalDensity.current.fontScale > 1.35f
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             com.reallanguage.app.core.designsystem.EditorialPageHeader(stringResource(R.string.vocabulary_book_title),
                 { onAction(VocabularyBookAction.ReturnHomeRequested) }, backContentDescription = "返回首页", backTestTag = "vocabulary-book-back")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                VocabularySearchBar(state, onAction, Modifier.weight(1f), compact)
-                TextButton({ onAction(VocabularyBookAction.AddRequested) }) { Text("添加词条") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val kinds = com.reallanguage.app.feature.knowledge.domain.VocabularyKind.entries
-                (listOf(null) + kinds).forEach { kind ->
-                    androidx.compose.material3.FilterChip(state.kind == kind,
-                        { onAction(VocabularyBookAction.FilterChanged(kind)) },
-                        { Text(kind?.let { if (it == kinds.first()) "单词" else "固定搭配" } ?: "全部") })
+            val filters: @Composable () -> Unit = {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val kinds = com.reallanguage.app.feature.knowledge.domain.VocabularyKind.entries
+                    (listOf(null) + kinds).forEach { kind ->
+                        val active = state.kind == kind
+                        val label = kind?.let { if (it == kinds.first()) "单词" else "固定搭配" } ?: "全部"
+                        Text(label,
+                            Modifier.clip(RoundedCornerShape(7.dp))
+                                .background(if (active) RlColor.Secondary else Color.Transparent)
+                                .clickable { onAction(VocabularyBookAction.FilterChanged(kind)) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .width(with(LocalDensity.current) { 17.sp.toDp() * label.length }),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold,
+                            color = if (active) Color.White else RlColor.Ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 1)
+                    }
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!compact) filters()
+                VocabularySearchBar(state, onAction, Modifier.weight(1f), compact)
+                Button({ onAction(VocabularyBookAction.AddRequested) }, shape = RoundedCornerShape(7.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFA65339)),
+                    contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    Text("添加词条", fontFamily = EditorialFont.Serif, color = Color.White)
+                }
+            }
+            if (compact) filters()
         }
     }
 }
@@ -274,16 +273,10 @@ private fun VocabularySearchBar(
 private fun VocabularySenseList(
     state: VocabularyBookUiState,
     onAction: (VocabularyBookAction) -> Unit,
-    onVisibleInitialChanged: (Char) -> Unit,
     modifier: Modifier = Modifier,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onOpenDetail: ((VocabularySenseRecord) -> Unit)?,
 ) {
-    LaunchedEffect(listState, state.entries) {
-        snapshotFlow { listState.firstVisibleItemIndex }
-            .mapNotNull { state.entries.getOrNull(it)?.englishForm?.firstOrNull()?.uppercaseChar() }
-            .distinctUntilChanged().collect(onVisibleInitialChanged)
-    }
     LazyColumn(
         state = listState,
         modifier = modifier.testTag("vocabulary-sense-list"),
@@ -301,7 +294,6 @@ private fun VocabularySenseList(
                 state,
                 onAction,
                 longestHeadword = state.longestHeadword,
-                showPaperclip = index % 3 == 2,
                 onOpenDetail = onOpenDetail,
             )
         }
@@ -315,7 +307,6 @@ private fun VocabularyEntryGroup(
     state: VocabularyBookUiState,
     onAction: (VocabularyBookAction) -> Unit,
     longestHeadword: String,
-    showPaperclip: Boolean = false,
     onOpenDetail: ((VocabularySenseRecord) -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -336,32 +327,38 @@ private fun VocabularyEntryGroup(
             .testTag("vocabulary-entry-${entry.englishForm.lowercase()}"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (stacked) {
-            // Large accessibility text gets the full width, not a shrunken font
-            // or a mid-word break in the narrow left-hand column.
-            VocabularyWordCell(entry, state.loading, onAction,
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min), longestHeadword, compactIdentity = true)
-            VocabularyMeaningCell(entry, state, onAction,
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min), showPaperclip)
-        } else Row(
-            Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 98.dp),
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            val wordWeight = headwordColumnWeight(longestHeadword.ifBlank { entry.englishForm })
-            VocabularyWordCell(
-                entry,
-                state.loading,
-                onAction,
-                Modifier.weight(wordWeight).fillMaxHeight(),
-                longestHeadword,
-            )
-            VocabularyMeaningCell(
-                entry,
-                state,
-                onAction,
-                Modifier.weight(2f - wordWeight).fillMaxHeight(),
-                showPaperclip,
-            )
+        val openWord = Modifier.clickable(enabled = !state.loading) {
+            val first = entry.senses.firstOrNull() ?: return@clickable
+            if (onOpenDetail != null) onOpenDetail(first) else onAction(VocabularyBookAction.SenseSelected(first.senseId))
+        }
+        VocabularyCardPaper(Modifier.fillMaxWidth()) {
+            if (stacked) Column {
+                // Large accessibility text gets the full width, not a shrunken font
+                // or a mid-word break in the narrow left-hand column.
+                VocabularyWordCell(entry, state.loading, onAction,
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(openWord), longestHeadword, compactIdentity = true)
+                VocabularyMeaningCell(entry, state, onAction,
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min), onOpenDetail)
+            } else Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 82.dp),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                val wordWeight = headwordColumnWeight(longestHeadword.ifBlank { entry.englishForm })
+                VocabularyWordCell(
+                    entry,
+                    state.loading,
+                    onAction,
+                    Modifier.weight(wordWeight).fillMaxHeight().then(openWord),
+                    longestHeadword,
+                )
+                VocabularyMeaningCell(
+                    entry,
+                    state,
+                    onAction,
+                    Modifier.weight(2f - wordWeight).fillMaxHeight(),
+                    onOpenDetail,
+                )
+            }
         }
         selected?.let { InlineVocabularyDetail(it, state.loading, onAction, onOpenDetail) }
     }
@@ -377,7 +374,7 @@ private fun VocabularyWordCell(
     longestHeadword: String,
     compactIdentity: Boolean = false,
 ) {
-    VocabularyCardPaper(modifier.testTag("vocabulary-word-${entry.englishForm.lowercase()}"), tape = true) {
+    Box(modifier.testTag("vocabulary-word-${entry.englishForm.lowercase()}")) {
       var cellWidthPx by remember(entry.englishForm, longestHeadword) { mutableIntStateOf(0) }
       val density = LocalDensity.current
       Box(Modifier.fillMaxSize().onSizeChanged { cellWidthPx = it.width }) {
@@ -389,10 +386,10 @@ private fun VocabularyWordCell(
             headword = entry.englishForm,
             poolReference = longestHeadword,
             availableWidth = availableHeadwordWidth,
-            maximumSize = if (compactIdentity) 32.sp else 40.sp,
+            maximumSize = if (compactIdentity) 28.sp else 30.sp,
         )
-        Column(Modifier.fillMaxSize().padding(horizontal = 25.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 25.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -475,31 +472,12 @@ private fun fittedHeadwordSize(
 @Composable
 private fun VocabularyCardPaper(
     modifier: Modifier,
-    tape: Boolean = false,
-    spine: Boolean = false,
-    paperclip: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier) {
         Image(vocabularyCardPainter(), null,
             Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
-        if (spine) Box(Modifier.matchParentSize()) {
-            Image(painterResource(R.drawable.rl_torn_blue), null,
-                Modifier.width(10.dp).fillMaxHeight().padding(vertical = 5.dp),
-                contentScale = ContentScale.Crop)
-            Image(vocabularyBeigeTapePainter(), null,
-                Modifier.align(Alignment.TopEnd).padding(end = 12.dp).offset(y = (-7).dp)
-                    .width(56.dp).height(17.dp).graphicsLayer { rotationZ = 12f },
-                contentScale = ContentScale.FillBounds)
-        }
-        if (tape) Image(vocabularyTapePainter(), null,
-            Modifier.align(Alignment.TopEnd).padding(end = 26.dp).offset(y = (-6).dp)
-                .width(72.dp).height(20.dp).graphicsLayer { rotationZ = 3f }, contentScale = ContentScale.FillBounds)
         content()
-        if (paperclip) Image(painterResource(R.drawable.rl_home_scene_paperclip), null,
-            Modifier.align(Alignment.TopEnd).padding(end = 4.dp).offset(y = (-4).dp)
-                .width(12.dp).height(29.dp).graphicsLayer { rotationZ = 22f },
-            contentScale = ContentScale.Fit)
     }
 }
 
@@ -509,24 +487,26 @@ private fun VocabularyMeaningCell(
     state: VocabularyBookUiState,
     onAction: (VocabularyBookAction) -> Unit,
     modifier: Modifier,
-    showPaperclip: Boolean = false,
+    onOpenDetail: ((VocabularySenseRecord) -> Unit)?,
 ) {
-    VocabularyCardPaper(modifier.testTag("vocabulary-meaning-${entry.englishForm.lowercase()}"),
-        spine = true, paperclip = showPaperclip) {
+    Box(modifier.testTag("vocabulary-meaning-${entry.englishForm.lowercase()}")) {
+      VerticalDivider(Modifier.align(Alignment.CenterStart).fillMaxHeight(.62f), color = RlColor.Divider)
       Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 18.dp, top = 10.dp, bottom = 12.dp),
           verticalArrangement = Arrangement.Center) {
         val sharedPhonetic = entry.sharedPhonetic()
         entry.senses.forEachIndexed { index, sense ->
             Box(
                 modifier = Modifier.fillMaxWidth().heightIn(min = vocabularySenseMinHeight)
-                    .clickable { onAction(VocabularyBookAction.SenseSelected(sense.senseId)) }
+                    .clickable {
+                        if (onOpenDetail != null) onOpenDetail(sense) else onAction(VocabularyBookAction.SenseSelected(sense.senseId))
+                    }
                     .testTag("vocabulary-sense-${sense.senseId}"),
                 contentAlignment = Alignment.Center,
             ) { Row(
                 Modifier.fillMaxWidth().padding(horizontal = 0.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                if (entry.senses.size > 1) Text(
                     "${index + 1}", color = RlColor.Primary, fontFamily = RlFont.Brand,
                     fontSize = 17.sp, modifier = Modifier.width(24.dp),
                 )
@@ -538,7 +518,7 @@ private fun VocabularyMeaningCell(
                     ) {
                         sense.partOfSpeech.takeIf(String::isNotBlank)?.let { PartOfSpeechChip(it, index) }
                         Text(
-                            sense.meaningZh, color = RlColor.Ink, fontSize = 16.sp, lineHeight = 21.sp,
+                            sense.meaningZh, color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 16.sp, lineHeight = 21.sp,
                             modifier = Modifier.weight(1f).testTag("vocabulary-meaning-text-${sense.senseId}"),
                         )
                     }
@@ -555,6 +535,9 @@ private fun VocabularyMeaningCell(
                 }
                 Spacer(Modifier.width(12.dp))
                 VocabularyStatusSeal(sense.status, sense.effectiveLearnedCount)
+                if (onOpenDetail != null) IconButton({
+                    onAction(VocabularyBookAction.SenseSelected(sense.senseId))
+                }) { Icon(Icons.Outlined.MoreHoriz, "词条管理", tint = RlColor.TextSecondary) }
             } }
             if (index != entry.senses.lastIndex) HorizontalDivider(color = RlColor.Divider)
         }
@@ -566,7 +549,7 @@ private fun VocabularyMeaningCell(
 private fun VocabularyStatusSeal(status: KnowledgeStatus, count: Int) {
     val (icon, tint, container) = when (status) {
         KnowledgeStatus.NOT_STARTED -> Triple(Icons.Outlined.BookmarkBorder, Color(0xFF6C5746), Color(0xFFF2E9DD))
-        KnowledgeStatus.LEARNING -> Triple(Icons.Outlined.DonutLarge, Color(0xFF2F72A8), Color(0xFFDCE9F4))
+        KnowledgeStatus.LEARNING -> Triple(Icons.Outlined.DonutLarge, RlColor.Secondary, Color(0xFFDCE9F4))
         KnowledgeStatus.TENTATIVE -> Triple(Icons.Outlined.StarOutline, RlColor.NoteAccent, RlColor.NoteContainer)
         KnowledgeStatus.MASTERED -> Triple(Icons.Outlined.DoneAll, RlColor.Secondary, RlColor.SecondaryContainer)
     }
@@ -616,7 +599,7 @@ private fun VocabularyPronunciationButton(
             .semantics { contentDescription = "播放 ${sense.englishForm} 的美式发音" },
     ) {
         Box(Modifier.size(34.dp).shadow(1.dp, CircleShape)
-            .background(Color(0xFF2F72A8), CircleShape).border(1.5.dp, Color.White, CircleShape),
+            .background(RlColor.Secondary, CircleShape).border(1.5.dp, Color.White, CircleShape),
             contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.VolumeUp, null, tint = Color.White, modifier = Modifier.size(21.dp))
         }
@@ -633,22 +616,23 @@ private fun InlineVocabularyDetail(
     VocabularyCardPaper(
         Modifier.fillMaxWidth().testTag("vocabulary-detail-sheet"),
     ) {
-      Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        onOpenDetail?.let { open ->
-            OutlinedButton({ open(sense) }, Modifier.align(Alignment.End).testTag("vocabulary-open-learning-detail"),
-                border = BorderStroke(1.dp, RlColor.BorderStrong)) {
-                Text("学习用法", color = RlColor.Ink, fontFamily = EditorialFont.Serif)
+      Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            onOpenDetail?.let { open ->
+                OutlinedButton({ open(sense) }, Modifier.testTag("vocabulary-open-learning-detail"),
+                    border = BorderStroke(1.dp, RlColor.BorderStrong)) {
+                    Text("学习用法", color = RlColor.Ink, fontFamily = EditorialFont.Serif)
+                }
             }
-        }
-        VocabularySenseDetails(sense, loading, onAction)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Spacer(Modifier.weight(1f))
             TextButton({ onAction(VocabularyBookAction.RemoveRequested(sense.senseId)) }) { Text("移出词汇本") }
             TextButton(
                 { onAction(VocabularyBookAction.CollapseRequested) },
                 Modifier.testTag("vocabulary-detail-collapse"),
             ) { Text(stringResource(R.string.vocabulary_detail_collapse)) }
         }
+        VocabularySenseDetails(sense, loading, onAction)
       }
     }
 }
@@ -660,12 +644,10 @@ private fun VocabularySenseDetails(
     onAction: (VocabularyBookAction) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("vocabulary-detail-content")) {
-        val stacked = maxWidth < 650.dp || LocalDensity.current.fontScale > 1.35f
+        val stacked = maxWidth < 590.dp || LocalDensity.current.fontScale > 1.35f
         val scene: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("代表场景", color = RlColor.TextSecondary, fontWeight = FontWeight.Bold)
-                Image(painterResource(R.drawable.rl_vocabulary_cafe_scene), null,
-                    Modifier.fillMaxWidth().height(88.dp), contentScale = ContentScale.Crop)
                 Text(sense.representativeScene ?: "暂无场景记录", color = RlColor.Ink,
                     fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
             }
@@ -690,7 +672,7 @@ private fun VocabularySenseDetails(
           }
         }
         val statistics: @Composable () -> Unit = {
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("学习统计", color = RlColor.TextSecondary, fontWeight = FontWeight.Bold)
             StatisticNote("重点句出现 ${sense.focusOccurrenceCount} 次", RlColor.ActionVividContainer, RlColor.ActionVivid)
             StatisticNote("非重点句出现 ${sense.contextOccurrenceCount} 次", RlColor.SecondaryContainer, RlColor.Secondary)
@@ -701,7 +683,7 @@ private fun VocabularySenseDetails(
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Box(Modifier.weight(.75f)) { scene() }
             Box(Modifier.weight(1.35f)) { examples() }
-            Box(Modifier.weight(.65f)) { statistics() }
+            Box(Modifier.weight(.8f)) { statistics() }
         }
     }
 }
@@ -709,7 +691,7 @@ private fun VocabularySenseDetails(
 @Composable
 private fun StatisticNote(text: String, background: Color, foreground: Color) {
     Surface(color = background.copy(alpha = .35f), shape = RlShape.Small, border = BorderStroke(1.dp, foreground.copy(alpha = .65f))) {
-        Text(text, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 15.dp), color = foreground,
+        Text(text, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp), color = foreground,
             fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 20.sp)
     }
 }

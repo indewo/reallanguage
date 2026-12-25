@@ -613,7 +613,7 @@ class ProductionAppGraph(
         applicationContext, sessionRuntime, vocabularyCatalog = vocabularyCatalog,
     )
     internal fun vocabularyDetails() = com.reallanguage.app.feature.knowledge.data.AndroidVocabularyDetailRepository(
-        applicationContext, transport, sessionRuntime,
+        applicationContext, transport, sessionRuntime, vocabularyCatalog,
     )
     internal fun studyPlans() = ChapterStudyPlans(applicationContext, sessionRuntime)
 
@@ -3848,7 +3848,9 @@ internal fun VocabularyBookEntry(
     val state by vocabulary.uiState.collectAsState()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var detailSenseId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    val detail = state.expandedSense?.takeIf { it.senseId == detailSenseId }
+    val detail = detailSenseId?.let { id ->
+        state.entries.asSequence().flatMap { it.senses.asSequence() }.firstOrNull { it.senseId == id }
+    }
     fun closeDetail() {
         detailSenseId = null
         vocabulary.onAction(VocabularyBookAction.PronunciationInterrupted)

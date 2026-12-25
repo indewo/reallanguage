@@ -495,10 +495,19 @@ class VocabularyBookScreenTest {
             org.junit.Assert.assertTrue("long text crosses paper width", text.left >= paper.left && text.right <= paper.right)
         }
         composeRule.onNodeWithTag("vocabulary-search-input").assertIsDisplayed()
-        val ribbon = composeRule.onNodeWithTag("vocabulary-initial-ribbon").getUnclippedBoundsInRoot()
-        val ribbonText = composeRule.onNodeWithText("L 开头", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        org.junit.Assert.assertTrue("large-text initial ribbon clips its label", ribbonText.bottom <= ribbon.bottom - 3.dp)
-        composeRule.onNodeWithTag("vocabulary-initial-L", useUnmergedTree = true).assertIsDisplayed()
+        val filters = listOf("全部", "单词", "固定搭配").map { label ->
+            val node = composeRule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                get(layouts)
+                org.junit.Assert.assertTrue("$label clipped ${layouts.single().size}, lines ${layouts.single().lineCount}, height ${layouts.single().multiParagraph.height}, w ${layouts.single().multiParagraph.width}, exceeded ${layouts.single().multiParagraph.didExceedMaxLines}, constraints ${layouts.single().layoutInput.constraints}", layouts.single().let { !it.hasVisualOverflow && it.lineCount == 1 })
+            }
+            node.getUnclippedBoundsInRoot()
+        }
+        filters.zipWithNext().forEach { (left, right) ->
+            org.junit.Assert.assertTrue("large-text filters overlap", left.right <= right.left)
+        }
+        org.junit.Assert.assertTrue("filters cover word", filters.maxOf { it.bottom } <= wordPaper.top)
         saveScreenshot("large-text")
     }
 

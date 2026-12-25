@@ -39,6 +39,7 @@ internal data class VocabularyDetail(
     val exampleZh: String,
     val notes: List<String>,
     val memory: VocabularyMnemonic?,
+    val contextualMeaning: String? = null,
 )
 
 internal data class VocabularyArtwork(val bitmap: ImageBitmap, val memory: VocabularyMnemonic)
@@ -54,6 +55,7 @@ internal class AndroidVocabularyDetailRepository(
     context: Context,
     private val transport: HttpTransport,
     private val runtime: SessionRuntime,
+    private val catalog: com.reallanguage.app.core.vocabulary.VocabularyCatalog? = null,
 ) {
     private val context = context.applicationContext
     private val owner = runtime.accountId
@@ -63,6 +65,23 @@ internal class AndroidVocabularyDetailRepository(
     private fun ownerActive(): Boolean =
         owner != null && runtime.accountId == owner && runtime.accountEpoch == epoch &&
             runtime.accessToken != null && DeletedAccountLocalAccess.allowsAccount(owner)
+
+    // Never change the saved gloss or the server cache identity. Only supplement
+    // a foreign-language gloss if both independent translations agree.
+    private suspend fun enrich(sense: VocabularySenseRecord, detail: VocabularyDetail): VocabularyDetail {
+        if (catalog == null || sense.meaningZh.any { it in '一'..'鿿' }) return detail
+        val candidates = try {
+            catalog.find(sense.englishForm)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            return detail
+        }
+        val matches = candidates.flatMap { it.meaningZh.split(Regex("[，、；,;\\s]+")) }
+            .filter { it.length >= 2 && it.all { ch -> ch in '一'..'鿿' } &&
+                it in detail.source.zh && it in detail.exampleZh }.distinct()
+        return detail.copy(contextualMeaning = matches.singleOrNull())
+    }
 
     suspend fun load(sense: VocabularySenseRecord, regenerate: Boolean): VocabularyDetailResult<VocabularyDetail> =
         runRequest {
@@ -87,13 +106,13 @@ internal class AndroidVocabularyDetailRepository(
                         JSONObject(cached).takeIf { it.getString("commandId") == command }
                             ?.let { decodeDetail(it, command, source) }
                     }.getOrNull()
-                    detail?.let { return@runRequest VocabularyDetailResult.Ready(it) }
+                    detail?.let { return@runRequest VocabularyDetailResult.Ready(enrich(sense, it)) }
                 }
             }
             val payload = post("/api/v1/knowledge/vocabulary-detail", request.put("commandId", command))
             val detail = checkNotNull(decodeDetail(payload, command, source))
             write(account, "$cacheKey.detail", payload.put("commandId", command).toString())
-            VocabularyDetailResult.Ready(detail)
+            VocabularyDetailResult.Ready(enrich(sense, detail))
         }
 
     suspend fun loadImage(commandId: String): VocabularyDetailResult<VocabularyArtwork> = runRequest {

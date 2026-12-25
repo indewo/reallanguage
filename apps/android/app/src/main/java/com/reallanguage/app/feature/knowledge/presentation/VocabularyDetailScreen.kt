@@ -85,11 +85,10 @@ internal fun VocabularyDetailScreen(
             EditorialPageHeader(title, onBack, backLabel = "词汇本", backTestTag = "vocabulary-learning-back")
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val compact = maxWidth < 540.dp || LocalDensity.current.fontScale > 1.35f
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (loaded != null) SourceCard(loaded, sense.englishForm, compact)
+                val artHeight = (maxHeight - 108.dp).coerceAtLeast(146.dp)
+                run {
                     val wordCard: @Composable () -> Unit = {
-                        WordMemoryCard(sense, loaded, image, onSpeakWord = onSpeakWord,
+                        WordMemoryCard(sense, loaded, image, artHeight, onSpeakWord = onSpeakWord,
                             canPlayWord = !sense.pronunciationText.isNullOrBlank() && !pronunciationBusy,
                             onRetryImage = { imageAttempt++ },
                             onRefreshDetail = { regenerate = true; textAttempt++ },
@@ -112,12 +111,21 @@ internal fun VocabularyDetailScreen(
                             }
                         }
                     }
-                    if (compact) {
-                        wordCard()
+                    val usage: @Composable () -> Unit = {
+                        if (loaded != null && !loaded.source.saved) SourceCard(loaded, sense.englishForm, true)
                         explanationCard()
-                    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.weight(1f)) { wordCard() }
-                        Box(Modifier.weight(1.85f)) { explanationCard() }
+                        if (loaded?.source?.saved == true) SourceCard(loaded, sense.englishForm, true)
+                    }
+                    if (compact) {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            wordCard()
+                            usage()
+                        }
+                    } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.weight(.34f).verticalScroll(rememberScrollState())) { wordCard() }
+                        Column(Modifier.weight(.66f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) { usage() }
                     }
                 }
             }
@@ -157,6 +165,7 @@ private fun WordMemoryCard(
     sense: VocabularySenseRecord,
     detail: VocabularyDetail?,
     image: VocabularyDetailResult<VocabularyArtwork>?,
+    artHeight: androidx.compose.ui.unit.Dp,
     onSpeakWord: () -> Unit,
     canPlayWord: Boolean,
     onRetryImage: () -> Unit,
@@ -164,25 +173,24 @@ private fun WordMemoryCard(
     pronunciationFailed: Boolean,
 ) = DetailPaper {
     Column {
-        Column(Modifier.fillMaxWidth().background(Color(0xFF234254)).padding(horizontal = 12.dp, vertical = 6.dp),
+        Column(Modifier.fillMaxWidth().background(Color(0xFF425D50)).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(sense.englishForm, Modifier.weight(1f), color = RlColor.Surface, fontFamily = RlFont.Brand,
-                    fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 31.sp)
+                    fontWeight = FontWeight.Bold, fontSize = if (sense.englishForm.length > 8) 19.sp else 23.sp, lineHeight = 27.sp)
                 PronunciationButton("听单词", onSpeakWord, canPlayWord, "vocabulary-detail-play-word")
             }
             val metadata = listOfNotNull(
                 detail?.phonetic ?: sense.phonetic?.takeIf(String::isNotBlank),
                 sense.partOfSpeech.takeIf(String::isNotBlank) ?: detail?.partOfSpeech,
             )
-            Text((metadata + sense.meaningZh).joinToString(" · "), color = RlColor.Surface,
+            Text(detail?.contextualMeaning ?: sense.meaningZh, color = RlColor.Surface, fontFamily = EditorialFont.Serif, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold)
+            if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), color = RlColor.Surface,
                 fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 19.sp)
             if (pronunciationFailed) Text("发音失败，请重试", color = RlColor.Surface, fontSize = 12.sp)
         }
         if (detail?.memory != null) {
-            val bitmap = (image as? VocabularyDetailResult.Ready)?.value?.bitmap
-            val illustrationSize = if (bitmap == null) Modifier.height(124.dp)
-                else Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height)
+            val illustrationSize = Modifier.height(artHeight)
             Box(Modifier.fillMaxWidth().then(illustrationSize).background(RlColor.NoteContainer), contentAlignment = Alignment.Center) {
                 when (image) {
                     null -> Column(horizontalAlignment = Alignment.CenterHorizontally,
@@ -191,7 +199,7 @@ private fun WordMemoryCard(
                         Text("正在绘制记忆插画", color = RlColor.TextSecondary, fontSize = 13.sp)
                     }
                     is VocabularyDetailResult.Ready -> Image(image.value.bitmap, contentDescription = image.value.memory.caption,
-                        Modifier.fillMaxSize().testTag("vocabulary-mnemonic-image"), contentScale = ContentScale.FillWidth)
+                        Modifier.fillMaxSize().testTag("vocabulary-mnemonic-image"), contentScale = ContentScale.Fit)
                     is VocabularyDetailResult.Failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(image.reason.imageMessage, color = RlColor.TextSecondary, fontSize = 13.sp)
                         when (image.reason) {
@@ -212,13 +220,13 @@ private fun UsageCard(detail: VocabularyDetail, busy: Boolean, onSpeak: () -> Un
     var notesExpanded by rememberSaveable(detail.commandId) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("在这句里怎么用", color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text(if (detail.source.saved) "通用用法" else "用法", color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         Text(detail.usagePattern, Modifier.fillMaxWidth().background(RlColor.SecondaryContainer)
             .padding(horizontal = 8.dp, vertical = 4.dp), color = RlColor.Ink, fontFamily = EditorialFont.Serif,
             fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp)
         Text(detail.usageZh, color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 13.sp, lineHeight = 19.sp)
         HorizontalDivider(color = RlColor.Divider)
-        Text("换个场景", color = RlColor.SecondaryPressed, fontFamily = EditorialFont.Serif, fontSize = 13.sp)
+        Text("例句", color = RlColor.SecondaryPressed, fontFamily = EditorialFont.Serif, fontSize = 13.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(detail.exampleEn, Modifier.weight(1f), color = RlColor.Ink, fontFamily = RlFont.Brand,
                 fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 24.sp)

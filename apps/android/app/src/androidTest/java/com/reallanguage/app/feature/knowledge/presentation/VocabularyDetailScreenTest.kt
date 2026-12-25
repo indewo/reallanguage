@@ -29,6 +29,24 @@ class VocabularyDetailScreenTest {
         }
     }
 
+    @Test fun wordAndSpecificMeaningOpenWithoutExpandingManagement() {
+        val first = VocabularySenseRecord(
+            senseId = "run-1", englishForm = "run", meaningZh = "奔跑",
+            status = KnowledgeStatus.MASTERED, effectiveLearnedCount = 1,
+            learningScopes = emptySet(), enteredOrder = 1,
+        )
+        val second = first.copy(senseId = "run-2", meaningZh = "经营")
+        val state = VocabularyBookUiState(entries = listOf(VocabularyEntry("run", listOf(first, second))), loading = false)
+        val opened = mutableListOf<String>()
+        composeRule.setContent { RlTheme {
+            VocabularyBookContent(state, {}, androidx.compose.foundation.lazy.rememberLazyListState(),
+                onOpenDetail = { opened += it.senseId })
+        } }
+        composeRule.onNodeWithTag("vocabulary-word-run").performClick()
+        composeRule.onNodeWithTag("vocabulary-sense-run-2").performClick()
+        composeRule.runOnIdle { assertEquals(listOf("run-1", "run-2"), opened) }
+    }
+
     @Test
     fun expandedMeaningShowsItsRealExamplesStatisticsAndActions() {
         val actions = mutableListOf<VocabularyBookAction>()
