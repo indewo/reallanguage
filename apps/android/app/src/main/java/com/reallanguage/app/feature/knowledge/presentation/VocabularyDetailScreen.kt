@@ -112,9 +112,10 @@ internal fun VocabularyDetailScreen(
                         }
                     }
                     val usage: @Composable () -> Unit = {
-                        if (loaded != null && !loaded.source.saved) SourceCard(loaded, sense.englishForm, true)
+                        val recall = sense.effectiveLearnedCount > 0 && loaded?.source?.saved == true
+                        if (loaded != null && (recall || !loaded.source.saved)) SourceCard(loaded, sense.englishForm, true, recall)
                         explanationCard()
-                        if (loaded?.source?.saved == true) SourceCard(loaded, sense.englishForm, true)
+                        if (!recall && loaded?.source?.saved == true) SourceCard(loaded, sense.englishForm, true)
                     }
                     if (compact) {
                         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -134,11 +135,12 @@ internal fun VocabularyDetailScreen(
 }
 
 @Composable
-private fun SourceCard(detail: VocabularyDetail, target: String, compact: Boolean) {
+private fun SourceCard(detail: VocabularyDetail, target: String, compact: Boolean, recall: Boolean = false) {
+    var revealed by remember(detail, recall) { mutableStateOf(false) }
     DetailPaper {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(if (detail.source.saved) "学习原句" else "示例语境", color = RlColor.SecondaryPressed,
+            Text(if (recall) "试着用这个词说出原句" else if (detail.source.saved) "学习原句" else "示例语境", color = RlColor.SecondaryPressed,
                 fontFamily = EditorialFont.Serif, fontSize = 12.sp)
             val english: @Composable () -> Unit = {
                 Text(highlightTarget(detail.source.en, target), color = RlColor.Ink, fontFamily = RlFont.Brand,
@@ -147,7 +149,11 @@ private fun SourceCard(detail: VocabularyDetail, target: String, compact: Boolea
             val chinese: @Composable () -> Unit = {
                 Text(detail.source.zh, color = RlColor.Ink, fontFamily = EditorialFont.Serif, fontSize = 14.sp, lineHeight = 21.sp)
             }
-            if (compact) {
+            if (recall) {
+                chinese()
+                if (revealed) english()
+                TextButton({ revealed = !revealed }) { Text(if (revealed) "收起英文" else "看原句") }
+            } else if (compact) {
                 english()
                 chinese()
             } else Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically,
